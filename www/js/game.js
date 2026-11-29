@@ -78,7 +78,7 @@ export function topUp(sl) { const take = Math.min(WEAPONS[sl.id].mag - sl.mag, s
 export class Game {
   constructor(emit) {
     this.emit = emit || (() => {});
-    this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0];
+    this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0]; this.orders = [null, null]; this.orderFx = null;
     this.score = [0, 0]; this.round = 0; this.lossStreak = [0, 0];
     this.deathLog = []; this.history = []; this.danger = null;
     this.atkTeam = 0; this.phase = 'menu'; this.timer = 0; this.time = 0;
@@ -128,7 +128,7 @@ export class Game {
 
   newRound() {
     this.round++;
-    this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0];
+    this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0]; this.orders = [null, null]; this.orderFx = null;
     this.intel = null; this.retake = false; this.claimed = new Set();
     this.clutch = [null, null]; this.planter = null; this.defuser = null;
     for (const e of this.ents) { e.rk = 0; e.rdmg = 0; }
@@ -690,6 +690,25 @@ export class Game {
       for (const o of bots) { if (this.bomb.carrier === o) continue; const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < bd) { bd = d; pick = o; } }
       if (pick) { pick.ai.pingGoal = { x: p.x, y: p.y, until: this.time + 14 }; pick.ai.path = null; p.ack = pick; }
     }
+  }
+  // quick commands from the ping wheel: 'go', 'wait', 'onme', 'save'
+  order(e, type) {
+    if (!e.alive || this.phase === 'vote' || this.phase === 'buy') return false;
+    const team = e.team, atk = this.role(e) === 'atk', bots = this.ents.filter(o => o.alive && o.ai && o.team === team);
+    this.orderFx = { e, type, t: 2.2 };
+    this.orders[team] = null;
+    for (const o of bots) { o.ai.pingGoal = null; o.ai.path = null; }
+    if (type === 'wait') {
+      this.orders[team] = { type, until: this.time + 15, by: e };
+      for (const o of bots) o.ai.waitAt = { x: o.x, y: o.y };
+    } else if (type === 'onme') this.orders[team] = { type, until: this.time + 18, by: e };
+    else if (type === 'save') this.orders[team] = { type, until: this.time + 999, by: e };
+    else if (type === 'go') {
+      if (atk && this.plan) { this.plan.fakeOn = false; this.plan.go = true; } // stop faking / splitting: everyone hits the site now
+      if (!atk && this.bomb.state === 'planted') this.retake = true;
+    }
+    this.emit('order', { e, type, team });
+    return true;
   }
   // bots call out enemies they spot (at most one callout per team every 1.5s)
   botCallout(e, target) {

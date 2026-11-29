@@ -183,6 +183,23 @@ function postSpots(g) {
 
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
+  // standing orders from a teammate (ping wheel)
+  const ord = g.orders && g.orders[e.team];
+  if (ord) {
+    if (g.time > ord.until || !ord.by.alive || (ord.type === 'wait' && b.state === 'planted')) g.orders[e.team] = null;
+    else if (ord.type === 'wait' && ai.waitAt) return { x: ai.waitAt.x, y: ai.waitAt.y, mode: 'wait' };
+    else if (ord.type === 'onme') {
+      const p = ord.by, a = e.id * 2.1, d = Math.hypot(p.x - e.x, p.y - e.y);
+      if (d < 150) return { x: e.x, y: e.y, mode: 'wait' }; // close enough: cover them
+      let gx = p.x + Math.cos(a) * 70, gy = p.y + Math.sin(a) * 70;
+      if (solid(Math.floor(gx / TILE), Math.floor(gy / TILE))) { gx = p.x; gy = p.y; }
+      return { x: gx, y: gy, mode: 'follow' };
+    } else if (ord.type === 'save') {
+      // save the gun: fall back towards your own spawn and stay out of fights
+      const sp = SPAWNS[role === 'atk' ? 'atk' : 'def'], t = sp[e.id % sp.length];
+      return { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE, mode: 'save' };
+    }
+  }
   // a teammate pinged a spot and asked this bot to check it
   if (ai.pingGoal) {
     const pg = ai.pingGoal;
@@ -226,7 +243,7 @@ function pickGoal(g, e) {
         else { const s = holdSpotFor(g, e, 'fake' + P.fake, st); return { x: s.x, y: s.y, mode: 'hold' }; }
       } else P.fakeOn = false;
     }
-    if (P.tac === 'split' && ai.group && ai.group !== P.site && c !== e) {
+    if (P.tac === 'split' && !P.go && ai.group && ai.group !== P.site && c !== e) {
       const s = holdSpotFor(g, e, ai.group);
       return { x: s.x, y: s.y, mode: 'hold' };
     }
@@ -410,7 +427,7 @@ function think(g, e, dt) {
 
   // no target: chase a fresh sighting unless the objective comes first
   let gx = goal.x, gy = goal.y;
-  const objective = goal.mode === 'plant' || goal.mode === 'defuse' || goal.mode === 'fetch';
+  const objective = goal.mode === 'plant' || goal.mode === 'defuse' || goal.mode === 'fetch' || goal.mode === 'save' || goal.mode === 'follow';
   if (!objective && ai.lastSeenT > 0 && ai.lastSeen) {
     // only chase a sighting that doesn't drag the bot away from its job
     const fromGoal = Math.hypot(ai.lastSeen.x - goal.x, ai.lastSeen.y - goal.y);
@@ -462,7 +479,7 @@ function think(g, e, dt) {
   // where to look
   let want = e.ang;
   const holding = goal.mode === 'hold' && dist < 30 && ai.watch && !(ai.lastSeenT > 0);
-  ai.anchor = holding || goal.mode === 'stage';
+  ai.anchor = holding || goal.mode === 'stage' || (goal.mode === 'wait' && dist < 30);
   if (goal.mode === 'stage' && ai.alert == null) want = Math.atan2(g.bomb.y - e.y, g.bomb.x - e.x);
   else if (holding && ai.alert == null) { ai.sweep += dt; want = Math.atan2(ai.watch.y - e.y, ai.watch.x - e.x) + Math.sin(ai.sweep * .9 + e.id) * .35; }
   else if (ai.alert != null) { want = ai.alert; ai.alertT = (ai.alertT || 0) + dt; if (ai.alertT > 1) { ai.alert = null; ai.alertT = 0; } }

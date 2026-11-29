@@ -35,6 +35,13 @@ button { font-family: inherit; color: #fff; border: 0; cursor: pointer; touch-ac
 .rb { position: absolute; width: clamp(50px, 13.5vh, 78px); height: clamp(50px, 13.5vh, 78px); border-radius: 50%; border: 4px solid var(--ink); font-size: clamp(9px, 2.5vh, 13px); background: var(--violet); box-shadow: inset 0 -6px 0 rgba(0,0,0,.25), inset 0 4px 0 rgba(255,255,255,.3), 0 4px 0 var(--ink); display: flex; align-items: center; justify-content: center; flex-direction: column; line-height: 1.05; opacity: .92; }
 .rb:active, .rb.down { transform: translateY(3px) scale(.96); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25), 0 1px 0 var(--ink); }
 .rb.off { filter: grayscale(.9); opacity: .45; }
+.rb.gone { display: none; }
+#pwheel { position: absolute; z-index: 6; pointer-events: none; width: 0; height: 0; }
+.pw-c { position: absolute; left: calc(var(--r) * -1.55); top: calc(var(--r) * -1.55); width: calc(var(--r) * 3.1); height: calc(var(--r) * 3.1); border-radius: 50%; background: radial-gradient(circle, rgba(26,19,51,.25) 20%, rgba(26,19,51,.72) 62%, rgba(26,19,51,0) 72%); }
+.pw { position: absolute; transform: translate(-50%, -50%); padding: 7px 12px 9px; border-radius: 14px; border: 3px solid var(--ink); font-size: 15px; white-space: nowrap; box-shadow: 0 3px 0 var(--ink); transition: transform .08s; }
+.pw.o-go { left: 0; top: calc(var(--r) * -1); background: #2fb86a; } .pw.o-save { left: 0; top: var(--r); background: #e0586f; }
+.pw.o-wait { left: calc(var(--r) * -1); top: 0; background: #d9a514; } .pw.o-onme { left: var(--r); top: 0; background: #2a9fd6; }
+.pw.on { transform: translate(-50%, -50%) scale(1.25); box-shadow: 0 0 0 4px #fff, 0 3px 0 var(--ink); }
 .rb b { font-weight: normal; font-size: 1.7em; }
 .rb .cnt { position: absolute; top: -6px; right: -6px; min-width: 24px; height: 24px; border-radius: 12px; background: var(--ink); font-size: 13px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; color: #fff; }
 #b-reload { right: calc(14px + var(--sar)); top: 30%; background: #39b98a; }
@@ -347,6 +354,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <button id="b-knife" class="rb" data-press="knife"><b>✕</b>KNIFE</button>
   <button id="b-act" class="btn stroke hidden">PLANT</button>
   <button id="b-ping" class="rb stroke"><b>◎</b>PING</button>
+  <div id="pwheel" class="hidden"><div class="pw-c"></div><div class="pw o-go stroke" data-o="go">GO</div><div class="pw o-wait stroke" data-o="wait">WAIT</div><div class="pw o-onme stroke" data-o="onme">ON ME</div><div class="pw o-save stroke" data-o="save">SAVE</div></div>
   <button id="b-mute">SFX</button>
   <button id="b-pause" class="stroke" aria-label="Pause">❚❚</button>
 </div>

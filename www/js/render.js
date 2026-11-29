@@ -711,6 +711,23 @@ export class Renderer {
       c.globalAlpha = 1;
     }
 
+    // quick command bubble over whoever called it (your team only)
+    const of = g.orderFx;
+    if (of && of.e.team === p.team) {
+      of.t -= dt;
+      if (of.t <= 0 || !of.e.alive) g.orderFx = null;
+      else {
+        const OC = { go: ['GO GO GO!', '#5cf08a'], wait: ['WAIT!', '#ffd23f'], onme: ['ON ME!', '#3fd0ff'], save: ['SAVE!', '#ff9aa8'] }[of.type];
+        const sx = ox + of.e.x * this.scale, sy = oy + of.e.y * this.scale - 52 * u - Math.min(1, (2.2 - of.t) * 6) * 8 * u;
+        c.globalAlpha = Math.min(1, of.t / .4);
+        c.font = `${15 * u}px ${FONT}`; const tw = c.measureText(OC[0]).width + 18 * u;
+        c.fillStyle = OC[1]; c.strokeStyle = INK; c.lineWidth = 3 * u;
+        c.beginPath(); c.roundRect(sx - tw / 2, sy - 14 * u, tw, 26 * u, 10 * u); c.moveTo(sx - 6 * u, sy + 12 * u); c.lineTo(sx, sy + 20 * u); c.lineTo(sx + 6 * u, sy + 12 * u); c.fill(); c.stroke();
+        this.txt(OC[0], sx, sy, 15 * u, '#fff', 'center', .22);
+        c.globalAlpha = 1;
+      }
+    }
+
     // damage direction: red arcs around you pointing at whoever hurt you
     if (v && v.alive) {
       const vx = ox + v.x * this.scale, vy = oy + v.y * this.scale, rad = Math.min(W, H) * .3;

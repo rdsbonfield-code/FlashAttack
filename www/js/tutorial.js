@@ -48,7 +48,7 @@ export const TUTORIAL = [
     setup: (g, d) => { const p = g.player; p.slots[0] = null; p.cur = 1; const s = freeSpot(g, 150, 240); g.dropGun({ id: 'lancer', mag: 25, res: 75 }, s.x, s.y); },
     done: g => !!g.player.slots[0] },
 
-  { title: 'CALLOUTS', text: 'Tap PING to mark the spot ahead for your team, or tap anywhere on the minimap.', keys: 'Keyboard: Z', hint: 'b-ping',
+  { title: 'CALLOUTS', text: 'Tap PING to mark the spot ahead for your team, or tap anywhere on the minimap. Later: hold PING and push your thumb at GO, WAIT, ON ME or SAVE to give your team orders.', keys: 'Keyboard: Z', hint: 'b-ping',
     on: (type, e, g, d) => { if (type === 'ping' && e.by === g.player) d.pinged = true; },
     done: (g, d) => !!d.pinged },
 
