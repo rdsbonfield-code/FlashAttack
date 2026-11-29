@@ -334,8 +334,14 @@ export class Renderer {
     const af = (anim === 'idle' || anim === 'walk' || anim === 'sneak') && armedFrame(e.team, wid, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
     const fr = af || trooperFrame(e.team, e.ang, anim, f), size = fr.s * S, oy = -10;
     c.save(); c.translate(e.x, e.y); c.globalAlpha = alpha; c.imageSmoothingEnabled = false;
-    c.fillStyle = 'rgba(40,20,70,.3)'; c.beginPath(); c.ellipse(0, 16, 21, 10, 0, 0, 7); c.fill();
-    if (!bare) { c.strokeStyle = TEAM[e.team].main; c.lineWidth = 3; c.globalAlpha = alpha * .85; c.beginPath(); c.ellipse(0, 16, 20, 9.5, 0, 0, 7); c.stroke(); c.globalAlpha = alpha; } // team ring at the feet
+    // shadow and rings on the ground at the boots (the sprite's feet sit ~36 units below the trooper's centre), under the sprite
+    const fy = 35;
+    c.fillStyle = 'rgba(40,20,70,.32)'; c.beginPath(); c.ellipse(0, fy, 20, 8, 0, 0, 7); c.fill();
+    if (!bare) {
+      c.lineWidth = 3; c.globalAlpha = alpha * .85; c.strokeStyle = TEAM[e.team].main; c.beginPath(); c.ellipse(0, fy, 19, 7.5, 0, 0, 7); c.stroke();
+      if (mine) { c.strokeStyle = '#fff36b'; c.globalAlpha = alpha * .95; c.beginPath(); c.ellipse(0, fy, 24, 10, 0, 0, 7); c.stroke(); }
+      c.globalAlpha = alpha;
+    }
     // the gun: side-view sprite rotated to the aim, flipped when aiming left, behind the body when aiming away
     // the gun is held in the hands: it pivots at its grip on a hand point that follows the body's facing,
     // and turns at most ~23 degrees off that facing so it never floats away from the sprite
@@ -364,7 +370,6 @@ export class Renderer {
       c.fillStyle = Math.sin(this.t * 10) > 0 ? '#ff3b3b' : '#7a1d1d'; c.beginPath(); c.arc(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 4, 3.5, 0, 7); c.fill();
     }
     if (bare) { c.restore(); return; }
-    if (mine) { c.strokeStyle = '#fff36b'; c.lineWidth = 3; c.globalAlpha = alpha * .9; c.beginPath(); c.ellipse(0, 16, 25, 12.5, 0, 0, 7); c.stroke(); c.globalAlpha = alpha; }
     if (this.ohq) this.ohq.push([e, alpha, mine]); else this.overhead(e, g, alpha, mine, -58);
     c.restore();
   }
