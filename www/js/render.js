@@ -361,19 +361,20 @@ export class Renderer {
     // scoreboard
     const cx = W / 2, y0 = 8 * u + sat;
     const armed = b.state === 'planted' && g.phase === 'live';
-    c.fillStyle = INK; rr(c, cx - 132 * u, y0, 264 * u, 42 * u, 16 * u); c.fill();
-    c.fillStyle = TEAM[0].main; rr(c, cx - 128 * u, y0 + 4 * u, 82 * u, 34 * u, 12 * u); c.fill();
-    c.fillStyle = TEAM[1].main; rr(c, cx + 46 * u, y0 + 4 * u, 82 * u, 34 * u, 12 * u); c.fill();
+    // layout: [score | alive dots] [timer] [alive dots | score]
+    c.fillStyle = INK; rr(c, cx - 150 * u, y0, 300 * u, 42 * u, 16 * u); c.fill();
+    c.fillStyle = TEAM[0].main; rr(c, cx - 146 * u, y0 + 4 * u, 100 * u, 34 * u, 12 * u); c.fill();
+    c.fillStyle = TEAM[1].main; rr(c, cx + 46 * u, y0 + 4 * u, 100 * u, 34 * u, 12 * u); c.fill();
     c.fillStyle = armed ? (Math.sin(this.t * 10) > 0 ? '#ff3b3b' : '#a01f2e') : '#2e2550'; rr(c, cx - 42 * u, y0 + 4 * u, 84 * u, 34 * u, 12 * u); c.fill();
-    this.txt(String(g.score[0]), cx - 108 * u, y0 + 22 * u, 24 * u);
-    this.txt(String(g.score[1]), cx + 108 * u, y0 + 22 * u, 24 * u);
+    this.txt(String(g.score[0]), cx - 128 * u, y0 + 22 * u, 24 * u);
+    this.txt(String(g.score[1]), cx + 128 * u, y0 + 22 * u, 24 * u);
     const tm = Math.max(0, Math.ceil(g.timer));
     const label = g.phase === 'vote' ? 'VOTE ' + tm : g.phase === 'buy' ? 'BUY ' + tm : g.phase === 'end' ? '—' : Math.floor(tm / 60) + ':' + String(tm % 60).padStart(2, '0');
     this.txt(label, cx, y0 + 22 * u, 20 * u, g.phase === 'buy' ? '#8dffb0' : g.phase === 'vote' ? '#ffd23f' : '#fff');
     for (let t = 0; t < 2; t++) {
       const es = g.ents.filter(e => e.team === t);
       es.forEach((e, i) => {
-        const px = t === 0 ? cx - 90 * u + i * 14 * u : cx + 62 * u + i * 14 * u;
+        const px = t === 0 ? cx - 103 * u + i * 13 * u : cx + 103 * u - i * 13 * u; // fill inward from beside the score
         c.beginPath(); c.arc(px, y0 + 22 * u, 5 * u, 0, 7); c.fillStyle = e.alive ? '#fff' : 'rgba(26,19,51,.55)'; c.fill();
       });
     }
