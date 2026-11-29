@@ -207,6 +207,18 @@ function pickGoal(g, e) {
       return { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE, mode: 'save' };
     }
   }
+  // modes without the charge: hunt. Go where an enemy was last seen, otherwise roam (often towards
+  // where you'd hear someone)
+  if (!g.cfg.bomb) {
+    if (ai.lastSeen && ai.lastSeenT > -4) return { x: ai.lastSeen.x, y: ai.lastSeen.y, mode: 'hunt' };
+    if (!ai.roam || Math.hypot(ai.roam.x - e.x, ai.roam.y - e.y) < 90 || g.time > ai.roamT) {
+      const foes = g.ents.filter(o => o.alive && o.team !== e.team), foe = foes.length && Math.random() < .55 ? pick(foes) : null;
+      let best = pick(g.roamPts);
+      if (foe) for (let i = 0; i < 10; i++) { const p = pick(g.roamPts); if (Math.hypot(p.x - foe.x, p.y - foe.y) < Math.hypot(best.x - foe.x, best.y - foe.y)) best = p; }
+      ai.roam = best; ai.roamT = g.time + 12;
+    }
+    return { x: ai.roam.x, y: ai.roam.y, mode: 'hunt' };
+  }
   // a teammate pinged a spot and asked this bot to check it
   if (ai.pingGoal) {
     const pg = ai.pingGoal;
@@ -231,14 +243,14 @@ function pickGoal(g, e) {
     // follow a human carrier's call if they commit to the other site
     const c = b.carrier;
     if (c && c.isPlayer && !g.plan.fakeOn) {
-      const other = g.plan.site === 'A' ? 'B' : 'A', so = SITES[other], sp = SITES[g.plan.site];
+      const other = g.plan.site === 'A' ? 'B' : 'A', so = SITES[other] || SITES[g.plan.site], sp = SITES[g.plan.site];
       const dOther = Math.hypot(c.x - so.cx, c.y - so.cy); // only once you're clearly committing to the other site
       if (dOther < 700 && dOther + 300 < Math.hypot(c.x - sp.cx, c.y - sp.cy)) g.plan.site = other;
     }
     const P = g.plan;
     if (P.fakeOn) {
       // show up at the fake site, make some noise, then go for the real one
-      const st = stageSpots(P.fake), elapsed = RULES.roundTime - g.timer;
+      const st = stageSpots(P.fake), elapsed = g.cfg.roundTime - g.timer;
       if (st.length) {
         const ctr = st[st.length - 1];
         if (!P.fakeArrive) {
@@ -251,7 +263,7 @@ function pickGoal(g, e) {
       } else P.fakeOn = false;
     }
     // lurker: wait quietly a few tiles short of the other site, catch rotations, then flank in after the plant or at 40s
-    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && RULES.roundTime - g.timer < 40) {
+    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && SITES[P.site === 'A' ? 'B' : 'A'] && g.cfg.roundTime - g.timer < 40) {
       const other = P.site === 'A' ? 'B' : 'A', st = stageSpots(other);
       if (st.length) { const s = holdSpotFor(g, e, 'lurk' + other, st); return { x: s.x, y: s.y, mode: 'lurk' }; }
     }
@@ -279,7 +291,7 @@ function pickGoal(g, e) {
     if (!g.retake && Math.hypot(e.x - b.x, e.y - b.y) < 740) return { x: e.x, y: e.y, mode: 'stage' };
     return { x: b.x, y: b.y, mode: 'defuse' };
   }
-  const elapsed = RULES.roundTime - g.timer;
+  const elapsed = g.cfg.roundTime - g.timer;
   if (ai.mid && !g.intel && elapsed < 35) {
     const ms = midSpots();
     if (ms.length) { const s = holdSpotFor(g, e, 'mid', ms); return { x: s.x, y: s.y, mode: 'hold' }; }
@@ -426,6 +438,8 @@ function think(g, e, dt) {
     let fwd = d > pref * 1.25 ? .9 : d < pref * .55 ? -.8 : 0;
     if (w.rate > 1) fwd = d < 300 ? -1 : 0;
     if (e.persona === 'entry' && e.hp > 45 && d > 170) fwd = .8; // entries take the fight to you
+    const knifeOnly = !e.slots[0] && slot.mag === 0 && slot.res === 0;
+    if (knifeOnly) { fwd = 1; c.fire = false; } // nothing to shoot: run in with the knife
     c.mx = nx * fwd - ny * ai.strafe * .75; c.my = ny * fwd + nx * ai.strafe * .75;
     if (ai.nadeCd <= 0 && d > 260 && d < 640) {
       ai.nadeCd = rand(5, 9);
@@ -478,7 +492,7 @@ function think(g, e, dt) {
   // guards smoke the doorway they're watching once the attack is called on their site
   if (e.smoke > 0 && !ai.smoked) {
     let at = null;
-    if (g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode !== 'fetch') {
+    if (g.cfg.bomb && g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode !== 'fetch') {
       const s = SITES[g.plan.fakeOn ? g.plan.fake : g.plan.site], d = Math.hypot(s.cx - e.x, s.cy - e.y);
       if (d > 300 && d < 620 && los(e.x, e.y, s.cx, s.cy)) at = { x: s.cx, y: s.cy, d: d - 60 };
     } else if (g.role(e) === 'def' && g.intel && ai.holdSite === g.intel && ai.watch && Math.hypot(goal.x - e.x, goal.y - e.y) < 40) {

@@ -3,6 +3,7 @@ import { weaponName, P } from './profile.js';
 import { tierOf } from './ranked.js';
 import { achById, badgeHTML } from './achievements.js';
 import { PERSONAS } from './bots.js';
+import { MODES } from './modes.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -14,7 +15,7 @@ export function buildSummary(g, res, id) {
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   return {
     id, date: Date.now(), map: { id: g.map.id, name: g.map.name }, won: g.winner === mine,
-    score: [g.score[mine], g.score[1 - mine]], duration: res.duration, difficulty: g.difficulty, badge: P.badge,
+    score: [g.score[mine], g.score[1 - mine]], duration: res.duration, difficulty: g.difficulty, badge: P.badge, mode: g.mode,
     players: g.ents.map(e => ({ name: e.name, mine: e.team === mine, me: e.isPlayer, mmr: e.mmr || null, persona: e.isPlayer ? null : e.persona, k: e.kills, d: e.deaths, adr: Math.round(e.dmg / rounds),
       acc: pct(e.hits, e.shots), util: Math.round(e.utilDmg), fl: e.blinds, cl: e.clutches, mvp: e.mvps }))
       .sort((a, b) => b.mine - a.mine || b.k - a.k),
@@ -34,7 +35,7 @@ export function showSummary(sum, { mode, extraLine = '', onReplay, onClip }) {
   $('end-title').textContent = won ? 'VICTORY!' : 'DEFEAT'; $('end-title').style.color = won ? 'var(--gold)' : 'var(--red)';
   $('end-score').innerHTML = `<span style="color:var(--blue)">${sum.score[0]}</span> – <span style="color:var(--red)">${sum.score[1]}</span>`;
   const when = mode === 'history' ? ' · ' + new Date(sum.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
-  $('end-meta').textContent = `${sum.map.name} · ${mmss(sum.duration || 0)} · ${sum.difficulty === 'ranked' ? 'RANKED match' : (sum.difficulty || 'normal').toUpperCase() + ' bots'}${when}`;
+  $('end-meta').textContent = `${sum.map.name} · ${mmss(sum.duration || 0)} · ${sum.mode && sum.mode !== 'classic' ? (MODES[sum.mode] ? MODES[sum.mode].name.toUpperCase() + ' · ' : '') : ''}${sum.difficulty === 'ranked' ? 'RANKED match' : sum.difficulty === 'cup' ? 'CUP match' : (sum.difficulty || 'normal').toUpperCase() + ' bots'}${when}`;
   $('end-xp').innerHTML = extraLine;
   $('end-replay').classList.toggle('hidden', !sum.hasReplay);
   $('end-replay').onclick = () => onReplay(sum);

@@ -5,6 +5,7 @@ import { botThink, resetBot } from './ai.js';
 import { DEF_SLOTS, recommendEco, autoTactic, tally } from './strategy.js';
 import { randomLook } from './cosmetics.js';
 import { PERSONA_IDS, where, line } from './bots.js';
+import { MODES, ARMS, giveLoadout, roamPoints, respawnSpot } from './modes.js';
 
 export let MW = 0, MH = 0, currentMap = null;
 let grid = [];
@@ -88,7 +89,7 @@ export function randomMap() {
   const m = pick(pool); lastMapId = m.id; return m;
 }
 loadMap(MAPS[0]);
-export const siteAt = (x, y) => { const c = tileAt(Math.floor(x / TILE), Math.floor(y / TILE)); return c === 'A' || c === 'B' ? c : null; };
+export const siteAt = (x, y) => { const c = tileAt(Math.floor(x / TILE), Math.floor(y / TILE)); return (c === 'A' || c === 'B') && SITES[c] ? c : null; };
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
@@ -113,14 +114,18 @@ export class Game {
   }
 
   start(playerAttacks, mapDef, opts = {}) {
-    this.difficulty = opts.difficulty || 'normal'; this.tutorial = !!opts.tutorial; this.ranked = !!opts.bots;
+    this.difficulty = opts.difficulty || 'normal'; this.tutorial = !!opts.tutorial; this.ranked = !!opts.ranked;
+    this.mode = opts.mode || 'classic'; this.cfg = { ...MODES[this.mode], ...(opts.cfg || {}) }; this.cup = opts.cup || null;
     loadMap(mapDef || randomMap()); this.map = currentMap;
+    if (this.cfg.oneSite) { const keep = Math.random() < .5 ? 'A' : 'B'; for (const k of Object.keys(SITES)) if (k !== keep) delete SITES[k]; } // wingman: one site only
+    this.roamPts = roamPoints(solid, tileAt, MW, MH);
     this.atkTeam = playerAttacks ? 0 : 1;
     const names = shuffle(BOT_NAMES.slice());
     let id = 0;
-    for (let team = 0; team < 2; team++) for (let i = 0; i < RULES.teamSize; i++) {
+    const TS = this.cfg.teamSize;
+    for (let team = 0; team < 2; team++) for (let i = 0; i < TS; i++) {
       const isPlayer = team === 0 && i === 0;
-      const prof = !isPlayer && opts.bots ? opts.bots[team * RULES.teamSize + i - 1] : null; // ranked: real ladder players
+      const prof = !isPlayer && opts.bots ? opts.bots[team * TS + i - 1] : null; // ranked: real ladder players
       const e = {
         id: id++, team, isPlayer, name: isPlayer ? (opts.name || 'You') : prof ? prof.name : names.pop(), r: 20, botSkill: prof ? prof.skill : null, mmr: prof ? prof.mmr : null, persona: prof && prof.style || null,
         x: 0, y: 0, vx: 0, vy: 0, ang: 0, hp: 100, armor: 0, alive: true,
@@ -194,10 +199,11 @@ export class Game {
     const atk = this.ents.filter(e => this.role(e) === 'atk');
     const carrier = pick(atk);
     this.bomb = { state: 'carried', x: 0, y: 0, t: 0, carrier, site: null };
-    this.plan = { site: 'A', tac: null };
+    this.plan = { site: SITES.A ? 'A' : 'B', tac: null };
     this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null;
     for (const e of this.ents) if (!e.isPlayer) resetBot(this, e);
     this.phase = 'vote'; this.timer = RULES.voteTime;
+    this.modeRound();
     this.emit('round', { n: this.round });
     if (this.tutorial) {
       // training: just you and the charge on an empty map, no clock, no vote or buy phase
@@ -232,7 +238,8 @@ export class Game {
       const last = this.history.length && this.history[this.history.length - 1].atkTeam === this.atkTeam ? this.history[this.history.length - 1] : null;
       const rec = recommendEco(this, team), auto = autoTactic(role, last);
       const eco = humans ? tally(this.voteCounts(team, 'eco'), rec) : rec;
-      const tac = humans ? tally(this.voteCounts(team, 'tac'), auto) : this.readHuman(team, auto);
+      let tac = humans ? tally(this.voteCounts(team, 'tac'), auto) : this.readHuman(team, auto);
+      if (this.cfg.oneSite) { const only = Object.keys(SITES)[0]; tac = role === 'atk' ? 'push' + only : 'all' + only; }
       this.teamPlan[team] = { eco, tac };
       for (const e of this.ents) if (e.team === team && !e.isPlayer) this.botBuy(e, eco);
       this.teamDrops(team, eco);
@@ -241,7 +248,7 @@ export class Game {
     this.emit('plan', { plans: this.teamPlan });
   }
   applyAttack(team, tac) {
-    const P = this.plan = { tac, site: Math.random() < .5 ? 'A' : 'B', fake: null, fakeOn: false, fakeArrive: 0 };
+    const P = this.plan = { tac, site: SITES.B && (Math.random() < .5 || !SITES.A) ? 'B' : 'A', fake: null, fakeOn: false, fakeArrive: 0 };
     if (tac === 'pushA' || tac === 'pushB') P.site = tac.slice(-1);
     if (tac === 'fake') { P.fake = P.site === 'A' ? 'B' : 'A'; P.fakeOn = true; }
     if (tac === 'split') {
@@ -279,7 +286,7 @@ export class Game {
     let site = null; for (const s of Object.values(SITES)) if (Math.hypot(p.x - s.cx, p.y - s.cy) < 650) site = s.id;
     if (!site) return;
     if (this.role(p) === 'atk') { if (!this.read.site) this.read.site = site; }
-    else if (RULES.roundTime - this.timer > 12 && RULES.roundTime - this.timer < 45) this.read.hold = site;
+    else if (this.cfg.roundTime - this.timer > 12 && this.cfg.roundTime - this.timer < 45) this.read.hold = site;
   }
   // a bot team that has seen the human do the same thing twice in the last three rounds plays against it
   readHuman(team, tac) {
@@ -330,7 +337,7 @@ export class Game {
 
   // ---------- economy ----------
   canBuy(e, id) {
-    if (this.phase !== 'buy' || !e.alive) return false;
+    if (this.phase !== 'buy' || !e.alive || !this.cfg.buy) return false;
     const w = WEAPONS[id], it = ITEMS[id], price = (w || it).price;
     if (e.money < price) return false;
     if (w) return w.sidearm ? e.slots[1].id !== id : !(e.slots[0] && e.slots[0].id === id) && id !== 'pip';
@@ -405,10 +412,11 @@ export class Game {
     if (this.phase === 'vote' || this.phase === 'buy') {
       for (const e of this.ents) if (e.isPlayer && e.alive) e.ang = this.input.aimAng;
       if (this.phase === 'vote') { if (this.timer <= 0) this.resolveVotes(); return; }
-      if (this.timer <= 0) { this.phase = 'live'; this.timer = RULES.roundTime; this.roundStartTalk(); this.emit('go', { carrier: this.bomb.carrier, site: this.plan.site }); }
+      if (this.timer <= 0) { this.phase = 'live'; this.timer = this.cfg.bomb === 'planted' ? RULES.chargeTime : this.cfg.roundTime; this.roundStartTalk(); this.emit('go', { carrier: this.bomb.carrier, site: this.plan.site }); }
       return;
     }
 
+    if (this.cfg.respawn) for (const e of this.ents) if (!e.alive && e.respawnAt != null && this.time >= e.respawnAt) this.respawn(e);
     for (const e of this.ents) {
       if (!e.alive) continue;
       const c = e.isPlayer ? this.input : e.dummy ? { mx: 0, my: 0, aimAng: e.ang } : botThink(this, e, dt);
@@ -743,6 +751,7 @@ export class Game {
     this.feed.push({ a: by ? by.name : '', at: by ? by.team : -1, b: e.name, bt: e.team, wid, t: 6 });
     if (this.feed.length > 5) this.feed.shift();
     this.emit('kill', { e, by, wid });
+    if (this.mode !== 'classic' && this.cfg.bomb !== true) this.modeKill(e, by, wid);
   }
 
   // ---------- grenades ----------
@@ -850,6 +859,75 @@ export class Game {
       if (pick) { pick.ai.pingGoal = { x: p.x, y: p.y, until: this.time + 14 }; pick.ai.path = null; p.ack = pick; }
     }
   }
+  // ---------- modes ----------
+  modeRound() {
+    const C = this.cfg;
+    if (!C.vote && C.buy) this.timer = 0; // wingman: no vote, straight to the buy phase
+    if (C.bomb === true) return;
+    this.phase = 'buy'; this.timer = 3; // a short freeze while everyone gets ready (no shop)
+    if (!C.bomb) this.bomb = { state: 'none', x: 0, y: 0, t: 0, carrier: null, site: null };
+    this.teamPlan = [{ eco: 'full', tac: 'pushA' }, { eco: 'full', tac: 'split' }];
+    if (C.loadout === 'same') this.duelGun = ['pip', 'whisper', 'lancer', 'triad', 'buzzer', 'thumper', 'longshot', 'hammer'][(Math.random() * 8) | 0];
+    for (const e of this.ents) giveLoadout(this, e, C.arms ? 'arms' : C.loadout);
+    if (C.respawn || C.loadout === 'same') {
+      // spread everyone over the map instead of the two spawns
+      const placed = [];
+      for (const e of this.ents) {
+        let best = null, bs = -Infinity;
+        for (let i = 0; i < 30; i++) { const p = pick(this.roamPts); const d = Math.min(1e9, ...placed.filter(q => q.team !== e.team).map(q => Math.hypot(q.x - p.x, q.y - p.y))); const ok = C.loadout === 'same' ? -Math.abs(d - 1200) : d; if (ok > bs) { bs = ok; best = p; } }
+        e.x = best.x; e.y = best.y; placed.push({ x: e.x, y: e.y, team: e.team });
+      }
+      this.timer = C.respawn ? 3 : 2;
+    }
+    if (C.bomb === 'planted') {
+      // retakes: the charge is already down at a random site, the raiders spread around it
+      const site = pick(Object.values(SITES)), t = pick(site.tiles);
+      this.bomb = { state: 'planted', x: (t.x + .5) * TILE, y: (t.y + .5) * TILE, t: RULES.chargeTime, carrier: null, site: site.id, beep: 0 };
+      this.plan = { site: site.id, tac: 'push' + site.id };
+      const spots = shuffle(site.hold.slice());
+      const raiders = this.ents.filter(e => this.role(e) === 'atk');
+      let benched = C.bench || 0;
+      for (const e of shuffle(raiders)) {
+        if (benched > 0 && !e.isPlayer) { e.alive = false; benched--; continue; }
+        const s = spots.pop() || { x: site.cx, y: site.cy }; e.x = s.x; e.y = s.y;
+      }
+      for (const e of this.ents) if (e.ai) resetBot(this, e);
+    }
+  }
+  respawn(e) {
+    const s = respawnSpot(this, e, los);
+    Object.assign(e, { x: s.x, y: s.y, vx: 0, vy: 0, hp: 100, alive: true, blindT: 0, acting: null, actT: 0, reloadT: 0, fireT: 0, swapT: 0, spray: 0, respawnAt: null, spawnT: this.time });
+    giveLoadout(this, e, this.cfg.arms ? 'arms' : this.cfg.loadout);
+    if (e.ai) resetBot(this, e);
+    this.emit('respawn', { e });
+  }
+  // kills in respawn modes: team points, arms race levels, the winner
+  modeKill(e, by, wid) {
+    const C = this.cfg;
+    if (C.respawn) e.respawnAt = this.time + C.respawn;
+    if (!by || by === e || by.team === e.team || this.phase !== 'live') return;
+    if (C.killTarget) {
+      this.score[by.team]++;
+      if (this.score[by.team] >= C.killTarget) this.finishMatch(by.team);
+    }
+    if (C.arms) {
+      const top = ARMS.length - 1;
+      if ((by.armsLvl || 0) >= top) { if (wid === 'knife') { this.armsWinner = by; this.finishMatch(by.team); } return; }
+      by.armsLvl = (by.armsLvl || 0) + 1;
+      this.score[by.team] = Math.max(this.score[by.team], by.armsLvl);
+      giveLoadout(this, by, 'arms');
+      this.emit('levelup', { e: by, lvl: by.armsLvl, id: ARMS[by.armsLvl] });
+    }
+  }
+  finishMatch(team) {
+    if (this.over) return;
+    this.phase = 'end'; this.over = true; this.winner = team;
+    // MVP of the match: most kills
+    let mvp = null; for (const e of this.ents) if (!mvp || e.kills > mvp.kills) mvp = e;
+    if (mvp) mvp.mvps++;
+    this.emit('matchend', { winner: team });
+  }
+
   // ---------- team radio ----------
   // A bot says something to its team. Rate-limited per team and per bot so the feed stays readable.
   say(e, kind, vars = {}, { delay = 0, force = false } = {}) {
@@ -997,6 +1075,19 @@ export class Game {
 
   // ---------- round flow ----------
   checkWin() {
+    const C = this.cfg;
+    if (C.respawn) {
+      if (this.timer <= 0) this.finishMatch(this.score[0] === this.score[1] ? (this.player ? this.player.team : 0) : this.score[0] > this.score[1] ? 0 : 1);
+      return;
+    }
+    if (!C.bomb) {
+      // duels: last one standing; on time the healthier player takes it
+      const a = this.alive(0), b = this.alive(1);
+      if (!a.length) return this.endRound(1, 'wipe');
+      if (!b.length) return this.endRound(0, 'wipe');
+      if (this.timer <= 0) { const ha = a.reduce((s, e) => s + e.hp, 0), hb = b.reduce((s, e) => s + e.hp, 0); return this.endRound(ha >= hb ? 0 : 1, 'time'); }
+      return;
+    }
     const atk = this.alive(this.atkTeam).length, def = this.alive(1 - this.atkTeam).length;
     const planted = this.bomb.state === 'planted';
     if (def === 0) return this.endRound(this.atkTeam, 'wipe');
@@ -1045,12 +1136,12 @@ export class Game {
     this.emit('roundend', { winner, reason, plantBonus });
   }
   afterRound() {
-    if (Math.max(...this.score) >= RULES.winScore) {
+    if (Math.max(...this.score) >= this.cfg.winScore) {
       this.over = true; this.winner = this.score[0] > this.score[1] ? 0 : 1;
       this.emit('matchend', { winner: this.winner });
       return;
     }
-    if (this.round === RULES.swapAfter) {
+    if (this.round === this.cfg.swapAfter) {
       this.atkTeam = 1 - this.atkTeam; this.lossStreak = [0, 0]; this.deathLog = []; // new side, fresh memory
       for (const e of this.ents) { e.alive = true; this.resetGear(e, true); }
       this.emit('swap_sides', {});

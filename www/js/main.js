@@ -18,6 +18,8 @@ import { DIFFICULTY } from './config.js';
 import { RK, TIERS, tierOf, skillFor, matchmake, finishRanked, simulateLadder, leaderboard, myPosition, saveRanked } from './ranked.js';
 import { ACH, achById, achProgress, evaluate, badgeHTML } from './achievements.js';
 import { PERSONAS } from './bots.js';
+import { MODES, ARMS } from './modes.js';
+import { CUP, TROPHIES, STAGES, draftPool, teamRating, newCup, myMatch, lineup, reportMine, abandonCup } from './cup.js';
 const roleTag = id => id && PERSONAS[id] ? `<span class="rtag" style="--rc:${PERSONAS[id].color}">${PERSONAS[id].short}</span>` : '';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
@@ -82,17 +84,20 @@ function onEvent(type, d) {
   if (tut && TUTORIAL[tut.i] && TUTORIAL[tut.i].on) TUTORIAL[tut.i].on(type, d, g, tut.data);
   switch (type) {
     case 'round': {
-      R.decals.length = 0; openBuy(false); if (!g.tutorial) openVote(d.n); sideSwapped = false; break;
+      R.decals.length = 0; openBuy(false); if (!g.tutorial && g.cfg.vote) openVote(d.n); sideSwapped = false; break;
     }
     case 'vote': if (d.e === p) sfx.click(); refreshVote(); break;
     case 'plan': {
-      closeVote(); sfx.buy();
-      openBuy(true); break;
+      closeVote(); if (g.cfg.buy) { sfx.buy(); openBuy(true); } break;
     }
     case 'swap_sides': sideSwapped = true; break;
     case 'go': {
       openBuy(false); sfx.go();
       const atk = g.role(p) === 'atk';
+      if (g.mode !== 'classic' && g.mode !== 'wingman') {
+        const sub = g.mode === 'retake' ? (atk ? `Charge is down at ${g.bomb.site} · hold it for ${RULES.chargeTime}s` : `Charge is down at ${g.bomb.site} · retake and defuse`) : g.mode === 'duel' ? `${g.duelGun ? WEAPONS[g.duelGun].name : ''} each · find them first` : MODES[g.mode].desc;
+        R.showBanner(g.mode === 'retake' ? 'RETAKE!' : MODES[g.mode].name.toUpperCase(), sub, '#39b98a', 1.8); break;
+      }
       R.showBanner('GO GO GO!', atk && d.carrier === p ? 'You carry the charge · ' + playerHint(g, p) : playerHint(g, p), '#39b98a', 1.8); break;
     }
     case 'shot': {
@@ -139,6 +144,8 @@ function onEvent(type, d) {
     }
     case 'ping': if (d.team === p.team) sfx.ping(d.type); break;
     case 'radio': if (d.team === p.team) sfx.radio(); break;
+    case 'levelup': if (d.e === p) { sfx.buy(); if (d.id === 'knife') R.showBanner('KNIFE LEVEL', 'One knife kill wins it', '#ff4d6a', 1.8); else R.text(p.x, p.y - 64, `LEVEL ${d.lvl + 1} · ${WEAPONS[d.id].name.toUpperCase()}`, '#fff36b', 22); } break;
+    case 'respawn': if (d.e === p) { sfx.go(); killcam = null; } break;
     case 'gift': if (d.to === p) { sfx.buy(); R.text(p.x, p.y - 60, `${WEAPONS[d.id].name.toUpperCase()} FROM ${d.from.name.toUpperCase()}`, '#8dffb0', 20); } if (buyOpen) refreshBuy(); break;
     case 'dropgun': if (d.e === p) sfx.throw(); break;
     case 'reload': if (d.e === p) sfx.reload(); break;
@@ -292,7 +299,7 @@ function tickVote() {
 }
 
 function openBuy(on) {
-  buyOpen = on && game && game.phase === 'buy';
+  buyOpen = on && game && game.phase === 'buy' && game.cfg.buy;
   $('buy').classList.toggle('hidden', !buyOpen);
   if (buyOpen) { refreshBuy(); $('buy-plan').textContent = 'Team plan: ' + planLabel(game, game.player.team) + '  ·  ' + playerHint(game, game.player); }
 }
@@ -334,7 +341,7 @@ function finishTraining() {
 }
 function goMenu() {
   summaryMode = 'end'; recorder = null;
-  if (game && !game.over && !tut) { recordQuit(); if (game.ranked) finishRanked({ won: false, perf: -4 }); } // left a match part-way (a ranked quit is a loss)
+  if (game && !game.over && !tut) { recordQuit(); if (game.ranked) finishRanked({ won: false, perf: -4 }); if (game.cup) reportMine(false, [game.score[0], Math.max(5, game.score[1])]); } // left a match part-way (a ranked quit is a loss)
   tut = null; setHint(null); killcam = null;
   $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
   openBuy(false); closeVote();
@@ -342,7 +349,7 @@ function goMenu() {
   if (game) { /* leave the map loaded; a new match reloads its own */ }
   game = null;
 }
-function showTrainingButton() { const b = $('play-tut'); b.classList.toggle('new', !S.tutorialDone); b.textContent = S.tutorialDone ? 'TRAINING' : 'NEW? START TRAINING'; }
+function showTrainingButton() { const b = $('play-tut'); b.classList.toggle('new', !S.tutorialDone); b.textContent = S.tutorialDone ? 'TRAINING' : 'START TRAINING'; }
 $('play-tut').addEventListener('click', startTraining);
 $('tut-skip').addEventListener('click', () => { sfx.click(); goMenu(); });
 
@@ -351,8 +358,11 @@ function startMatch(attack, opts = {}) {
   game = new Game(onEvent); window.__game = game;
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
-  game.start(attack, opts.map || null, { look: lookOf(), difficulty: opts.ranked ? 'ranked' : S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim(),
-    bots: opts.ranked ? [...opts.ranked.team, ...opts.ranked.enemy].map(b => ({ name: b.name, mmr: b.mmr, look: b.look, style: b.style, skill: skillFor(b.mmr) })) : null }); killcam = null;
+  const lu = opts.ranked || opts.cup;
+  const prof = b => ({ name: b.name, mmr: b.mmr, look: b.look, style: b.style, skill: skillFor(b.mmr) });
+  game.start(attack, opts.map || null, { look: lookOf(), difficulty: opts.ranked ? 'ranked' : opts.cup ? 'cup' : S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim(),
+    mode: opts.mode || 'classic', cfg: opts.cfg, ranked: !!opts.ranked, cup: opts.cup || null,
+    bots: lu ? [...lu.team, ...lu.enemy].map(prof) : opts.bots ? opts.bots.map(prof) : null }); killcam = null;
   recorder = opts.tutorial ? null : new Recorder(game); // record the match for replays and highlights
   window.__rec = recorder;
   R.loadMap();
@@ -389,7 +399,13 @@ function showEnd() {
       extra += `<br><span style="color:${rr.tAfter.color}">RANKED ${rr.delta > 0 ? '+' : ''}${rr.delta} → ${rr.after} · ${rr.tAfter.label}</span>` + (moved ? ` · <b>${up ? 'PROMOTED!' : 'DEMOTED'}</b>` : '');
     }
   }
-  lastRanked = !!g.ranked;
+  if (g.cup) {
+    const cr = reportMine(won, [g.score[0], g.score[1]]);
+    if (cr) extra += `<br><span style="color:var(--gold)">CUP ${cr.stage}: ${won ? 'WON — through!' : 'knocked out'}${cr.mineChamp ? ' · <b>CHAMPIONS! +2000 coins</b>' : cr.champion ? ' · winner: ' + esc(cr.champion.name) : ''}</span>`;
+    if (cr && cr.mineChamp) addCoins(2000);
+  }
+  if (g.armsWinner) extra = `<span style="color:var(--gold)">${esc(g.armsWinner.isPlayer ? 'You' : g.armsWinner.name)} won with the knife</span><br>` + extra;
+  lastRanked = g.ranked ? 'ranked' : g.cup ? 'cup' : false;
   const got = checkAwards({ sum, g });
   if (got.length) extra += `<br><span style="color:var(--gold)">AWARD${got.length > 1 ? 'S' : ''}: ${got.map(a => `${badgeHTML(a, 'sm')} ${a.name}`).join(' · ')}</span>`;
   showSummary(sum, { mode: 'end', extraLine: extra,
@@ -399,7 +415,7 @@ function showEnd() {
 $('again').addEventListener('click', () => {
   if (summaryMode === 'history') { $('end').classList.add('hidden'); openHistory(); } else goMenu();
 });
-$('end-again').addEventListener('click', () => { $('end').classList.add('hidden'); if (lastRanked && summaryMode === 'end') { goMenu(); $('open-ranked').click(); $('rk-find').click(); } else $('play-start').click(); });
+$('end-again').addEventListener('click', () => { $('end').classList.add('hidden'); if (lastRanked === 'ranked' && summaryMode === 'end') { goMenu(); $('open-ranked').click(); $('rk-find').click(); } else if (lastRanked === 'cup' && summaryMode === 'end') { goMenu(); openCup(); } else $('play-start').click(); });
 let lastRanked = false;
 
 // ---------- match history ----------
@@ -613,6 +629,7 @@ function refreshHome() {
   $('home-name').textContent = (S.name || 'Player').toUpperCase();
   $('home-level').innerHTML = `LV ${lv.level} · <span style="color:${rk.color}">${rk.name.toUpperCase()}</span>`;
   $('home-name').innerHTML = esc((S.name || 'Player').toUpperCase()) + (P.badge ? ' ' + badgeHTML(achById(P.badge), 'sm') : '');
+  $('home-cup').textContent = CUP && CUP.champion == null && !CUP.out ? STAGES[CUP.stage].toLowerCase() : TROPHIES ? `${TROPHIES} trophies` : 'knockout';
   const t = tierOf(RK.mmr); $('home-tier').textContent = RK.w + RK.l ? `${t.label} · ${RK.mmr}` : 'unranked'; 
   R.preview($('home-mini'), lookOf(), 0);
   refreshCoins();
@@ -633,6 +650,8 @@ function mapThumb(canvas, def) {
   }
 }
 function syncPlay() {
+  if (!S.mode) S.mode = 'classic';
+  $('mode-desc').textContent = MODES[S.mode].desc;
   for (const seg of document.querySelectorAll('.seg')) for (const b of seg.children) b.classList.toggle('on', String(S[seg.dataset.key]) === b.dataset.v);
   for (const m of document.querySelectorAll('.mapc')) m.classList.toggle('on', m.dataset.map === (S.map || 'random'));
 }
@@ -657,7 +676,10 @@ $('play-start').addEventListener('click', () => {
   const attack = S.side === 'rnd' ? Math.random() < .5 : S.side !== 'def';
   const map = S.map && S.map !== 'random' ? MAPS.find(m => m.id === S.map) : null;
   $('play').classList.add('hidden');
-  startMatch(attack, { map });
+  const mode = S.mode || 'classic';
+  // a duel is against a ladder player close to your rating
+  const duelOpp = mode === 'duel' ? RK.bots.slice().sort((a, b) => Math.abs(a.mmr - RK.mmr) - Math.abs(b.mmr - RK.mmr))[(Math.random() * 6) | 0] : null;
+  startMatch(attack, { map, mode, bots: duelOpp ? [duelOpp] : null });
 });
 
 
@@ -747,6 +769,57 @@ $('lb-go').addEventListener('click', () => {
   $('lobby').classList.add('hidden'); $('ranked').classList.add('hidden');
   startMatch(Math.random() < .5, { ranked: lobbyMM }); lobbyMM = null;
 });
+
+// ---------- weekend cup ----------
+let cupPick = [];
+function openCup() { cupPick = []; renderCup(); $('cup').classList.remove('hidden'); }
+function renderCup() {
+  const body = $('cup-body'), act = $('cup-actions'), me = myName();
+  $('cup-sub').textContent = `8 teams · knockout · first to 5 · trophies won: ${TROPHIES}`;
+  if (!CUP) {
+    // draft: pick three ladder players
+    const pool = draftPool();
+    body.innerHTML = '<div class="cup-note">Pick 3 teammates from the ladder players around your rating. Then fight through 7 other ladder teams.</div><div class="cup-draft">' + pool.map(b => {
+      const t = tierOf(b.mmr);
+      return `<button class="cd${cupPick.includes(b.id) ? ' on' : ''}" data-id="${b.id}"><canvas width="76" height="76"></canvas><span class="t"><b class="stroke">${esc(b.name)}</b><small>${roleTag(b.style)} <span class="tchip" style="--bc:${t.color}">${t.name.slice(0, 4).toUpperCase()} ${t.div}</span> ${b.mmr} · ${b.w}–${b.l}</small></span></button>`;
+    }).join('') + '</div>' + (cupPick.length ? `<div class="cup-note">Team rating ${teamRating(cupPick)} · ${cupPick.length}/3 picked</div>` : '');
+    const cvs = body.querySelectorAll('.cd canvas'); pool.forEach((b, i) => R.preview(cvs[i], b.look, 0));
+    act.innerHTML = `<button class="btn stroke" id="cup-start" ${cupPick.length === 3 ? '' : 'disabled'}>START CUP</button>`;
+    return;
+  }
+  // bracket
+  const name = i => CUP.teams[i].name, col = (k) => {
+    const st = CUP.stages[k];
+    const boxes = (st || Array(4 >> k).fill(null)).map(m => {
+      if (!m) return '<div class="bk"><div class="tbd">TBD</div><div class="tbd">TBD</div></div>';
+      const row = (i, s) => `<div class="${m.winner == null ? '' : m.winner === i ? 'w' : 'l'}${CUP.teams[i].mine ? ' me' : ''}"><span>${esc(name(i))} <small>${CUP.teams[i].rating}</small></span><b>${s ?? ''}</b></div>`;
+      return `<div class="bk">${row(m.a, m.score && m.score[0])}${row(m.b, m.score && m.score[1])}</div>`;
+    }).join('');
+    return `<div class="bk-col"><h4 class="stroke">${STAGES[k]}</h4>${boxes}</div>`;
+  };
+  body.innerHTML = `<div class="bracket">${col(0)}${col(1)}${col(2)}</div>`;
+  const m = myMatch();
+  if (CUP.champion != null) act.innerHTML = `<div class="trophy stroke">${CUP.teams[CUP.champion].mine ? '★ YOU WON THE CUP! ★' : esc(name(CUP.champion)) + ' won the cup'}</div><button class="btn stroke" id="cup-new">NEW CUP</button>`;
+  else if (m) { const L = lineup(m); act.innerHTML = `<button class="btn violet stroke" id="cup-quit">GIVE UP</button><button class="btn stroke" id="cup-play">PLAY ${STAGES[CUP.stage]}<small style="display:block;font-size:.5em">vs ${esc(L.oppName)} (${L.oppRating})</small></button>`; }
+}
+$('cup-body').addEventListener('click', e => {
+  const b = e.target.closest('.cd'); if (!b) return;
+  const id = +b.dataset.id; sfx.click();
+  cupPick = cupPick.includes(id) ? cupPick.filter(x => x !== id) : cupPick.length < 3 ? [...cupPick, id] : cupPick;
+  renderCup();
+});
+$('cup-actions').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return; sfx.click();
+  if (t.id === 'cup-start' && cupPick.length === 3) { newCup(cupPick, myName()); renderCup(); }
+  else if (t.id === 'cup-new' || t.id === 'cup-quit') { abandonCup(); cupPick = []; renderCup(); }
+  else if (t.id === 'cup-play') {
+    const m = myMatch(); if (!m) return;
+    $('cup').classList.add('hidden');
+    startMatch(Math.random() < .5, { cup: lineup(m), cfg: { winScore: 5, swapAfter: 4 } });
+  }
+});
+$('open-cup').addEventListener('click', () => { unlock(); sfx.click(); openCup(); });
+$('cup-back').addEventListener('click', () => { sfx.click(); $('cup').classList.add('hidden'); });
 
 // ---------- skin picker ----------
 // carry over the hat picked in older versions
@@ -853,7 +926,7 @@ function frame(now) {
       tickVote(); updateMusic();
       const act = $('b-act'), can = p.alive && game.phase !== 'vote' && game.phase !== 'buy' && (game.phase === 'live' && game.canPlant(p) ? 'PLANT' : game.phase === 'live' && game.canDefuse(p) ? 'DEFUSE' : p.lootPrompt ? 'TAKE ' + WEAPONS[p.lootPrompt.id].name.toUpperCase() : null);
       act.classList.toggle('hidden', !can); if (can) act.textContent = can; else input.actionHeld = false;
-      $('b-buy').classList.toggle('hidden', !(game.phase === 'buy' && !buyOpen));
+      $('b-buy').classList.toggle('hidden', !(game.phase === 'buy' && !buyOpen && game.cfg.buy));
       if (game.phase !== 'buy' && buyOpen) openBuy(false);
       // only show what you can use right now: grenades you carry, SWAP with two guns, RELOAD when it would do something
       for (const id of ['flash', 'frag', 'molly', 'smoke']) { const b = $('b-' + id); b.classList.toggle('gone', !p[id]); b.querySelector('.cnt').textContent = p[id]; }

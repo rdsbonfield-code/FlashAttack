@@ -204,6 +204,29 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 .home-right span { font-size: clamp(12px, 3.2vh, 16px); color: var(--gold); }
 
 .rtag { display: inline-block; font-family: system-ui, sans-serif; font-weight: 900; font-size: .62em; letter-spacing: .5px; padding: 1px 4px; border-radius: 5px; color: var(--rc); border: 1.5px solid var(--rc); vertical-align: middle; text-shadow: none; }
+.modeseg button { padding-left: 8px !important; padding-right: 8px !important; font-size: clamp(10px, 2.8vh, 14px) !important; }
+.mode-desc { font-size: clamp(11px, 3vh, 14px); color: #d9d0ff; margin-top: -4px; }
+.cupbtn { background: linear-gradient(180deg, #5cf08a, #2f8f7a) !important; }
+.playrow { flex-wrap: nowrap !important; }
+.playrow .playbtn { padding-left: clamp(10px, 3vw, 40px) !important; padding-right: clamp(10px, 3vw, 40px) !important; font-size: clamp(18px, min(7vh, 4.4vw), 40px); white-space: nowrap; }
+.home-side .row.mini { flex-wrap: nowrap; }
+.home-side { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.home-side .home-right canvas { width: clamp(110px, 38vh, 200px); height: clamp(110px, 38vh, 200px); }
+#cup { background: linear-gradient(160deg, #3a2a8c, #1a1333); justify-content: flex-start; gap: 6px; padding: calc(8px + var(--sat)) calc(12px + var(--sar)) 8px calc(12px + var(--sal)); z-index: 12; }
+.cup-body { flex: 1; width: 100%; overflow-y: auto; min-height: 0; }
+.cup-draft { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cd { display: flex; align-items: center; gap: 8px; text-align: left; padding: 4px 8px; border-radius: 12px; border: 3px solid var(--ink); background: rgba(26,19,51,.65); font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; }
+.cd canvas { width: 38px; height: 38px; flex: none; } .cd .t { flex: 1; min-width: 0; } .cd b { display: block; font-size: 14px; font-family: 'Titan One', sans-serif; font-weight: normal; }
+.cd small { color: #d9d0ff; font-size: 11px; } .cd.on { background: #2f8f7a; box-shadow: 0 0 0 3px #fff36b; }
+.cup-note { font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; color: #d9d0ff; text-align: center; margin: 4px 0; }
+.bracket { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: center; height: 100%; }
+.bk-col { display: flex; flex-direction: column; justify-content: space-around; gap: 6px; height: 100%; }
+.bk-col h4 { margin: 0; text-align: center; font-family: 'Titan One', sans-serif; font-weight: normal; color: var(--gold); font-size: 13px; }
+.bk { border: 3px solid var(--ink); border-radius: 10px; background: rgba(26,19,51,.7); font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; overflow: hidden; }
+.bk div { display: flex; justify-content: space-between; padding: 3px 8px; gap: 6px; } .bk div + div { border-top: 2px solid rgba(255,255,255,.08); }
+.bk .w { color: #fff; } .bk .l { color: #8f88b0; } .bk .me { background: rgba(255,210,63,.22); } .bk .tbd { color: #8f88b0; font-style: italic; }
+.cup-actions .btn { font-size: clamp(14px, 4.4vh, 22px); padding: 8px 22px 11px; }
+.trophy { font-size: clamp(16px, 5vh, 26px); color: var(--gold); text-align: center; margin: 6px 0; }
 /* buy screen: teammates */
 .bmates { display: flex; gap: 6px; align-items: center; width: min(760px, 100%); }
 .bm-l { font-size: 13px; color: #d9d0ff; }
@@ -395,22 +418,23 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <div class="home">
     <div class="home-left">
       <div class="logo">FLASH<span>ATTACK</span></div>
-      <div class="tag stroke">4v4 · 5 MAPS · PLANT THE CHARGE · FIRST TO 7</div>
-      <div class="row playrow"><button class="btn stroke playbtn" id="open-play">PLAY<small>vs bots</small></button><button class="btn stroke playbtn rankbtn" id="open-ranked">RANKED<small id="home-tier">Silver</small></button></div>
+      <div class="tag stroke">6 MODES · 5 MAPS · RANKED LADDER · WEEKEND CUP</div>
+      <div class="row playrow"><button class="btn stroke playbtn" id="open-play">PLAY<small>vs bots</small></button><button class="btn stroke playbtn rankbtn" id="open-ranked">RANKED<small id="home-tier">Silver</small></button><button class="btn stroke playbtn cupbtn" id="open-cup">CUP<small id="home-cup">knockout</small></button></div>
       <div class="row mini">
         <button id="play-tut" class="mbtn stroke">TRAINING</button>
-        <button id="open-shop" class="mbtn stroke">SHOP</button>
-        <button id="open-coll" class="mbtn stroke">COLLECTION</button>
         <button id="open-hist" class="mbtn stroke">HISTORY</button>
         <button id="open-awards" class="mbtn stroke">AWARDS</button>
       </div>
     </div>
-    <button class="home-right" id="hero-btn" aria-label="Collection"><canvas id="home-hero" width="320" height="320"></canvas><span class="stroke">CUSTOMISE ▸</span></button>
+    <div class="home-side"><button class="home-right" id="hero-btn" aria-label="Collection"><canvas id="home-hero" width="320" height="320"></canvas><span class="stroke">CUSTOMISE ▸</span></button>
+      <div class="row mini"><button id="open-shop" class="mbtn stroke">SHOP</button><button id="open-coll" class="mbtn stroke">COLLECTION</button></div></div>
   </div>
 </div>
 
 <div id="play" class="screen hidden">
   <h2 class="stroke">VS BOTS</h2>
+  <div class="opt"><span class="stroke">MODE</span><div class="seg modeseg" data-key="mode"><button data-v="classic">CLASSIC</button><button data-v="wingman">WINGMAN</button><button data-v="retake">RETAKES</button><button data-v="dm">DEATHMATCH</button><button data-v="arms">ARMS RACE</button><button data-v="duel">1v1 DUEL</button></div></div>
+  <div class="mode-desc stroke" id="mode-desc"></div>
   <div class="opt"><span class="stroke">SIDE</span><div class="seg" data-key="side"><button data-v="atk">RAIDERS</button><button data-v="def">GUARDS</button><button data-v="rnd">RANDOM</button></div></div>
   <div class="opt"><span class="stroke">ENEMY BOTS</span><div class="seg" data-key="difficulty"><button data-v="easy">EASY</button><button data-v="normal">NORMAL</button><button data-v="hard">HARD</button></div></div>
   <div class="maps" id="maps"></div>
@@ -530,6 +554,12 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <div class="aw-grid" id="aw-grid"></div>
 </div>
 <div id="toasts"></div>
+
+<div id="cup" class="screen hidden">
+  <div class="sh-top"><h2 class="stroke">WEEKEND CUP</h2><span class="co-count" id="cup-sub"></span><button class="btn blue stroke sbtn" id="cup-back">BACK</button></div>
+  <div class="cup-body" id="cup-body"></div>
+  <div class="row cup-actions" id="cup-actions"></div>
+</div>
 
 <div id="settings" class="screen hidden">
   <h2 class="stroke">SETTINGS</h2>

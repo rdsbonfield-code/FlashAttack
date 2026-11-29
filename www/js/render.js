@@ -2,6 +2,7 @@
 import { TILE, WEAPONS, RULES } from './config.js';
 import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
+import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
 
 const INK = '#1a1333';
@@ -647,7 +648,7 @@ export class Renderer {
 
     // objective pointers
     const myRole = g.role(p), b = g.bomb;
-    if (g.phase !== 'end') {
+    if (g.phase !== 'end' && g.cfg.bomb) {
       if (b.state === 'planted') this.edgeArrow(b.x, b.y, ox, oy, '!', '#ff3b3b');
       else if (b.state === 'dropped' && myRole === 'atk') this.edgeArrow(b.x, b.y, ox, oy, '!', '#ffb020');
       else for (const s of Object.values(SITES)) this.edgeArrow(s.cx, s.cy, ox, oy, s.id, '#ff9d2e');
@@ -684,8 +685,16 @@ export class Renderer {
         c.beginPath(); c.arc(px, y0 + 22 * u, 5 * u, 0, 7); c.fillStyle = e.alive ? '#fff' : 'rgba(26,19,51,.55)'; c.fill();
       });
     }
-    const roleTxt = (myRole === 'atk' ? 'RAIDERS' : 'GUARDS') + '  ·  ' + planLabel(g, p.team) + '  ·  ' + currentMap.name.toUpperCase();
-    this.txt(`ROUND ${g.round}  ·  ${roleTxt}`, cx, y0 + 54 * u, 11 * u, '#fff', 'center', .3);
+    let topLine;
+    if (g.cfg.respawn) {
+      const lvl = (p.armsLvl || 0);
+      topLine = g.cfg.arms ? `ARMS RACE  ·  YOUR LEVEL ${lvl + 1}/${ARMS.length}  ·  NEXT: ${lvl + 1 < ARMS.length ? (ARMS[lvl + 1] === 'knife' ? 'KNIFE' : WEAPONS[ARMS[lvl + 1]].name.toUpperCase()) : 'WIN'}` : `DEATHMATCH  ·  FIRST TO ${g.cfg.killTarget}  ·  ${currentMap.name.toUpperCase()}`;
+    } else if (!g.cfg.bomb) topLine = `ROUND ${g.round}  ·  1v1 DUEL  ·  FIRST TO ${g.cfg.winScore}  ·  ${g.duelGun ? WEAPONS[g.duelGun].name.toUpperCase() : ''}`;
+    else if (g.mode === 'retake') topLine = `ROUND ${g.round}  ·  RETAKES  ·  ${myRole === 'atk' ? 'HOLD' : 'RETAKE'} ${b.site || ''}  ·  ${currentMap.name.toUpperCase()}`;
+    else topLine = `ROUND ${g.round}  ·  ${(myRole === 'atk' ? 'RAIDERS' : 'GUARDS') + '  ·  ' + planLabel(g, p.team) + '  ·  ' + currentMap.name.toUpperCase()}`;
+    this.txt(topLine, cx, y0 + 54 * u, 11 * u, '#fff', 'center', .3);
+    // respawn countdown
+    if (g.cfg.respawn && !p.alive && p.respawnAt != null && !g.over) this.txt(`RESPAWN IN ${Math.max(1, Math.ceil(p.respawnAt - g.time))}`, cx, H * .62, 26 * u, '#fff36b');
 
     // minimap
     const ms = Math.min(150 * u / MW, 3.2 * u), mx = 10 * u + (ui.safeLeft || 0), my = 10 * u + sat, mw = MW * ms, mh = MH * ms;
