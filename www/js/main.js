@@ -10,7 +10,7 @@ import { TUTORIAL } from './tutorial.js';
 import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from './cosmetics.js';
 import { initStore } from './store.js';
 import { Recorder, ReplayPlayer, store as replayStore, cutClip } from './replay.js';
-import { SpecHud } from './spectator.js';
+import { SpecHud, teamTag } from './spectator.js';
 import { LIVE, tickLive, mapName, watchStart, watchRound, watchEnd, LivePlayer } from './live.js';
 import { buildSummary, showSummary, showHistory } from './postgame.js';
 import { loadMap } from './game.js';
@@ -505,6 +505,7 @@ function closeReplay() {
   $('rv').classList.add('hidden');
   if (game) { loadMap(game.map); R.loadMap(); }
   if (rvReturn && rvReturn.end) $('end').classList.remove('hidden'); else $('menu').classList.remove('hidden');
+  if (!game) $('menu').classList.remove('hidden'); // the home screen always sits underneath when no match is running
 }
 function syncReplayUI() {
   const r = replayer; if (!r) return;
@@ -1045,7 +1046,7 @@ function renderLive() {
   $('live-strip').innerHTML = list.map(m => {
     const [A, B] = m.teams, fin = m.over, left = Math.max(0, Math.ceil((m.next - now) / 1000));
     const head = fin ? `FINAL · ${mapName(m.map).toUpperCase()}` : `LIVE · ${mapName(m.map).toUpperCase()} · ${m.ot ? 'OT ' : 'R'}${m.round}${m.watching ? '' : ` · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}`;
-    return `<button class="lv${fin ? ' fin' : ''}" data-id="${m.id}"><span class="h">${head}</span><span class="s">${shortName(A.name)}<i>${m.score[0]}–${m.score[1]}</i>${shortName(B.name)}</span></button>`;
+    return `<button class="lv${fin ? ' fin' : ''}" data-id="${m.id}" title="${esc(A.name)} vs ${esc(B.name)}"><span class="h">${head}</span><span class="s">${teamTag(A.name)}<i>${m.score[0]}–${m.score[1]}</i>${teamTag(B.name)}</span></button>`;
   }).join('');
 }
 $('live-strip').addEventListener('click', e => {
@@ -1063,7 +1064,7 @@ function openLive(m) {
     onRound: (score, round, ot) => watchRound(m.id, score, round, ot),
     onEnd: w => { watchEnd(m.id, w); const W = m.teams[w]; R.showBanner(`${W.name.toUpperCase()} WIN`, `${m.score[0]}–${m.score[1]} · ${mapName(m.map)}`, w === 0 ? '#3aa8ff' : '#ff4d6a', 6); } });
   R.loadMap();
-  $('rv-title').textContent = `● LIVE · ${m.teams[0].name} vs ${m.teams[1].name} · ${mapName(m.map)}`;
+  $('rv-title').textContent = `● LIVE · ${teamTag(m.teams[0].name)} vs ${teamTag(m.teams[1].name)} · ${mapName(m.map)}`; $('rv-title').title = `${m.teams[0].name} vs ${m.teams[1].name}`;
   $('rv-marks').innerHTML = '';
   $('rv').classList.add('live'); $('rv').classList.remove('hidden');
   specHud.update(replayer.view, { focus: replayer.subject, kd: replayer.kd, names: replayer.rep.header.teamNames });
@@ -1301,7 +1302,12 @@ function frame(now) {
   }
   else {
     menuMusicT -= dt; if (menuMusicT <= 0) { menuMusicT = .5; updateMusic(); }
-    liveT -= dt; if (liveT <= 0 && !$('menu').classList.contains('hidden')) { liveT = 1; renderLive(); }
+    liveT -= dt; if (liveT <= 0) {
+      liveT = 1;
+      // safety net: never leave the player on an empty screen
+      if (!replayer && !ir && ![...document.querySelectorAll('.screen')].some(s => s.id !== 'rotate' && !s.classList.contains('hidden'))) $('menu').classList.remove('hidden');
+      if (!$('menu').classList.contains('hidden')) renderLive();
+    }
     if (!replayer && !$('menu').classList.contains('hidden')) { heroAng += dt * .9; R.preview($('home-hero'), lookOf(), 0, heroAng); } // your trooper slowly turns on the home screen
   }
   requestAnimationFrame(frame);

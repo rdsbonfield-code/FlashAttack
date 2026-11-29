@@ -5,6 +5,20 @@
 // a replay view or a live Game. Tap a player's box to watch them.
 import { WEAPONS, ITEMS, RULES } from './config.js';
 
+// esports-style team tag, at most 4 letters: the initials, topped up with consonants from the last word
+// (Crimson Wolves -> CWL, Neon Panthers -> NPN, Your Team -> YOU)
+const SPECIAL = { 'YOUR TEAM': 'YOU', ENEMY: 'ENMY', BLUE: 'BLUE', RED: 'RED' };
+export function teamTag(name) {
+  const up = String(name || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim(), words = up.split(/\s+/).filter(Boolean);
+  if (!words.length) return '???';
+  if (SPECIAL[up]) return SPECIAL[up];
+  if (words.length === 1) { const w = words[0]; return w.length <= 4 ? w : (w[0] + w.slice(1).replace(/[AEIOU]/g, '') + w.slice(1)).slice(0, 4); }
+  let tag = words.map(w => w[0]).join('').slice(0, 4);
+  const last = words[words.length - 1];
+  for (const ch of last.slice(1).replace(/[AEIOU]/g, '') + last.slice(1)) { if (tag.length >= 3) break; tag += ch; }
+  return tag;
+}
+
 // what a player is carrying is worth: guns (the free pistol doesn't count), armour, grenades, defuse kit
 export function equipValue(e) {
   let v = 0;
@@ -22,9 +36,9 @@ export class SpecHud {
   constructor(root, { R, onPick }) {
     this.root = root; this.R = R; this.onPick = onPick; this.boxes = []; this.n = -1; this.gunKey = [];
     root.innerHTML = `<div class="sp-top">
-        <div class="sp-team t0"><span class="sp-id"><span class="sp-name stroke"></span><small class="sp-sub"><span class="sp-side"></span><span class="sp-cash"></span></small></span><b class="sp-score stroke"></b></div>
+        <div class="sp-team t0"><span class="sp-id"><span class="sp-name stroke-sm"></span><small class="sp-sub"><span class="sp-side"></span><span class="sp-cash"></span></small></span><b class="sp-score stroke"></b></div>
         <div class="sp-mid"><span class="sp-round"></span><b class="sp-clock stroke"></b><span class="sp-stage"></span></div>
-        <div class="sp-team t1"><b class="sp-score stroke"></b><span class="sp-id"><span class="sp-name stroke"></span><small class="sp-sub"><span class="sp-side"></span><span class="sp-cash"></span></small></span></div>
+        <div class="sp-team t1"><b class="sp-score stroke"></b><span class="sp-id"><span class="sp-name stroke-sm"></span><small class="sp-sub"><span class="sp-side"></span><span class="sp-cash"></span></small></span></div>
       </div><div class="sp-col left"></div><div class="sp-col right"></div>`;
     root.addEventListener('click', e => { const b = e.target.closest('.sp-p'); if (b && this.onPick) this.onPick(+b.dataset.i); });
   }
@@ -46,7 +60,7 @@ export class SpecHud {
     const atk = g.atkTeam, names = o.names || ['BLUE', 'RED'];
     for (const t of [0, 1]) {
       const el = this.root.querySelector('.sp-team.t' + t), mates = g.ents.filter(e => e.team === t);
-      el.querySelector('.sp-name').textContent = names[t];
+      const nm = el.querySelector('.sp-name'); nm.textContent = teamTag(names[t]); nm.title = names[t];
       el.querySelector('.sp-side').textContent = g.cfg && !g.cfg.bomb ? '' : (t === atk ? 'Raiders' : 'Guards') + ' · ';
       // equipment value of the living players, and the money the whole team still has in the bank
       const eq = mates.filter(e => e.alive).reduce((s, e) => s + (e.eqv != null ? e.eqv : equipValue(e)), 0);
