@@ -3,7 +3,7 @@
 A chunky, colourful top-down 4v4 tactical shooter for Android and iOS.
 Raiders plant the charge at site A or B; Guards stop them or defuse it. First team to 7 rounds wins, sides swap after round 6 (a 6–6 tie goes to a deciding 13th round).
 
-- Three maps, picked at random each match (never the same one twice in a row): **Dustbowl**, **Frostbite** and **Jungle Ruins**
+- Three maps, picked at random each match (never the same one twice in a row): **Dustbowl**, **Frostbite** and **Jungle Ruins**. Raiders walk about the same distance to either site on every map, and neither route runs past the other site
 - 5-second team vote at the start of every round: **economy** (eco / partial / full buy) and **tactic** — raiders pick Push A, Push B, Split or Fake; guards pick Even split, Stack A, Stack B, All A, All B or Mid lurk. Bots on your team follow the result; the enemy bots choose their own plan. Votes are tallied per player (ties broken at random), so more human players could be plugged in later — there is no online multiplayer yet. Keyboard: 1–3 economy, 4+ tactic
 - Round economy with a buy phase (with undo): SMG, shotgun, rifle, sniper, vest, flashbangs, frags, defuse kit
 - Line-of-sight fog of war — you only see enemies you actually have eyes on
