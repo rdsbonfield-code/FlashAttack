@@ -239,8 +239,10 @@ export class ReplayPlayer {
     const v = this.view, up = [];
     for (let j = this.evI; j < E.length && E[j][0] <= T + 300; j++) if (E[j][1] === 'kill') up.push({ e: v.ents[E[j][2]], by: v.ents[E[j][3]], dt: (E[j][0] - T) / 100 });
     const W = this.mapDef.rows[0].length * 64, H = this.mapDef.rows.length * 64, f = this.free; f.x = Math.max(200, Math.min(W - 200, f.x)); f.y = Math.max(150, Math.min(H - 150, f.y));
-    const subj = this.director.update(v, this.playing ? dt * this.speed : 0, up);
+    const subj = this.director.update(v, this.playing ? dt * this.speed : 0, up, this.viewArea);
     if (this.camMode === 'auto' && subj) v.player = subj;
+    // following one player: the same framing, centred on them (highlights use this)
+    if (this.camMode === 'player') { const f = this.followed.alive ? this.followed : v.player; if (f) { this.director.frame(v, f, up, this.viewArea); this.director.cur = this.director.cur || f; } }
   }
   countKill(vi, bi) { if (this.kd[vi]) this.kd[vi].d++; if (bi >= 0 && bi !== vi && this.kd[bi] && this.view.ents[bi].team !== this.view.ents[vi].team) this.kd[bi].k++; }
   get subject() { return this.camMode === 'auto' ? this.director.cur || this.view.player : this.view.player; }

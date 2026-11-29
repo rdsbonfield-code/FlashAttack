@@ -16,7 +16,7 @@ export const CAM_MODES = ['auto', 'player', 'free'];
 
 export class Director {
   constructor() { this.reset(); }
-  reset() { this.heat = new Map(); this.cur = null; this.hold = 0; this.linger = null; this.reason = ''; this.point = null; this.zoom = 1; this.t = 0; }
+  reset() { this.recent = []; this.heat = new Map(); this.cur = null; this.hold = 0; this.linger = null; this.reason = ''; this.point = null; this.zoom = 1; this.t = 0; }
 
   // something happened: e = who did it (or who it happened to), w = how interesting
   note(e, w) { if (e) this.heat.set(e, (this.heat.get(e) || 0) + w); }
@@ -24,13 +24,49 @@ export class Director {
   event(type, a, b) {
     if (type === 'shot') this.note(a, 1);
     else if (type === 'hit') { this.note(a, 1.5); this.note(b, 2.5); }      // a got hit by b
-    else if (type === 'kill') { this.note(b, 7); this.note(a, 2); }         // a killed by b
+    else if (type === 'kill') { this.note(b, 7); this.note(a, 2); if (a) this.noteSpot(a.x, a.y); if (b) this.noteSpot(b.x, b.y); }         // a killed by b
     else if (type === 'plant' || type === 'defuse') this.note(a, 6);
     else if (type === 'flash' || type === 'nade') this.note(a, 1.5);
   }
 
   // upcoming: [{ by, e, dt }] kills that will happen soon (replays know the future; live games pass nothing)
-  update(g, dt, upcoming = []) {
+  // view: { w, h } the visible part of the world at zoom 1 (world units, after HUD panels), dy: screen-space
+  // offset of that area's centre. Sets this.point / this.zoom so everything that matters is on screen.
+  frame(g, c, upcoming = [], view = null) {
+    const pts = [{ x: c.x, y: c.y }];
+    for (const o of g.ents) {
+      if (!o.alive || o.team === c.team) continue;
+      const d = Math.hypot(o.x - c.x, o.y - c.y);
+      if (d < 950 && (g.canSee(c.x, c.y, o.x, o.y))) pts.push({ x: o.x, y: o.y });
+    }
+    // a kill about to happen (or that just happened) near the subject: get both people in shot
+    for (const u of upcoming) {
+      if (!u.by || !u.e || u.dt > 2.6) continue;
+      const near = u.by === c || u.e === c || Math.hypot(u.e.x - c.x, u.e.y - c.y) < 1500;
+      if (near && Math.hypot(u.by.x - u.e.x, u.by.y - u.e.y) < 1700) pts.push({ x: u.by.x, y: u.by.y }, { x: u.e.x, y: u.e.y });
+    }
+    for (const r of this.recent || []) if (this.t - r.t < 1.2 && Math.hypot(r.x - c.x, r.y - c.y) < 1000) pts.push({ x: r.x, y: r.y });
+    if (pts.length === 1) { this.point = { x: c.x + Math.cos(c.ang) * 90, y: c.y + Math.sin(c.ang) * 90 }; this.zoom = 1; return; }
+    // fit as much as possible; if it can't all fit at the widest zoom, drop the furthest points from the subject first
+    const vw = view ? view.w : 1050, vh = view ? view.h : 600, MIN = .58;
+    pts.sort((p, q) => Math.hypot(p.x - c.x, p.y - c.y) - Math.hypot(q.x - c.x, q.y - c.y));
+    let cx, cy;
+    for (let n = pts.length; n >= 1; n--) {
+      const use = pts.slice(0, n);
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const p of use) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+      cx = (x0 + x1) / 2 * .85 + c.x * .15; cy = (y0 + y1) / 2 * .85 + c.y * .15; // stay a little on the subject
+      const need = { w: Math.max(x1 - cx, cx - x0) * 2 + 320, h: Math.max(y1 - cy, cy - y0) * 2 + 280 };
+      this.zoom = Math.min(1, vw / need.w, vh / need.h);
+      if (this.zoom >= MIN || n === 1) break;
+    }
+    this.zoom = Math.max(MIN, this.zoom);
+    this.point = { x: cx, y: cy + (view && view.dy ? view.dy / this.zoom : 0) };
+  }
+  // remember where kills happen for a moment so the camera can include them
+  noteSpot(x, y) { (this.recent || (this.recent = [])).push({ x, y, t: this.t }); if (this.recent.length > 8) this.recent.shift(); }
+
+  update(g, dt, upcoming = [], view = null) {
     this.t += dt;
     const decay = Math.pow(.5, dt / HALF_LIFE);
     for (const [e, h] of this.heat) { const n = h * decay; if (n < .05) this.heat.delete(e); else this.heat.set(e, n); }
@@ -40,7 +76,7 @@ export class Director {
     // the one we were watching just died: stay on the spot for a moment
     if (this.cur && !this.cur.alive && !this.linger) this.linger = { x: this.cur.x, y: this.cur.y, until: this.t + 1.1, who: this.cur };
     if (this.linger) {
-      if (this.t < this.linger.until) { this.point = { x: this.linger.x, y: this.linger.y }; this.zoom = 1.08; return this.linger.who; }
+      if (this.t < this.linger.until) { this.point = { x: this.linger.x, y: this.linger.y + (view && view.dy ? view.dy / this.zoom : 0) }; return this.linger.who; }
       this.linger = null; this.cur = null;
     }
 
@@ -72,11 +108,7 @@ export class Director {
       this.cur = best;
     }
     const c = this.cur; this.reason = why.get(c) || '';
-    // frame a fight: aim between the subject and the enemy they're facing, pull back a little
-    let foe = null, fd = 760;
-    for (const o of alive) if (o.team !== c.team) { const d = Math.hypot(o.x - c.x, o.y - c.y); if (d < fd && g.canSee(c.x, c.y, o.x, o.y)) { fd = d; foe = o; } }
-    if (foe) { this.point = { x: c.x * .62 + foe.x * .38, y: c.y * .62 + foe.y * .38 }; this.zoom = fd > 450 ? .86 : .95; }
-    else { this.point = { x: c.x + Math.cos(c.ang) * 90, y: c.y + Math.sin(c.ang) * 90 }; this.zoom = 1; }
+    this.frame(g, c, upcoming, view); // pull back as far as needed to fit the fight
     return c;
   }
 }

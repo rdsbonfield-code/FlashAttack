@@ -1141,11 +1141,14 @@ function frame(now) {
   if (fpsT >= .5) { ui.fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
   ui.showFps = S.showFps;
   if (replayer) {
+    // the part of the screen the camera can use: minus the spectator panels down the sides, the top bar and the controls
+    { const side = specOn ? Math.min(180, Math.max(128, R.W * .19)) + 12 : 0, top = specOn ? 60 : 20, bottom = 120;
+      replayer.viewArea = { w: (R.W - side * 2) / R.scale, h: (R.H - top - bottom) / R.scale, dy: (bottom - top) / 2 / R.scale }; }
     replayer.update(dt);
     const v = replayer.view;
     const cm = replayer.camMode, D = replayer.director;
-    const camPoint = cm === 'auto' ? D.point : cm === 'free' ? { x: replayer.free.x, y: replayer.free.y } : null;
-    const rui = { replay: true, viewer: cm === 'free' || replayer.noFog ? null : v.player, camTarget: v.player, camPoint, camSnap: cm === 'free', camZoom: cm === 'auto' ? D.zoom : cm === 'free' ? replayer.free.zoom : 1, spectator: specOn, sticks: [], touch: false, safeTop: ui.safeTop, safeLeft: ui.safeLeft, safeRight: ui.safeRight, safeBottom: ui.safeBottom, fps: ui.fps, showFps: false };
+    const camPoint = cm === 'free' ? { x: replayer.free.x, y: replayer.free.y } : D.point;
+    const rui = { replay: true, viewer: cm === 'free' || replayer.noFog ? null : v.player, camTarget: v.player, camPoint, camSnap: cm === 'free', camZoom: cm === 'free' ? replayer.free.zoom : D.zoom, spectator: specOn, sticks: [], touch: false, safeTop: ui.safeTop, safeLeft: ui.safeLeft, safeRight: ui.safeRight, safeBottom: ui.safeBottom, fps: ui.fps, showFps: false };
     R.draw(v, rui, dt);
     rvUiT -= dt; if (rvUiT <= 0) { rvUiT = .1; syncReplayUI(); }
   }
