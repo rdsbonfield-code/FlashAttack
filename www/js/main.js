@@ -6,6 +6,8 @@ import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
 import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled } from './audio.js';
 import { S, saveSettings } from './settings.js';
+import { TUTORIAL } from './tutorial.js';
+import { MAPS } from './maps.js';
 import { SKINS, DIFFICULTY } from './config.js';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
@@ -59,9 +61,10 @@ let killcam = null;
 
 function onEvent(type, d) {
   const g = game, p = g.player;
+  if (tut && TUTORIAL[tut.i] && TUTORIAL[tut.i].on) TUTORIAL[tut.i].on(type, d, g, tut.data);
   switch (type) {
     case 'round': {
-      R.decals.length = 0; openBuy(false); openVote(d.n); sideSwapped = false; break;
+      R.decals.length = 0; openBuy(false); if (!g.tutorial) openVote(d.n); sideSwapped = false; break;
     }
     case 'vote': if (d.e === p) sfx.click(); refreshVote(); break;
     case 'plan': {
@@ -249,12 +252,57 @@ function openBuy(on) {
 }
 
 // ---------- menus ----------
-function startMatch(attack) {
+// ---------- training ----------
+let tut = null;
+function setHint(id) {
+  for (const b of document.querySelectorAll('.hint')) b.classList.remove('hint');
+  ui.hint = id === 'move' || id === 'fire' ? id : null;
+  if (id && $(id)) $(id).classList.add('hint');
+}
+function showStep() {
+  const st = TUTORIAL[tut.i];
+  $('tut-step').textContent = `${tut.i + 1}/${TUTORIAL.length} · ${st.title}`;
+  $('tut-text').textContent = st.text; $('tut-keys').textContent = st.keys || '';
+  $('tut-dots').innerHTML = TUTORIAL.map((_, i) => i < tut.i ? '<b>●</b>' : i === tut.i ? '<b>◉</b>' : '○').join('');
+  setHint(st.hint);
+}
+function nextStep() {
+  tut.i++; tut.data = {};
+  if (tut.i >= TUTORIAL.length) return finishTraining();
+  const st = TUTORIAL[tut.i]; if (st.setup) st.setup(game, tut.data);
+  showStep();
+}
+function startTraining() {
+  startMatch(true, { tutorial: true, map: MAPS[0] });
+  tut = { i: -1, data: {}, wait: 0 };
+  $('tut').classList.remove('hidden'); $('tut-skip').classList.remove('hidden');
+  R.showBanner('TRAINING', 'Follow the steps at the top. You can\'t die here.', '#39b98a', 2.4);
+  nextStep();
+}
+function finishTraining() {
+  S.tutorialDone = true; saveSettings(); showTrainingButton();
+  setHint(null); $('tut').classList.add('hidden');
+  R.showBanner('TRAINING COMPLETE!', 'You\'re ready for a real match', '#39b98a', 2.8); sfx.win();
+  tut.finished = true;
+  setTimeout(() => { if (tut && tut.finished) goMenu(); }, 3000);
+}
+function goMenu() {
+  tut = null; setHint(null); killcam = null;
+  $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
+  openBuy(false); closeVote();
+  $('btns').classList.add('hidden'); $('end').classList.add('hidden'); $('menu').classList.remove('hidden');
+  game = null;
+}
+function showTrainingButton() { const b = $('play-tut'); b.classList.toggle('new', !S.tutorialDone); b.textContent = S.tutorialDone ? 'TRAINING' : 'NEW? START TRAINING'; }
+$('play-tut').addEventListener('click', startTraining);
+$('tut-skip').addEventListener('click', () => { sfx.click(); goMenu(); });
+
+function startMatch(attack, opts = {}) {
   unlock(); sfx.click();
   game = new Game(onEvent); window.__game = game;
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
-  game.start(attack, null, { skin: S.skin, difficulty: S.difficulty || 'normal' }); killcam = null;
+  game.start(attack, opts.map || null, { skin: S.skin, difficulty: S.difficulty || 'normal', tutorial: !!opts.tutorial }); killcam = null;
   R.loadMap();
 }
 function showEnd() {
@@ -278,7 +326,7 @@ function showEnd() {
 }
 $('play-atk').addEventListener('click', () => startMatch(true));
 $('play-def').addEventListener('click', () => startMatch(false));
-$('again').addEventListener('click', () => { $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); game = null; });
+$('again').addEventListener('click', goMenu);
 $('buy-close').addEventListener('click', () => { sfx.click(); openBuy(false); });
 $('buy-undo').addEventListener('click', () => { if (game && game.undoBuy(game.player)) sfx.reload(); else sfx.deny(); refreshBuy(); });
 $('b-buy').addEventListener('click', () => { sfx.click(); openBuy(true); });
@@ -351,7 +399,7 @@ input.onKey = k => {
   }
 };
 window.addEventListener('pointerdown', () => { unlock(); updateMusic(); }, { once: false });
-applySettings(); showSkin(); showDiff();
+applySettings(); showSkin(); showDiff(); showTrainingButton();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(showSkin);
 
 // music: menu and end screen loud, vote/buy phase quieter, silent while a round is being played
@@ -389,6 +437,12 @@ function frame(now) {
     ui.nadeStick = input.nade ? { ox: input.nade.cx, oy: input.nade.cy, dx: input.nade.dx, dy: input.nade.dy } : null;
     for (const id of ['flash', 'frag', 'molly', 'smoke']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
     game.update(dt);
+    // training: check the current step after the simulation moves on
+    if (tut && !tut.finished && TUTORIAL[tut.i] && game) {
+      if (tut.wait > 0) { if ((tut.wait -= dt) <= 0) nextStep(); }
+      else if (TUTORIAL[tut.i].done(game, tut.data, dt)) { sfx.buy(); R.showBanner('NICE!', '', '#39b98a', .9); tut.wait = .9; setHint(null); }
+    }
+    if (!game) { requestAnimationFrame(frame); return; }
     R.draw(game, ui, dt);
 
     uiT -= dt;

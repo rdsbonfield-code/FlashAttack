@@ -7,7 +7,7 @@ export const WEAPONS = {
   thumper:  { name: 'Thumper',  kind: 'Shotgun', price: 1500, dmg: 15,  rate: 0.8,   spread: 0.24,  mag: 6,  reload: 2.0, speed: 1150, range: 340,  pellets: 7, len: 32, move: 0.97, res: 18, kick: 0.35 },
   triad:    { name: 'Triad',    kind: 'Burst rifle', price: 2300, dmg: 25, rate: 0.42, spread: 0.03, mag: 24, reload: 2.0, speed: 1600, range: 820, pellets: 1, len: 36, move: 0.96, res: 72, kick: 0.1, burst: 3, burstGap: 0.065 },
   lancer:   { name: 'Lancer',   kind: 'Rifle',   price: 2700, dmg: 27,  rate: 0.115, spread: 0.045, mag: 25, reload: 1.9, speed: 1550, range: 800,  pellets: 1, len: 38, move: 0.95, res: 75, kick: 0.32 },
-  hammer:   { name: 'Hammer',   kind: 'Machine gun', price: 3300, dmg: 22, rate: 0.085, spread: 0.075, mag: 60, reload: 3.2, speed: 1450, range: 720, pellets: 1, len: 44, move: 0.9, res: 120, kick: 0.05, fireMove: 0.55 },
+  hammer:   { name: 'Hammer',   kind: 'Machine gun', price: 3700, dmg: 20, rate: 0.085, spread: 0.085, mag: 60, reload: 3.2, speed: 1450, range: 720, pellets: 1, len: 44, move: 0.9, res: 120, kick: 0.05, fireMove: 0.55 },
   longshot: { name: 'Longshot', kind: 'Sniper',  price: 4200, dmg: 105, rate: 1.25,  spread: 0.004, mag: 5,  reload: 2.6, speed: 2500, range: 1400, pellets: 1, len: 48, move: 0.86, res: 15, kick: 0, noCrit: true },
   whisper:  { name: 'Whisper',  kind: 'Silenced pistol', price: 500, dmg: 23, rate: 0.3, spread: 0.035, mag: 10, reload: 1.2, speed: 1350, range: 620, pellets: 1, len: 26, move: 1, res: 30, kick: 0.35, sidearm: true, silent: true },
 };

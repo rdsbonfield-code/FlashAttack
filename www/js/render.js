@@ -500,7 +500,7 @@ export class Renderer {
     this.txt(String(g.score[0]), cx - 128 * u, y0 + 22 * u, 24 * u);
     this.txt(String(g.score[1]), cx + 128 * u, y0 + 22 * u, 24 * u);
     const tm = Math.max(0, Math.ceil(g.timer));
-    const label = g.phase === 'vote' ? 'VOTE ' + tm : g.phase === 'buy' ? 'BUY ' + tm : g.phase === 'end' ? '—' : Math.floor(tm / 60) + ':' + String(tm % 60).padStart(2, '0');
+    const label = g.tutorial ? 'TRAINING' : g.phase === 'vote' ? 'VOTE ' + tm : g.phase === 'buy' ? 'BUY ' + tm : g.phase === 'end' ? '—' : Math.floor(tm / 60) + ':' + String(tm % 60).padStart(2, '0');
     this.txt(label, cx, y0 + 22 * u, 20 * u, g.phase === 'buy' ? '#8dffb0' : g.phase === 'vote' ? '#ffd23f' : '#fff');
     for (let t = 0; t < 2; t++) {
       const es = g.ents.filter(e => e.team === t);
@@ -632,6 +632,18 @@ export class Renderer {
       this.txt(k.by.name.toUpperCase(), cx, py + 34 * u, 22 * u, '#fff');
       this.txt(`${wn}  ·  ${k.hp} HP left`, cx, py + 54 * u, 12 * u, TEAM[k.by.team].light, 'center', .3);
       c.globalAlpha = 1;
+    }
+
+    // training hints: pulse where your thumb should go
+    if (ui.hint && ui.touch) {
+      const pulse = .5 + .5 * Math.sin(this.t * 6);
+      c.lineWidth = 5 * u; c.strokeStyle = '#fff36b'; c.setLineDash([10 * u, 8 * u]);
+      if (ui.hint === 'fire' && ui.fireHome && !(ui.fire && ui.fire.on)) { c.globalAlpha = .5 + .5 * pulse; c.beginPath(); c.arc(ui.fireHome.x, ui.fireHome.y, ui.fireHome.r + (8 + pulse * 8) * u, 0, 7); c.stroke(); }
+      if (ui.hint === 'move' && !(ui.sticks && ui.sticks[0].on)) {
+        const hx = W * .17, hy = H * .66; c.globalAlpha = .5 + .5 * pulse; c.beginPath(); c.arc(hx, hy, 52 * u, 0, 7); c.stroke();
+        c.globalAlpha = 1; this.txt('DRAG HERE', hx, hy, 14 * u, '#fff36b', 'center', .3);
+      }
+      c.setLineDash([]); c.globalAlpha = 1;
     }
 
     // touch sticks + fire button

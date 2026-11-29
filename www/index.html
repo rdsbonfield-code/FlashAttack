@@ -47,6 +47,17 @@ button { font-family: inherit; color: #fff; border: 0; cursor: pointer; touch-ac
 #b-knife  { background: #c9cfe0; color: var(--ink); }
 #diff { z-index: 1; font-size: clamp(12px, 3.2vh, 16px); padding: 6px 16px 8px; border-radius: 12px; background: rgba(26,19,51,.6); border: 3px solid var(--ink); }
 #diff b { font-weight: normal; color: var(--gold); }
+.row.mini { gap: 10px; }
+#play-tut { z-index: 1; font-size: clamp(12px, 3.2vh, 16px); padding: 6px 16px 8px; border-radius: 12px; background: #39b98a; border: 3px solid var(--ink); }
+#play-tut.new { background: var(--gold); color: var(--ink); text-shadow: none; animation: pulse .6s infinite alternate; }
+#tut { position: fixed; top: calc(76px + var(--sat)); left: 50%; transform: translateX(-50%); width: min(560px, 74vw); background: rgba(26,19,51,.88); border: 3px solid var(--ink); border-radius: 14px; padding: 6px 16px 8px; text-align: center; pointer-events: none; z-index: 5; }
+.tut-step { color: var(--gold); font-size: clamp(13px, 3.6vh, 18px); }
+#tut-text { font-family: system-ui, sans-serif; font-weight: 800; font-size: clamp(11px, 3vh, 15px); line-height: 1.3; }
+.tut-keys { font-family: system-ui, sans-serif; font-size: clamp(9px, 2.4vh, 12px); color: #d9d0ff; margin-top: 2px; }
+.tut-dots { margin-top: 4px; letter-spacing: 4px; font-size: 10px; color: #6b6290; } .tut-dots b { color: var(--gold); font-weight: normal; }
+#tut-skip { position: fixed; top: calc(14px + var(--sat) + 37vh); left: calc(12px + var(--sal)); z-index: 6; font-size: 13px; padding: 6px 12px; border-radius: 10px; background: rgba(26,19,51,.8); border: 3px solid var(--ink); }
+.rb.hint, .btn.hint { box-shadow: 0 0 0 5px #fff36b, 0 0 18px 6px rgba(255,243,107,.7); animation: hintp .5s infinite alternate; }
+@keyframes hintp { to { box-shadow: 0 0 0 9px #fff36b, 0 0 24px 10px rgba(255,243,107,.4); } }
 #b-molly b { font-size: 1.3em; }
 .rb.aiming { transform: scale(1.12); box-shadow: 0 0 0 4px #fff36b, 0 4px 0 var(--ink); }
 #b-act { position: absolute; left: 50%; bottom: calc(22% + var(--sab)); transform: translateX(-50%); background: var(--gold); font-size: clamp(18px, 5vh, 28px); padding: 12px 34px 16px; animation: pulse .7s infinite alternate; }
@@ -171,7 +182,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <button id="open-settings" class="stroke" aria-label="Settings">⚙</button>
   <div class="logo">FLASH<span>ATTACK</span></div>
   <div class="tag stroke">4v4 · 5 MAPS · PLANT THE CHARGE · BLIND 'EM · FIRST TO 7</div>
-  <button id="diff" class="stroke">ENEMY BOTS: <b>NORMAL</b> ▸</button>
+  <div class="row mini"><button id="diff" class="stroke">ENEMY BOTS: <b>NORMAL</b> ▸</button><button id="play-tut" class="stroke">TRAINING</button></div>
   <div class="row">
     <div class="skin">
       <button class="arrow stroke" id="skin-prev">◀</button>
@@ -190,6 +201,9 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <table id="end-table"></table>
   <button class="btn stroke" id="again">PLAY AGAIN</button>
 </div>
+
+<div id="tut" class="hidden"><div class="tut-step stroke" id="tut-step"></div><div id="tut-text"></div><div class="tut-keys" id="tut-keys"></div><div class="tut-dots" id="tut-dots"></div></div>
+<button id="tut-skip" class="hidden stroke">EXIT TRAINING ✕</button>
 
 <div id="settings" class="screen hidden">
   <h2 class="stroke">SETTINGS</h2>

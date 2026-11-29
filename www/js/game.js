@@ -89,7 +89,7 @@ export class Game {
   }
 
   start(playerAttacks, mapDef, opts = {}) {
-    this.difficulty = opts.difficulty || 'normal';
+    this.difficulty = opts.difficulty || 'normal'; this.tutorial = !!opts.tutorial;
     loadMap(mapDef || randomMap()); this.map = currentMap;
     this.atkTeam = playerAttacks ? 0 : 1;
     const names = shuffle(BOT_NAMES.slice());
@@ -166,6 +166,13 @@ export class Game {
     for (const e of this.ents) if (!e.isPlayer) resetBot(this, e);
     this.phase = 'vote'; this.timer = RULES.voteTime;
     this.emit('round', { n: this.round });
+    if (this.tutorial) {
+      // training: just you and the charge on an empty map, no clock, no vote or buy phase
+      for (const e of this.ents) if (!e.isPlayer) e.alive = false;
+      this.bomb = { state: 'carried', x: 0, y: 0, t: 0, carrier: this.player, site: null };
+      this.plan = { site: 'A', tac: 'pushA' }; this.teamPlan = [{ eco: 'full', tac: 'pushA' }, { eco: 'full', tac: 'split' }];
+      this.phase = 'live'; this.timer = 9999;
+    }
   }
 
   // ---------- team votes ----------
@@ -252,7 +259,7 @@ export class Game {
       const smg = ['buzzer', 'thumper', 'buzzer'];
       const r = Math.random();
       const opts = eco === 'partial' ? (m >= 2150 ? smg : [])
-        : m >= 4850 && r < .2 ? ['longshot'] : m >= 3950 && r < .45 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
+        : m >= 4850 && r < .2 ? ['longshot'] : m >= 4350 && r < .3 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
       if (opts.length) this.buy(e, pick(opts));
     }
     this.buy(e, 'vest');
@@ -292,7 +299,7 @@ export class Game {
 
     for (const e of this.ents) {
       if (!e.alive) continue;
-      const c = e.isPlayer ? this.input : botThink(this, e, dt);
+      const c = e.isPlayer ? this.input : e.dummy ? { mx: 0, my: 0, aimAng: e.ang } : botThink(this, e, dt);
       this.stepEnt(e, c, dt);
     }
     this.separate();
@@ -303,7 +310,7 @@ export class Game {
     for (let i = this.pings.length - 1; i >= 0; i--) if ((this.pings[i].t -= dt) <= 0) this.pings.splice(i, 1);
     this.stepBomb(dt);
 
-    if (this.phase === 'live') this.checkWin();
+    if (this.phase === 'live' && !this.tutorial) this.checkWin();
     else if (this.phase === 'end' && this.timer <= 0) this.afterRound();
   }
 
@@ -382,6 +389,15 @@ export class Game {
     if (c.knife) this.stab(e);
     if (c.fire) this.fire(e);
     else if (c.tap && this.fire(e)) c.tapDone = true; // a tap is exactly one shot
+  }
+
+  // a training target: a revived enemy that stands still and never shoots
+  spawnDummy(x, y, ang = 0) {
+    const e = this.ents.find(o => o.team !== this.player.team && !o.alive);
+    if (!e) return null;
+    Object.assign(e, { alive: true, dummy: true, hp: 60, armor: 0, x, y, ang, vx: 0, vy: 0, name: 'Target', blindT: 0, acting: null });
+    e.slots = [null, newSlot('pip')]; e.cur = 1;
+    return e;
   }
 
   dropGun(slot, x, y) {
@@ -512,7 +528,7 @@ export class Game {
   }
 
   hurt(e, dmg, by, wid, kx = 0, ky = 0, crit = false) {
-    if (!e.alive) return;
+    if (!e.alive || (this.tutorial && e.isPlayer)) return; // you can't die in training
     if (e.armor > 0) { const soak = Math.min(e.armor, dmg * .4); e.armor -= soak; dmg -= soak; }
     dmg = Math.round(dmg);
     if (by && by !== e && by.team !== e.team) {
@@ -716,7 +732,7 @@ export class Game {
   }
 
   // ---------- the charge ----------
-  canPlant(e) { return this.bomb.state === 'carried' && this.bomb.carrier === e && !!siteAt(e.x, e.y); }
+  canPlant(e) { return this.bomb.state === 'carried' && this.bomb.carrier === e && !!siteAt(e.x, e.y) && (!this.tutorial || this.tutorialPlant); }
   canDefuse(e) { return this.bomb.state === 'planted' && this.role(e) === 'def' && Math.hypot(e.x - this.bomb.x, e.y - this.bomb.y) < 52; }
   plant(e) {
     const b = this.bomb; b.state = 'planted'; b.x = e.x; b.y = e.y; b.carrier = null; b.t = RULES.chargeTime; b.site = siteAt(e.x, e.y); b.beep = 0;
