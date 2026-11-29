@@ -79,6 +79,7 @@ export class Game {
     this.emit = emit || (() => {});
     this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = []; this.drops = [];
     this.score = [0, 0]; this.round = 0; this.lossStreak = [0, 0];
+    this.deathLog = []; this.history = []; this.danger = null;
     this.atkTeam = 0; this.phase = 'menu'; this.timer = 0; this.time = 0;
     this.bomb = { state: 'none', x: 0, y: 0, t: 0, carrier: null, site: null };
     this.plan = { site: 'A' }; this.intel = null;
@@ -122,6 +123,20 @@ export class Game {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = [];
     this.intel = null; this.retake = false; this.claimed = new Set();
+    // danger map per team: tiles near where teammates died in the last two rounds cost more to path through
+    this.deathLog = this.deathLog.filter(d => d.round >= this.round - 2);
+    this.danger = [0, 1].map(team => {
+      const m = new Float32Array(MW * MH);
+      for (const d of this.deathLog) {
+        if (d.team !== team) continue;
+        const w = d.round === this.round - 1 ? 6 : 3, tx = Math.floor(d.x / TILE), ty = Math.floor(d.y / TILE);
+        for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
+          if (x < 0 || y < 0 || x >= MW || y >= MH) continue;
+          m[y * MW + x] += w * Math.max(0, 1 - Math.hypot(x - tx, y - ty) / 3);
+        }
+      }
+      return m;
+    });
     for (const e of this.ents) e.buyLog = [];
     for (const role of ['atk', 'def']) {
       const spots = shuffle(SPAWNS[role].slice());
@@ -167,7 +182,9 @@ export class Game {
     this.phase = 'buy'; this.timer = RULES.buyTime; // buying needs the buy phase open
     for (const team of [0, 1]) {
       const role = this.role({ team }), humans = this.ents.some(o => o.isPlayer && o.team === team);
-      const rec = recommendEco(this, team), auto = autoTactic(role);
+      // a bot team remembers how its last round went on this side
+      const last = this.history.length && this.history[this.history.length - 1].atkTeam === this.atkTeam ? this.history[this.history.length - 1] : null;
+      const rec = recommendEco(this, team), auto = autoTactic(role, last);
       const eco = humans ? tally(this.voteCounts(team, 'eco'), rec) : rec;
       const tac = humans ? tally(this.voteCounts(team, 'tac'), auto) : auto;
       this.teamPlan[team] = { eco, tac };
@@ -461,6 +478,7 @@ export class Game {
 
   kill(e, by, wid) {
     e.alive = false; e.hp = 0; e.deaths++; e.acting = null; e.actT = 0;
+    this.deathLog.push({ team: e.team, x: e.x, y: e.y, round: this.round }); // bots learn from where they died
     if (e.slots[0]) { this.dropGun(e.slots[0], e.x, e.y); e.slots[0] = null; e.cur = 1; } // the dead drop their main gun
     if (by && by !== e && by.team !== e.team) { by.kills++; this.pay(by, RULES.killReward); }
     if (this.bomb.state === 'carried' && this.bomb.carrier === e) {
@@ -501,7 +519,8 @@ export class Game {
       let dur = .7 + 2.9 * (1 - d / 820);
       // looking away from the pop helps
       const off = Math.abs(angDiff(Math.atan2(n.y - e.y, n.x - e.x), e.ang));
-      if (off > 1.9 && d > 90) dur *= .45;
+      if (off > 2.4 && d > 90) dur *= .12;      // turned right away: barely affected
+      else if (off > 1.9 && d > 90) dur *= .45;
       if (e.blindT < dur) { e.blindT = dur; e.blindMax = dur; }
       hit.push(e);
     }
@@ -618,6 +637,7 @@ export class Game {
     if (this.phase !== 'live') return;
     this.phase = 'end'; this.timer = RULES.endTime; this.score[winner]++;
     this.lastWin = { winner, reason };
+    this.history.push({ round: this.round, atkTeam: this.atkTeam, site: this.bomb.site || this.plan.site, atkWon: winner === this.atkTeam });
     const loser = 1 - winner; this.lossStreak[winner] = 0; this.lossStreak[loser]++;
     const lossPay = Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * (this.lossStreak[loser] - 1));
     for (const e of this.ents) this.pay(e, e.team === winner ? RULES.winReward : lossPay);
@@ -630,7 +650,7 @@ export class Game {
       return;
     }
     if (this.round === RULES.swapAfter) {
-      this.atkTeam = 1 - this.atkTeam; this.lossStreak = [0, 0];
+      this.atkTeam = 1 - this.atkTeam; this.lossStreak = [0, 0]; this.deathLog = []; // new side, fresh memory
       for (const e of this.ents) { e.alive = true; this.resetGear(e, true); }
       this.emit('swap_sides', {});
     }

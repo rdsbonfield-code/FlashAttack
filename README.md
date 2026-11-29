@@ -14,7 +14,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Flashbangs that white out your screen (look away to soften them) and blind bots too
 - Smoke grenades ($300): a 15-second cloud that blocks sight for players and bots (not bullets), puts out molotov fire and makes molotovs thrown into it fizzle; bots smoke the site they're hitting, and guards smoke the doorway they're watching
 - Molotovs ($400) that set the floor alight for 6 seconds (~36 damage a second, stopped by walls and water, no team damage); bots route around fire and wait for it to burn out
-- Bots that path-find, push sites, plant, rotate, defuse, strafe and throw grenades
+- Bots that path-find, push sites, plant, rotate, defuse, strafe and throw grenades. They flash the charge on retakes (and turn away), molotov it when you go for the defuse, play the timer from cover after planting, avoid spots where teammates just died, and change sites after a failed attack
 - Twin-stick touch controls (drag to stream fire, tap for single shots where you're walking, aimable grenades) with light aim assist on drags; keyboard + mouse for desktop
 - Everything is drawn in code and all sound is synthesized — no art or audio assets
 

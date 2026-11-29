@@ -47,8 +47,15 @@ export function recommendEco(g, team) {
   return avg >= 3700 ? 'full' : avg >= 2100 ? 'partial' : 'eco';
 }
 
-export function autoTactic(role) {
+export function autoTactic(role, last) {
   const r = Math.random();
+  if (last) {
+    const other = last.site === 'A' ? 'B' : 'A';
+    if (role === 'atk') {
+      if (!last.atkWon && r < .65) return Math.random() < .7 ? 'push' + other : 'fake'; // got stopped there: go elsewhere
+      if (last.atkWon && r < .5) return 'push' + last.site;                             // it worked: do it again
+    } else if (last.atkWon && r < .5) return 'stack' + last.site;                       // lost that site: stack it
+  }
   if (role === 'atk') return r < .2 ? 'pushA' : r < .4 ? 'pushB' : r < .7 ? 'split' : 'fake';
   return r < .35 ? 'split' : r < .5 ? 'stackA' : r < .65 ? 'stackB' : r < .85 ? 'mid' : r < .925 ? 'allA' : 'allB';
 }

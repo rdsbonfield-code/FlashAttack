@@ -5,7 +5,7 @@ import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff,
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 // A* over the tile grid with a binary heap (maps are ~2.3k tiles, bots repath often)
-export function findPath(sx, sy, gx, gy, avoid) {
+export function findPath(sx, sy, gx, gy, avoid, extra) {
   const s = sy * MW + sx, g = gy * MW + gx;
   if (s === g || solid(gx, gy)) return [];
   const N = MW * MH, cost = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), done = new Uint8Array(N);
@@ -40,7 +40,7 @@ export function findPath(sx, sy, gx, gy, avoid) {
       const nx = cx + dx, ny = cy + dy;
       if (solid(nx, ny) || (avoid && avoid(nx, ny))) continue;
       if (dx && dy && (solid(cx + dx, cy) || solid(cx, cy + dy))) continue;
-      const ni = ny * MW + nx, c = cost[cur] + (dx && dy ? 1.414 : 1);
+      const ni = ny * MW + nx, c = cost[cur] + (dx && dy ? 1.414 : 1) + (extra ? extra[ni] : 0);
       if (c < cost[ni]) { cost[ni] = c; from[ni] = cur; push(ni, c + h(ni)); }
     }
   }
@@ -110,20 +110,23 @@ function coverSpots(siteId, role) {
 }
 
 // Claim the best free spot from a ranked list (teammates don't stack on one crate)
-function claimSpot(g, choices, ranked) {
-  const free = choices.filter(c => !g.claimed.has(c.x + ',' + c.y));
+function claimSpot(g, choices, ranked, team) {
+  const dz = g.danger && team != null ? g.danger[team] : null;
+  const unsafe = c => dz && dz[Math.floor(c.y / TILE) * MW + Math.floor(c.x / TILE)] > 2.5;
+  let free = choices.filter(c => !g.claimed.has(c.x + ',' + c.y) && !unsafe(c));
+  if (!free.length) free = choices.filter(c => !g.claimed.has(c.x + ',' + c.y));
   const pool = free.length ? free : choices;
   const s = ranked ? pool[Math.floor(Math.pow(Math.random(), 1.6) * Math.min(pool.length, 6))] : pick(pool);
   g.claimed.add(s.x + ',' + s.y);
   return s;
 }
 
-function holdSpotFor(g, e, siteId, choices) {
+function holdSpotFor(g, e, siteId, choices, ranked = false) {
   const ai = e.ai;
   if (ai.holdSite !== siteId || !ai.holdSpot) {
     if (!g.claimed) g.claimed = new Set();
     ai.holdSite = siteId;
-    ai.holdSpot = choices ? claimSpot(g, choices, false) : claimSpot(g, coverSpots(siteId, g.role(e)), true);
+    ai.holdSpot = choices ? claimSpot(g, choices, ranked, e.team) : claimSpot(g, coverSpots(siteId, g.role(e)), true, e.team);
     const sp = SPAWNS[g.role(e) === 'atk' ? 'def' : 'atk'], t = sp[(sp.length / 2) | 0];
     const path = findPath(Math.floor(ai.holdSpot.x / TILE), Math.floor(ai.holdSpot.y / TILE), t.x, t.y);
     ai.watch = path.length ? path[Math.min(path.length - 1, 5 + ((Math.random() * 4) | 0))] : null;
@@ -167,6 +170,16 @@ function lootFor(g, e) {
   return best;
 }
 
+// After planting: covered spots a few tiles back that can still see the charge, to play the timer from
+function postSpots(g) {
+  const b = g.bomb;
+  if (b.postSpots) return b.postSpots;
+  const cand = coverSpots(b.site, 'atk').concat(SITES[b.site].hold);
+  let out = cand.filter(p => { const d = Math.hypot(p.x - b.x, p.y - b.y); return d > 180 && d < 600 && los(p.x, p.y, b.x, b.y); });
+  if (out.length < 3) out = cand.filter(p => los(p.x, p.y, b.x, b.y));
+  return (b.postSpots = out.length ? out : [{ x: b.x, y: b.y }]);
+}
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
   // grab a better gun first, unless carrying the charge or racing a planted one
@@ -180,7 +193,7 @@ function pickGoal(g, e) {
       for (const o of g.ents) if (o.alive && o.team === e.team && !o.isPlayer) { const d = Math.hypot(o.x - b.x, o.y - b.y); if (d < bd) { bd = d; best = o; } }
       if (best === e) return { x: b.x, y: b.y, mode: 'fetch' };
     }
-    if (b.state === 'planted') { const s = holdSpotFor(g, e, b.site); return { x: s.x, y: s.y, mode: 'hold' }; }
+    if (b.state === 'planted') { const s = holdSpotFor(g, e, 'post', postSpots(g), true); return { x: s.x, y: s.y, mode: 'hold' }; }
     // follow a human carrier's call if they commit to the other site
     const c = b.carrier;
     if (c && c.isPlayer && !g.plan.fakeOn) {
@@ -244,7 +257,7 @@ function navigate(g, e, gx, gy, dt) {
   const key = Math.floor(gx / TILE) + ',' + Math.floor(gy / TILE);
   ai.repathT -= dt;
   if (!ai.path || ai.pathKey !== key || ai.repathT <= 0) {
-    ai.path = findPath(Math.floor(e.x / TILE), Math.floor(e.y / TILE), Math.floor(gx / TILE), Math.floor(gy / TILE), g.fires.length ? (x, y) => g.fireCell(x, y) : null);
+    ai.path = findPath(Math.floor(e.x / TILE), Math.floor(e.y / TILE), Math.floor(gx / TILE), Math.floor(gy / TILE), g.fires.length ? (x, y) => g.fireCell(x, y) : null, g.danger && g.danger[e.team]);
     if (ai.path.length) ai.path[ai.path.length - 1] = { x: gx, y: gy }; else ai.path = [{ x: gx, y: gy }];
     ai.pathKey = key; ai.repathT = 2.5;
   }
@@ -292,6 +305,8 @@ function think(g, e, dt) {
 
   if (g.phase === 'end' && !ai.target && g.lastWin && g.lastWin.winner !== e.team) { /* losers keep fighting below */ }
 
+  if (ai.lookAwayT > 0) { ai.lookAwayT -= dt; c.aimAng = ai.lookAwayAng; return c; } // just threw a flash: turn away
+
   // blinded: stumble and maybe spray
   if (e.blindT > .35) {
     ai.target = null; ai.sweep += dt;
@@ -332,6 +347,15 @@ function think(g, e, dt) {
       if (!o.alive || o.team === e.team || Math.hypot(o.vx, o.vy) <= RULES.quietSpeed) continue; // sneaking raiders can't be heard
       for (const st of Object.values(SITES)) if (Math.hypot(o.x - st.cx, o.y - st.cy) < 620 && los(o.x, o.y, st.cx, st.cy)) { g.intel = st.id; break; }
       if (g.intel) break;
+    }
+  }
+
+  // post-plant: molotov the charge when a guard goes for it (you can hear a defuse start)
+  if (g.role(e) === 'atk' && g.bomb.state === 'planted' && e.molly > 0 && !ai.mollied) {
+    const b = g.bomb, d = Math.hypot(b.x - e.x, b.y - e.y);
+    const threat = g.ents.some(o => o.alive && o.team !== e.team && (o.acting === 'defuse' || (Math.hypot(o.x - b.x, o.y - b.y) < 260 && g.canSee(e.x, e.y, o.x, o.y))));
+    if (threat && d > 120 && d < 420 && los(e.x, e.y, b.x, b.y)) {
+      ai.mollied = true; c.throw = 'molly'; c.throwAng = Math.atan2(b.y - e.y, b.x - e.x); c.power = Math.min(1, Math.max(.35, d / 394));
     }
   }
 
@@ -376,9 +400,26 @@ function think(g, e, dt) {
     const fromGoal = Math.hypot(ai.lastSeen.x - goal.x, ai.lastSeen.y - goal.y);
     const ok = g.role(e) === 'def'
       ? g.retake || fromGoal < (ai.rot || ai.float || ai.mid ? 520 : 380)
+      : g.bomb.state === 'planted' ? fromGoal < 380 // after the plant, stay put and play the timer
       : fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250;
     if (ok) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; } else ai.lastSeenT = 0;
   }
+  // retakes: once the guards push, flash the charge (and turn away) or frag where a raider was last seen
+  if (g.role(e) === 'def' && g.bomb.state === 'planted' && g.retake && !ai.retakeUtil) {
+    const b = g.bomb, d = Math.hypot(b.x - e.x, b.y - e.y);
+    if (d > 280 && d < 640 && los(e.x, e.y, b.x, b.y)) {
+      ai.retakeUtil = true;
+      const at = ai.lastSeen && ai.lastSeenT > -6 && Math.hypot(ai.lastSeen.x - b.x, ai.lastSeen.y - b.y) < 320 ? ai.lastSeen : null;
+      if (e.flash > 0) {
+        c.throw = 'flash'; c.throwAng = Math.atan2(b.y - e.y, b.x - e.x); c.power = Math.min(1, Math.max(.35, (d - 40) / 410));
+        ai.lookAwayT = 1.45; ai.lookAwayAng = c.throwAng + Math.PI;
+      } else if (e.frag > 0 && at) {
+        const fd = Math.hypot(at.x - e.x, at.y - e.y);
+        c.throw = 'frag'; c.throwAng = Math.atan2(at.y - e.y, at.x - e.x); c.power = Math.min(1, Math.max(.35, fd / 445));
+      }
+    }
+  }
+
   // utility: raiders smoke the site they're hitting (or faking) on the way in;
   // guards smoke the doorway they're watching once the attack is called on their site
   if (e.smoke > 0 && !ai.smoked) {
