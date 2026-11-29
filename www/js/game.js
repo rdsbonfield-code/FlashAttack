@@ -256,6 +256,14 @@ export class Game {
   }
   botBuy(e, eco = 'full') {
     if (eco === 'eco') return; // saving up
+    if (eco === 'force') {
+      // everything on the table: the best gun this money buys, then armour, then whatever's left
+      if (!e.slots[0]) for (const w of ['lancer', 'triad', 'thumper', 'buzzer']) if (this.buy(e, w)) break;
+      if (!e.slots[0] && e.money >= 500) this.buy(e, 'whisper');
+      this.buy(e, 'vest');
+      for (const it of ['flash', 'frag', 'smoke', 'flash']) this.buy(e, it);
+      return;
+    }
     if (!e.slots[0]) {
       const m = e.money;
       const smg = ['buzzer', 'thumper', 'buzzer'];
@@ -820,7 +828,10 @@ export class Game {
     const loser = 1 - winner; this.lossStreak[winner] = 0; this.lossStreak[loser]++;
     const lossPay = Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * (this.lossStreak[loser] - 1));
     for (const e of this.ents) this.pay(e, e.team === winner ? RULES.winReward : lossPay);
-    this.emit('roundend', { winner, reason });
+    // raiders who got the charge down still earn something for it, even in a lost round
+    const plantBonus = this.planter && winner !== this.atkTeam;
+    if (plantBonus) for (const e of this.ents) if (e.team === this.atkTeam) this.pay(e, RULES.plantTeamBonus);
+    this.emit('roundend', { winner, reason, plantBonus });
   }
   afterRound() {
     if (Math.max(...this.score) >= RULES.winScore) {

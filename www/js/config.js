@@ -41,6 +41,7 @@ export const RULES = {
   lossStep: 500,
   lossMax: 3100,
   plantReward: 300,
+  plantTeamBonus: 600, // every raider gets this if the charge was planted but the round was still lost
   speed: 235,
   quietSpeed: 150,  // moving slower than this (half-pushed stick / Shift) makes no footsteps
   stride: 72,       // distance between footsteps

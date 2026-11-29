@@ -5,6 +5,7 @@ export const ECO = [
   { id: 'eco',     name: 'ECO',      short: 'ECO',     desc: 'Save cash · pistols only' },
   { id: 'partial', name: 'PARTIAL',  short: 'PARTIAL', desc: 'SMGs, shotguns + vests' },
   { id: 'full',    name: 'FULL BUY', short: 'FULL',    desc: 'Rifles, armour, grenades' },
+  { id: 'force',   name: 'FORCE BUY', short: 'FORCE',  desc: 'Spend it all on the best you can' },
 ];
 
 export const TACTICS = {
@@ -44,8 +45,16 @@ export function teamCash(g, team) {
 // What a sensible team would do with its money
 export function recommendEco(g, team) {
   const avg = teamCash(g, team);
-  return avg >= 3700 ? 'full' : avg >= 2100 ? 'partial' : 'eco';
+  if (avg >= 3700) return 'full';
+  // short on money but can't afford to lose this one: the round right after the pistol round,
+  // or the other side is a round from winning the half or the match
+  const theirs = g.score[1 - team], mustWin = theirs >= 6 || g.round === 2 || g.round === RULES_SWAP + 2;
+  // ...or they've lost two in a row and need to break the other team's run before it snowballs
+  const behind = g.lossStreak && g.lossStreak[team] >= 2;
+  if (avg >= 1100 && (mustWin && avg < 2100 || behind)) return 'force';
+  return avg >= 2100 ? 'partial' : 'eco';
 }
+const RULES_SWAP = 6;
 
 export function autoTactic(role, last) {
   const r = Math.random();

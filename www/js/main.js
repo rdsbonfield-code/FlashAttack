@@ -182,7 +182,8 @@ function onEvent(type, d) {
     case 'roundend': {
       const won = d.winner === p.team;
       const why = { wipe: 'Enemy team eliminated', time: 'Time ran out', defused: 'Charge defused', exploded: 'Charge detonated' }[d.reason];
-      R.showBanner(won ? 'ROUND WON!' : 'ROUND LOST', (won ? why : d.reason === 'wipe' ? 'Your team was eliminated' : why) + `  ·  ${g.score[0]} – ${g.score[1]}`, won ? TEAM[0].main : TEAM[1].main, 3.6);
+      const bonus = d.plantBonus && g.role(p) === 'atk' ? `  ·  +$${RULES.plantTeamBonus} plant bonus` : '';
+      R.showBanner(won ? 'ROUND WON!' : 'ROUND LOST', (won ? why : d.reason === 'wipe' ? 'Your team was eliminated' : why) + `  ·  ${g.score[0]} – ${g.score[1]}` + bonus, won ? TEAM[0].main : TEAM[1].main, 3.6);
       R.mvp = g.mvp ? { name: g.mvp.e.isPlayer ? 'You' : g.mvp.e.name, team: g.mvp.e.team, line: g.mvp.line } : null; if (R.banner) R.banner.mvp = true;
       won ? sfx.win() : sfx.lose(); break;
     }
@@ -597,8 +598,8 @@ input.onKey = k => {
   // vote from the keyboard: 1-3 economy, 4 onward tactic
   if (game && game.phase === 'vote' && /^[1-9]$/.test(k)) {
     const n = +k;
-    if (n <= 3) game.castVote(game.player, 'eco', ECO[n - 1].id);
-    else { const o = voteOptions()[n - 4]; if (o) game.castVote(game.player, 'tac', o.id); }
+    if (n <= 4) game.castVote(game.player, 'eco', ECO[n - 1].id);
+    else { const o = voteOptions()[n - 5]; if (o) game.castVote(game.player, 'tac', o.id); }
   }
 };
 window.addEventListener('pointerdown', () => { unlock(); updateMusic(); }, { once: false });
