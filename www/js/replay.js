@@ -27,7 +27,7 @@ export class Recorder {
     this.rounds = []; this.cands = []; this.streak = null; this.startT = game.time;
     const g = game;
     this.header = {
-      map: g.map.id, mapName: g.map.name, difficulty: g.difficulty, playerIdx: g.ents.indexOf(g.player), mode: g.mode, cfg: g.cfg, sites: Object.keys(SITES), duelGun: g.duelGun || null,
+      map: g.map.id, mapName: g.map.name, difficulty: g.difficulty, playerIdx: g.ents.indexOf(g.player), mode: g.mode, cfg: g.cfg, sites: Object.keys(SITES), duelGun: g.duelGun || null, teamNames: g.teamNames || null,
       ents: g.ents.map(e => ({ id: e.id, name: e.name, team: e.team, isPlayer: e.isPlayer, persona: e.persona || null, skin: e.skin, suit: e.suit, wrap: e.wrap, fx: e.fx, gunSkins: e.gunSkins || {} })),
     };
     const orig = g.emit;
@@ -214,8 +214,8 @@ export class ReplayPlayer {
   seek(t) {
     this.t = Math.max(this.t0, Math.min(this.t1, t));
     const T = this.t * 100, E = this.rep.events; let i = 0;
-    resetTiles(); this.view.radio = [];
-    while (i < E.length && E[i][0] < T) { const k = E[i][1]; if (k === 'plan') this.applyPlan(E[i][2]); else if (k === 'rnd') resetTiles(); else if (k === 'door') setTile(E[i][2], E[i][3], E[i][4] ? 'o' : 'd'); else if (k === 'break') setTile(E[i][2], E[i][3], ','); i++; }
+    resetTiles(); this.view.radio = []; this.kd = this.view.ents.map(() => ({ k: 0, d: 0 }));
+    while (i < E.length && E[i][0] < T) { const k = E[i][1]; if (k === 'plan') this.applyPlan(E[i][2]); else if (k === 'rnd') resetTiles(); else if (k === 'door') setTile(E[i][2], E[i][3], E[i][4] ? 'o' : 'd'); else if (k === 'break') setTile(E[i][2], E[i][3], ','); else if (k === 'kill') this.countKill(E[i][2], E[i][3]); i++; }
     this.evI = i; this.director.reset(); this.R.fx.length = 0; this.R.decals.length = 0; this.R.banner = null; this.R.vis.clear();
     this.build(0);
   }
@@ -241,6 +241,7 @@ export class ReplayPlayer {
     const subj = this.director.update(v, this.playing ? dt * this.speed : 0, up);
     if (this.camMode === 'auto' && subj) v.player = subj;
   }
+  countKill(vi, bi) { if (this.kd[vi]) this.kd[vi].d++; if (bi >= 0 && bi !== vi && this.kd[bi] && this.view.ents[bi].team !== this.view.ents[vi].team) this.kd[bi].k++; }
   get subject() { return this.camMode === 'auto' ? this.director.cur || this.view.player : this.view.player; }
   setMode(m) {
     if (m === 'player' && this.camMode === 'auto' && this.director.cur) this.follow = this.view.ents.indexOf(this.director.cur);
@@ -306,7 +307,7 @@ export class ReplayPlayer {
     switch (type) {
       case 'shot': { const e = E(d[0]), w = WEPS[d[1]]; if (!e) break; this.director.event('shot', e); e.recoil = 1; R.add({ kind: 'muzzle', x: d[2], y: d[3], a: e.ang, size: d[4] ? 9 : w === 'longshot' || w === 'thumper' || w === 'hammer' ? 34 : 22, life: .07 }); sfx.shot(w, (d[4] ? .4 : 1) * vol(e.x, e.y)); break; }
       case 'hit': { const e = E(d[0]); if (!e) break; this.director.event('hit', e, E(d[3])); e.hitT = .12; R.burst(e.x, e.y, 5, TEAMCOL[e.team][1], 200, 5, .3); if ((R.vis.get(e.id) ?? 1) > .3) R.text(e.x, e.y - 34, (d[2] ? 'CRIT ' : '') + d[1], d[2] ? '#ffd23f' : '#fff', d[2] ? 30 : 22); break; }
-      case 'kill': { const e = E(d[0]), by = E(d[1]); if (!e) break; this.director.event('kill', e, by); const tc = TEAMCOL[e.team];
+      case 'kill': { const e = E(d[0]), by = E(d[1]); if (!e) break; this.director.event('kill', e, by); this.countKill(d[0], d[1]); const tc = TEAMCOL[e.team];
         R.burst(e.x, e.y, 16, tc[0], 320, 9, .55); R.burst(e.x, e.y, 8, '#fff', 260, 6, .4); R.ring(e.x, e.y, 70, tc[1], .35, 12);
         R.decals.push({ x: e.x, y: e.y, r: 26, a: 1, color: tc[2] }); if (by && by.fx && by.fx !== 'pop' && by !== e) R.killFx(by.fx, e.x, e.y); sfx.kill(Math.max(.3, vol(e.x, e.y))); break; }
       case 'flash': R.ring(d[0], d[1], 260, '#fff', .45, 26); R.burst(d[0], d[1], 18, '#fff', 520, 8, .45); sfx.flash(Math.max(.25, vol(d[0], d[1])), false); break;

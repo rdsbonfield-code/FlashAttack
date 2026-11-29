@@ -115,6 +115,7 @@ export class Game {
 
   start(playerAttacks, mapDef, opts = {}) {
     this.difficulty = opts.difficulty || 'normal'; this.tutorial = !!opts.tutorial; this.ranked = !!opts.ranked;
+    this.teamNames = opts.teamNames || null;
     this.mode = opts.mode || 'classic'; this.cfg = { ...MODES[this.mode], ...(opts.cfg || {}) }; this.cup = opts.cup || null;
     loadMap(mapDef || randomMap()); this.map = currentMap;
     if (this.cfg.oneSite) { const keep = Math.random() < .5 ? 'A' : 'B'; for (const k of Object.keys(SITES)) if (k !== keep) delete SITES[k]; } // wingman: one site only

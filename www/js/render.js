@@ -683,8 +683,9 @@ export class Renderer {
     this.whiteT = Math.max(blind, this.whiteT - dt * 3);
     if (this.whiteT > 0) { c.fillStyle = `rgba(255,255,255,${this.whiteT * .97})`; c.fillRect(0, 0, W, H); }
 
-    // scoreboard
     const cx = W / 2, y0 = 8 * u + sat;
+    if (!ui.spectator) { // the spectator overlay has its own scoreboard
+    // scoreboard
     const armed = b.state === 'planted' && g.phase === 'live';
     // layout: [score | alive dots] [timer] [alive dots | score]
     c.fillStyle = INK; rr(c, cx - 150 * u, y0, 300 * u, 42 * u, 16 * u); c.fill();
@@ -711,6 +712,7 @@ export class Renderer {
     else if (g.mode === 'retake') topLine = `ROUND ${g.round}  ·  RETAKES  ·  ${myRole === 'atk' ? 'HOLD' : 'RETAKE'} ${b.site || ''}  ·  ${currentMap.name.toUpperCase()}`;
     else topLine = `ROUND ${g.round}  ·  ${(myRole === 'atk' ? 'RAIDERS' : 'GUARDS') + '  ·  ' + planLabel(g, p.team) + '  ·  ' + currentMap.name.toUpperCase()}`;
     this.txt(topLine, cx, y0 + 54 * u, 11 * u, '#fff', 'center', .3);
+    }
     // announcer callout: big slanted text under the scoreboard
     if (this.callout) {
       const co = this.callout; co.t -= dt;
@@ -725,7 +727,8 @@ export class Renderer {
     // respawn countdown
     if (g.cfg.respawn && !p.alive && p.respawnAt != null && !g.over) this.txt(`RESPAWN IN ${Math.max(1, Math.ceil(p.respawnAt - g.time))}`, cx, H * .62, 26 * u, '#fff36b');
 
-    // minimap
+    // minimap (hidden under the spectator overlay)
+    if (!ui.spectator) {
     const ms = Math.min(150 * u / MW, 3.2 * u), mx = 10 * u + (ui.safeLeft || 0), my = 10 * u + sat, mw = MW * ms, mh = MH * ms;
     this.miniRect = { x: mx, y: my, w: mw, h: mh, ms };
     c.fillStyle = INK; rr(c, mx - 4 * u, my - 4 * u, mw + 8 * u, mh + 8 * u, 8 * u); c.fill();
@@ -740,14 +743,15 @@ export class Renderer {
     }
     for (const pg of g.pings) if (pg.team === p.team && Math.sin(this.t * 10) > -.3) dot(pg, pg.type === 'enemy' ? '#ff4d6a' : pg.type === 'site' ? '#ffb020' : '#3fd0ff', 4.5);
 
-    // kill feed
-    let fy = 14 * u + sat;
+    }
+    // kill feed (centred under the overlay's top bar when spectating)
+    let fy = ui.spectator ? 66 * u + sat : 14 * u + sat;
     for (const f of g.feed) {
       const a = Math.min(1, f.t); c.globalAlpha = a;
       const wn = f.wid === 'frag' ? 'Frag' : f.wid === 'molly' ? 'Fire' : f.wid === 'knife' ? 'Knife' : f.wid === 'charge' ? 'Charge' : (WEAPONS[f.wid] ? WEAPONS[f.wid].name : '');
-      const right = W - 12 * u - (ui.safeRight || 0);
       c.font = `${13 * u}px ${FONT}`;
       const wb = c.measureText(f.b).width, ww = c.measureText(` ▸ ${wn} ▸ `).width, wa = c.measureText(f.a).width;
+      const right = ui.spectator ? cx + (wb + ww + wa) / 2 : W - 12 * u - (ui.safeRight || 0);
       c.fillStyle = 'rgba(26,19,51,.7)'; rr(c, right - wb - ww - wa - 10 * u, fy - 11 * u, wb + ww + wa + 20 * u, 22 * u, 8 * u); c.fill();
       this.txt(f.b, right, fy, 13 * u, TEAM[f.bt].light, 'right', .3);
       this.txt(` ▸ ${wn} ▸ `, right - wb, fy, 13 * u, '#fff', 'right', .3);
@@ -756,7 +760,7 @@ export class Renderer {
     }
 
     // team radio: what your bots are saying, under the PING button
-    if (ui.radio && g.radio && g.radio.length) {
+    if (ui.radio && g.radio && g.radio.length && !ui.spectator) {
       let ry = ui.radio.y; const right = ui.radio.right, x0 = ui.radio.x;
       const team = (v || p).team;
       for (const r of g.radio) {

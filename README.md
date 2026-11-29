@@ -35,6 +35,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - HUD editor (Settings → EDIT HUD LAYOUT): drag any button (grenades, reload, swap, knife, ping, fire) where you want it and resize each one; RESET puts everything back
 - Announcer: shown as a big callout under the scoreboard and spoken where the device has a voice: round starts, "Go go go", plants, defuses, double/triple kills and aces, last one standing, match point, victory/defeat, spoken with the device's own voice (toggle in Settings). Every gun has its own layered sound: crack, body, low thump for the big ones, and an echo tail (the sniper rolls)
 - Replay cameras: AUTO (an auto director that cuts to whoever is in a fight, planting, defusing, clutching or about to get a kill, holds each shot a few seconds, frames duels from between the fighters and lingers on a death), PLAYER (follow anyone with ◀ ▶) and FREE (drag to pan, pinch or scroll to zoom, tap a player to follow them, no fog). Full replays start on AUTO, highlights on PLAYER. The director lives in its own module (director.js) so a multiplayer spectator view can reuse it
+- Spectator overlay (replays now, spectating later): an esports-style HUD with each team's name, side, total money and score across the top (round, clock and charge timer in the middle) and a box per player down each side showing health, armour, weapon, money, kills/deaths and who carries the charge. The watched player is outlined; tap a box to follow that player. The HUD button toggles it. Lives in spectator.js and reads any game-shaped object
 - Heatmaps (Profile → HEATMAPS): for each map, where you get your kills and where you die
 - Command wheel: hold PING and push your thumb towards an order (it fires as soon as you push far enough). GO (T): stop faking or splitting and hit the site now, or start the retake. WAIT (Y): teammates hold where they are for 15 seconds. ON ME (U): teammates come to you for 18 seconds. SAVE (J): teammates fall back to spawn and keep their guns for the rest of the round
 - Cleaner HUD: grenade buttons only show when you carry that grenade, SWAP only with two guns, RELOAD only when your magazine isn't full and you have spare ammo
@@ -124,6 +125,7 @@ www/js/modes.js    game mode rules, loadouts and respawn spots
 www/js/cup.js      the Weekend Cup: draft, bracket, simulated games
 www/js/progress.js missions, login streak, weapon mastery, reward track
 www/js/director.js auto director and free camera (replays now, spectators later)
+www/js/spectator.js esports-style spectator overlay
 ```
 
 The bundled font is Titan One (SIL Open Font License, see `www/fonts/`).

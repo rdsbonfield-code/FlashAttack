@@ -406,6 +406,41 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 .rvb { font-family: inherit; font-size: 13px; padding: 6px 12px; border-radius: 10px; background: rgba(26,19,51,.85); border: 3px solid var(--ink); }
 .rvb.big { font-size: 16px; width: 48px; } #rv-fog.off { background: #ff9d2e; }
 .rv-bottom { position: absolute; bottom: calc(10px + var(--sab)); left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); display: flex; align-items: center; gap: 8px; }
+/* ---------- spectator overlay (esports style) ---------- */
+#spec { position: fixed; inset: 0; z-index: 7; pointer-events: none; font-family: system-ui, sans-serif; font-weight: 800; }
+.sp-top { position: absolute; top: calc(6px + var(--sat)); left: 50%; transform: translateX(-50%); display: flex; align-items: stretch; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; box-shadow: 0 4px 0 var(--ink); }
+.sp-team { display: flex; align-items: center; gap: 6px; padding: 0 8px; color: #fff; }
+.sp-team.t0 { background: linear-gradient(90deg, #1f6fd1, #3aa8ff); } .sp-team.t1 { background: linear-gradient(90deg, #ff4d6a, #c4264a); }
+.sp-name { font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 13px; max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-side { font-size: 9px; padding: 2px 5px; border-radius: 5px; background: rgba(26,19,51,.45); }
+.sp-team .sp-cash { font-size: 12px; color: #c8ffd9; }
+.sp-score { font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 21px; min-width: 22px; text-align: center; }
+.sp-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; background: #1a1333; padding: 2px 12px; min-width: 76px; }
+.sp-round, .sp-stage { font-size: 9px; color: #d9d0ff; } .sp-stage { color: #ff9aa8; min-height: 1px; }
+.sp-clock { font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 19px; color: #fff; } .sp-clock.armed { color: #ff4d6a; animation: spArm .5s infinite alternate; } @keyframes spArm { to { color: #ffd23f; } }
+.sp-col { position: absolute; top: calc(6px + var(--sat)); bottom: calc(112px + var(--sab)); width: clamp(128px, 19vw, 180px); display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+.sp-col.left { left: calc(6px + var(--sal)); } .sp-col.right { right: calc(6px + var(--sar)); }
+.sp-p { pointer-events: auto; position: relative; background: rgba(20,15,40,.82); border: 2px solid var(--ink); border-radius: 9px; padding: 3px 7px 4px 11px; color: #fff; font-size: 11px; line-height: 1.15; }
+.sp-col.right .sp-p { padding: 3px 11px 4px 7px; }
+.sp-p::before { content: ''; position: absolute; top: 0; bottom: 0; width: 5px; border-radius: 6px 0 0 6px; left: 0; background: #3aa8ff; }
+.sp-p.t1::before { left: auto; right: 0; border-radius: 0 6px 6px 0; background: #ff4d6a; }
+.sp-p.focus { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.sp-p.dead { opacity: .45; } .sp-p.dead .sp-gear { visibility: hidden; }
+.sp-row { display: flex; align-items: center; gap: 5px; } .sp-col.right .sp-row { flex-direction: row-reverse; }
+.sp-pn { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; } .sp-col.right .sp-pn { text-align: right; }
+.sp-kd { font-size: 10px; color: #d9d0ff; white-space: nowrap; }
+.sp-hp { position: relative; height: 13px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; margin: 2px 0; }
+.sp-hp i { position: absolute; top: 0; bottom: 0; left: 0; background: #5cf08a; } .sp-hp.low i { background: #ffb020; }
+.sp-p.t1 .sp-hp i { left: auto; right: 0; }
+.sp-hp b { position: absolute; inset: 0; font-size: 10px; display: flex; align-items: center; padding: 0 5px; color: #fff; text-shadow: -1px -1px 0 #1a1333, 1px -1px 0 #1a1333, -1px 1px 0 #1a1333, 1px 1px 0 #1a1333; } .sp-col.right .sp-hp b { justify-content: flex-end; }
+.sp-p.dead .sp-hp b { color: #ff9aa8; }
+.sp-gear canvas { width: 34px; height: 14px; flex: none; } .sp-gun { font-size: 9px; color: #d9d0ff; } .sp-arm { font-size: 9px; color: #9fdcff; }
+.sp-c4 { font-size: 8px; padding: 1px 4px; border-radius: 4px; background: #ff9d2e; color: #1a1333; } .sp-gear .sp-cash { margin-left: auto; font-size: 10px; color: #8dffb0; } .sp-col.right .sp-gear .sp-cash { margin-left: 0; margin-right: auto; }
+#rv-hud.off { opacity: .5; }
+@media (max-width: 780px) {
+  .sp-side { display: none; } .sp-team .sp-cash { font-size: 10px; } .sp-name { max-width: 70px; font-size: 12px; }
+  .sp-col { top: calc(48px + var(--sat)); gap: 3px; } .sp-p { padding-top: 2px; padding-bottom: 2px; } .sp-hp { height: 11px; margin: 1px 0; }
+}
 .rv-modes { display: flex; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; }
 .rv-modes button { font-size: 12px; padding: 6px 9px 7px; background: rgba(26,19,51,.85); color: #fff; } .rv-modes button + button { border-left: 2px solid var(--ink); } .rv-modes button.on { background: var(--gold); color: var(--ink); text-shadow: none; }
 .rv-whobox { display: flex; flex-direction: column; align-items: center; min-width: 96px; line-height: 1.05; } .rv-whobox small { font-family: system-ui, sans-serif; font-weight: 800; font-size: 10px; color: #d9d0ff; white-space: nowrap; }
@@ -530,6 +565,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
   <div class="hist-list" id="hist-list"></div>
 </div>
 
+<div id="spec" class="hidden"></div>
 <div id="rv" class="hidden">
   <div class="rv-top">
     <div class="rv-title stroke" id="rv-title"></div>
@@ -537,7 +573,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
       <button class="rvb stroke" id="rv-prev">◀</button><span class="rv-whobox"><span class="stroke" id="rv-who"></span><small id="rv-why"></small></span><button class="rvb stroke" id="rv-next">▶</button><button class="rvb stroke" id="rv-fog">FOG ON</button></div>
   </div>
   <div class="rv-bottom">
-    <button class="rvb stroke" id="rv-exit">✕ EXIT</button><button class="rvb big stroke" id="rv-play">❚❚</button><button class="rvb stroke" id="rv-speed">1×</button>
+    <button class="rvb stroke" id="rv-exit">✕ EXIT</button><button class="rvb big stroke" id="rv-play">❚❚</button><button class="rvb stroke" id="rv-speed">1×</button><button class="rvb stroke" id="rv-hud">HUD</button>
     <div class="rv-bar" id="rv-bar"><i id="rv-fill"></i><div id="rv-marks"></div></div>
     <span class="rv-time stroke" id="rv-time"></span>
   </div>

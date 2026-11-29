@@ -10,6 +10,7 @@ import { TUTORIAL } from './tutorial.js';
 import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from './cosmetics.js';
 import { initStore } from './store.js';
 import { Recorder, ReplayPlayer, store as replayStore } from './replay.js';
+import { SpecHud } from './spectator.js';
 import { buildSummary, showSummary, showHistory } from './postgame.js';
 import { loadMap } from './game.js';
 import { P, recordMatch, recordQuit, resetProfile, levelInfo, rankFor, weaponName, saveProfile } from './profile.js';
@@ -388,6 +389,7 @@ function startMatch(attack, opts = {}) {
   const prof = b => ({ name: b.name, mmr: b.mmr, look: b.look, style: b.style, skill: skillFor(b.mmr) });
   game.start(attack, opts.map || null, { look: lookOf(), difficulty: opts.ranked ? 'ranked' : opts.cup ? 'cup' : S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim(),
     mode: opts.mode || 'classic', cfg: opts.cfg, ranked: !!opts.ranked, cup: opts.cup || null,
+    teamNames: opts.cup ? [`Team ${myName()}`.toUpperCase(), opts.cup.oppName.toUpperCase()] : opts.ranked ? ['YOUR TEAM', 'ENEMY'] : null,
     bots: lu ? [...lu.team, ...lu.enemy].map(prof) : opts.bots ? opts.bots.map(prof) : null }); killcam = null;
   recorder = opts.tutorial ? null : new Recorder(game); // record the match for replays and highlights
   window.__rec = recorder;
@@ -486,10 +488,11 @@ async function openReplay(kind, id, title) {
   $('rv-title').textContent = title;
   $('rv-marks').innerHTML = replayer.rounds.map(r => `<i style="left:${(r.t - replayer.t0) / Math.max(1, replayer.t1 - replayer.t0) * 100}%"></i>`).join('');
   $('rv').classList.remove('hidden');
+  specHud.update(replayer.view, { focus: replayer.subject, kd: replayer.kd, names: replayer.rep.header.teamNames });
   syncReplayUI();
 }
 function closeReplay() {
-  replayer = null; R.banner = null; R.mvp = null; R.fx.length = 0;
+  $('spec').classList.add('hidden'); replayer = null; R.banner = null; R.mvp = null; R.fx.length = 0;
   $('rv').classList.add('hidden');
   if (game) { loadMap(game.map); R.loadMap(); }
   if (rvReturn && rvReturn.end) $('end').classList.remove('hidden'); else $('menu').classList.remove('hidden');
@@ -501,6 +504,8 @@ function syncReplayUI() {
   $('rv-time').textContent = `R${r.view.round} · ${Math.floor((r.t - r.t0) / 60)}:${String(Math.floor((r.t - r.t0) % 60)).padStart(2, '0')}`;
   $('rv-play').textContent = r.playing ? '❚❚' : '▶';
   for (const b of $('rv-modes').children) b.classList.toggle('on', b.dataset.cm === r.camMode);
+  $('spec').classList.toggle('hidden', !specOn); $('rv-hud').classList.toggle('off', !specOn);
+  if (specOn) specHud.update(r.view, { focus: r.subject, kd: r.kd, names: r.rep.header.teamNames });
   const s = r.subject;
   $('rv-who').textContent = r.camMode === 'free' ? 'FREE CAM' : s ? (s.isPlayer ? 'You' : s.name) : '';
   $('rv-why').textContent = r.camMode === 'auto' ? r.director.reason : r.camMode === 'free' ? 'drag · pinch · tap a player' : 'following';
@@ -509,6 +514,10 @@ function syncReplayUI() {
   $('rv-speed').textContent = r.speed + '×';
 }
 $('rv-exit').addEventListener('click', () => { sfx.click(); closeReplay(); });
+// esports overlay: team money and score on top, player boxes down each side; tap a box to watch them
+let specOn = S.specHud !== false;
+const specHud = new SpecHud($('spec'), { R, onPick: i => { if (!replayer) return; sfx.click(); replayer.follow = i; replayer.setMode('player'); R.vis.clear(); syncReplayUI(); } });
+$('rv-hud').addEventListener('click', () => { sfx.click(); specOn = !specOn; S.specHud = specOn; saveSettings(); syncReplayUI(); });
 $('rv-play').addEventListener('click', () => { const r = replayer; if (!r) return; if (r.t >= r.t1) r.seek(r.t0); r.playing = !r.playing; syncReplayUI(); });
 $('rv-speed').addEventListener('click', () => { const r = replayer; if (!r) return; const o = [.5, 1, 2, 4]; r.speed = o[(o.indexOf(r.speed) + 1) % o.length]; syncReplayUI(); });
 $('rv-prev').addEventListener('click', () => { if (replayer) { replayer.setMode('player'); replayer.cycleFollow(-1); R.vis.clear(); syncReplayUI(); } });
@@ -1128,9 +1137,9 @@ function frame(now) {
     const v = replayer.view;
     const cm = replayer.camMode, D = replayer.director;
     const camPoint = cm === 'auto' ? D.point : cm === 'free' ? { x: replayer.free.x, y: replayer.free.y } : null;
-    const rui = { replay: true, viewer: cm === 'free' || replayer.noFog ? null : v.player, camTarget: v.player, camPoint, camSnap: cm === 'free', camZoom: cm === 'auto' ? D.zoom : cm === 'free' ? replayer.free.zoom : 1, sticks: [], touch: false, safeTop: ui.safeTop, safeLeft: ui.safeLeft, safeRight: ui.safeRight, safeBottom: ui.safeBottom, fps: ui.fps, showFps: false };
+    const rui = { replay: true, viewer: cm === 'free' || replayer.noFog ? null : v.player, camTarget: v.player, camPoint, camSnap: cm === 'free', camZoom: cm === 'auto' ? D.zoom : cm === 'free' ? replayer.free.zoom : 1, spectator: specOn, sticks: [], touch: false, safeTop: ui.safeTop, safeLeft: ui.safeLeft, safeRight: ui.safeRight, safeBottom: ui.safeBottom, fps: ui.fps, showFps: false };
     R.draw(v, rui, dt);
-    rvUiT -= dt; if (rvUiT <= 0) { rvUiT = .15; syncReplayUI(); }
+    rvUiT -= dt; if (rvUiT <= 0) { rvUiT = .1; syncReplayUI(); }
   }
   else if (game && paused) { /* frozen: keep the last frame on screen */ }
   else if (game) {
