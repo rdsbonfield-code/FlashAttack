@@ -1,11 +1,30 @@
-// Flash Attack — twin-stick touch controls + keyboard/mouse for desktop testing
+// Flash Attack — twin-stick touch controls + keyboard/mouse for desktop
+//
+// Touch:
+//   left half   — floating move stick
+//   right half  — floating fire stick: drag a direction to aim and fire continuously
+//                 at the gun's rate; a quick tap fires one shot the way you're facing;
+//                 pressing and holding without dragging fires continuously that way
+//   FLASH / FRAG buttons — tap to throw where you're facing at a set power;
+//                 press, drag a direction and release to throw that way
+//                 (drag distance sets the range)
+const TAP_MS = 250;        // a press shorter than this with little movement is a tap
+const DEAD = .3;           // stick deflection (0..1) before a drag counts as aiming
+export const TAP_POWER = .75;
+
+const diff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+
 export class Input {
   constructor(canvas) {
     this.cv = canvas;
     this.move = { on: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0, hot: false };
     this.aim = { on: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0, hot: false, t0: 0, moved: 0 };
     this.keys = {}; this.mouse = { x: 0, y: 0, down: false, used: false };
-    this.tapFire = 0; this.touchMode = false; this.radius = 52;
+    this.touchMode = false; this.radius = 52;
+    this.pendingTap = 0;     // a tapped single shot waiting for the gun to be ready
+    this.nade = null;        // grenade button currently held
+    this.nadeThrow = null;   // grenade throw waiting to happen
+    this.lastCtrl = null;
     this.pressed = { reload: false, swap: false, flash: false, frag: false }; this.actionHeld = false;
 
     const opt = { passive: false };
@@ -24,7 +43,7 @@ export class Input {
       if (this.onKey) this.onKey(k);
     });
     window.addEventListener('keyup', e => { this.keys[e.key.toLowerCase()] = false; });
-    window.addEventListener('blur', () => { this.keys = {}; this.mouse.down = false; });
+    window.addEventListener('blur', () => { this.keys = {}; this.mouse.down = false; this.nade = null; });
   }
 
   onTouch(e, phase) {
@@ -44,43 +63,102 @@ export class Input {
           if (l > 1) { // stick base trails the thumb
             s.ox += (dx - dx / l) * R; s.oy += (dy - dy / l) * R; dx /= l; dy /= l;
           }
-          s.dx = dx; s.dy = dy; if (s === this.aim) s.hot = l > .45;
+          s.dx = dx; s.dy = dy;
         } else {
-          if (s === this.aim && now - s.t0 < 220 && s.moved < .3) this.tapFire = .35; // quick tap = snap shot
+          if (s === this.aim && now - s.t0 < TAP_MS && s.moved < DEAD) this.pendingTap = .5; // tap = one shot
           s.on = false; s.dx = s.dy = 0; s.hot = false; s.id = null;
         }
       }
     }
   }
 
-  // Build a control frame for the player. `assist(angle)` returns nearest visible enemy angle or null.
+  // Grenade buttons: tap throws the way you face, drag-and-release aims the throw.
+  bindNade(el, type) {
+    el.style.touchAction = 'none';
+    const R = () => this.radius;
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); if (this.nade) return;
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ }
+      const r = el.getBoundingClientRect();
+      this.nade = { type, id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dx: 0, dy: 0, t0: performance.now(), moved: 0 };
+    });
+    el.addEventListener('pointermove', e => {
+      const n = this.nade; if (!n || n.id !== e.pointerId) return;
+      let dx = (e.clientX - n.sx) / R(), dy = (e.clientY - n.sy) / R(); const l = Math.hypot(dx, dy);
+      if (l > 1) { dx /= l; dy /= l; }
+      n.dx = dx; n.dy = dy; n.moved = Math.max(n.moved, l);
+    });
+    const release = e => {
+      const n = this.nade; if (!n || n.id !== e.pointerId) return;
+      this.nade = null;
+      if (e.type === 'pointercancel') return;
+      const l = Math.hypot(n.dx, n.dy);
+      if (n.moved < DEAD) this.nadeThrow = { type, ang: null, power: TAP_POWER, t: .6 };
+      else if (l >= DEAD) this.nadeThrow = { type, ang: Math.atan2(n.dy, n.dx), power: dragPower(l), t: .6 };
+      // dragged out and back to the middle: cancelled
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+  }
+
+  // What the held grenade button would do right now (for the aim preview)
+  nadePreview(player) {
+    const n = this.nade; if (!n) return null;
+    const l = Math.hypot(n.dx, n.dy);
+    if (n.moved < DEAD) return { type: n.type, ang: player.ang, power: TAP_POWER };
+    if (l < DEAD) return null;
+    return { type: n.type, ang: Math.atan2(n.dy, n.dx), power: dragPower(l) };
+  }
+
+  // Build a control frame for the player. `nearest` is the angle to the closest visible enemy or null.
   frame(player, screen, dt, nearest) {
-    const c = { mx: 0, my: 0, aimAng: player.ang, fire: false, reload: this.pressed.reload, swap: this.pressed.swap, throw: this.pressed.flash ? 'flash' : this.pressed.frag ? 'frag' : null, action: this.actionHeld || !!this.keys['e'], power: 1 };
+    const now = performance.now(), lc = this.lastCtrl;
+    if (lc) { if (lc.tapDone) this.pendingTap = 0; if (lc.throwDone) this.nadeThrow = null; }
+    this.pendingTap = Math.max(0, this.pendingTap - dt);
+    if (this.nadeThrow && (this.nadeThrow.t -= dt) <= 0) this.nadeThrow = null;
+
+    const c = { mx: 0, my: 0, aimAng: player.ang, fire: false, tap: false, reload: this.pressed.reload, swap: this.pressed.swap, throw: null, throwAng: null, power: 1, action: this.actionHeld || !!this.keys['e'] };
+    const kbNade = this.pressed.flash ? 'flash' : this.pressed.frag ? 'frag' : null;
     this.pressed.reload = this.pressed.swap = this.pressed.flash = this.pressed.frag = false;
     const k = this.keys;
     c.mx = (k['d'] || k['arrowright'] ? 1 : 0) - (k['a'] || k['arrowleft'] ? 1 : 0) + this.move.dx;
     c.my = (k['s'] || k['arrowdown'] ? 1 : 0) - (k['w'] || k['arrowup'] ? 1 : 0) + this.move.dy;
-    this.tapFire = Math.max(0, this.tapFire - dt);
-    const diff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
-    if (this.touchMode) {
+    // where you "face" when you're not aiming: the closest visible enemy, else where you're walking
+    const facing = () => {
+      if (nearest != null) return player.ang + diff(nearest, player.ang) * Math.min(1, dt * 14);
+      if (Math.hypot(c.mx, c.my) > .25) return player.ang + diff(Math.atan2(c.my, c.mx), player.ang) * Math.min(1, dt * 10);
+      return player.ang;
+    };
+
+    if (this.touchMode || !this.mouse.used) {
       const a = this.aim, al = Math.hypot(a.dx, a.dy);
-      if (a.on && al > .18) {
-        let ang = Math.atan2(a.dy, a.dx);
-        if (nearest != null && Math.abs(diff(nearest, ang)) < .22) ang += diff(nearest, ang) * .6; // gentle aim assist
-        c.aimAng = ang; c.fire = a.hot; c.power = Math.min(1, al);
-      } else if (nearest != null) {
-        c.aimAng = player.ang + diff(nearest, player.ang) * Math.min(1, dt * 14);
-        if (this.tapFire > 0) c.fire = true;
-      } else if (Math.hypot(c.mx, c.my) > .25) {
-        c.aimAng = player.ang + diff(Math.atan2(c.my, c.mx), player.ang) * Math.min(1, dt * 10);
-        if (this.tapFire > 0) c.fire = true;
-      } else if (this.tapFire > 0) c.fire = true;
-    } else if (this.mouse.used) {
+      if (a.on && a.moved >= DEAD) {
+        if (al >= DEAD) {          // dragging: aim that way and keep firing
+          let ang = Math.atan2(a.dy, a.dx);
+          if (nearest != null && Math.abs(diff(nearest, ang)) < .2) ang += diff(nearest, ang) * .5; // gentle aim assist
+          c.aimAng = ang; c.fire = true;
+        }                          // pulled back to the middle: hold fire, keep aim
+      } else if (a.on && now - a.t0 > TAP_MS) {
+        c.aimAng = facing(); c.fire = true; // pressed and held without dragging
+      } else c.aimAng = facing();
+      a.hot = c.fire;
+      if (this.pendingTap > 0) c.tap = true;
+      if (this.nadeThrow) { c.throw = this.nadeThrow.type; c.power = this.nadeThrow.power; c.throwAng = this.nadeThrow.ang ?? c.aimAng; }
+      else if (kbNade) { c.throw = kbNade; c.power = TAP_POWER; c.throwAng = c.aimAng; }
+    } else {
+      // mouse: aim at the cursor, hold to fire, grenades land near the cursor
+      const dist = Math.hypot(this.mouse.y - screen.y, this.mouse.x - screen.x);
       c.aimAng = Math.atan2(this.mouse.y - screen.y, this.mouse.x - screen.x);
       c.fire = this.mouse.down;
-      c.power = Math.min(1, Math.hypot(this.mouse.y - screen.y, this.mouse.x - screen.x) / (screen.scale * 460));
+      const mpow = Math.min(1, Math.max(.35, dist / (screen.scale * 460)));
+      if (this.nadeThrow) { c.throw = this.nadeThrow.type; c.power = this.nadeThrow.ang == null ? mpow : this.nadeThrow.power; c.throwAng = this.nadeThrow.ang ?? c.aimAng; }
+      else if (kbNade) { c.throw = kbNade; c.power = mpow; c.throwAng = c.aimAng; }
     }
+    this.lastCtrl = c;
     return c;
   }
 }
+
+// drag length (DEAD..1) -> throw power (.35..1)
+function dragPower(l) { return .35 + .65 * Math.min(1, Math.max(0, (l - DEAD) / (1 - DEAD))); }

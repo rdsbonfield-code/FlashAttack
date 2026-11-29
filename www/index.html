@@ -36,14 +36,12 @@ button { font-family: inherit; color: #fff; border: 0; cursor: pointer; touch-ac
 .rb:active, .rb.down { transform: translateY(3px) scale(.96); box-shadow: inset 0 -3px 0 rgba(0,0,0,.25), 0 1px 0 var(--ink); }
 .rb.off { filter: grayscale(.9); opacity: .45; }
 .rb b { font-weight: normal; font-size: 1.7em; }
-.rb .cnt { position: absolute; top: -6px; right: -6px; min-width: 24px; height: 24px; border-radius: 12px; background: var(--ink); font-size: 13px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; }
+.rb .cnt { position: absolute; top: -6px; right: -6px; min-width: 24px; height: 24px; border-radius: 12px; background: var(--ink); font-size: 13px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; color: #fff; }
 #b-reload { right: calc(14px + var(--sar)); top: 30%; background: #39b98a; }
 #b-swap   { right: calc(14px + var(--sar) + clamp(58px, 15.5vh, 90px)); top: 22%; background: #6c7cff; }
 #b-flash  { right: calc(14px + var(--sar)); top: calc(30% - clamp(58px, 15.5vh, 90px)); background: #e9f6ff; color: var(--ink); }
 #b-frag   { right: calc(14px + var(--sar) + clamp(58px, 15.5vh, 90px)); top: calc(22% - clamp(58px, 15.5vh, 90px)); background: #5fd068; }
-#b-flash, #b-frag { top: auto; }
-#b-flash { top: calc(30% + clamp(58px, 15.5vh, 90px)); }
-#b-frag  { top: calc(22% + clamp(58px, 15.5vh, 90px)); }
+.rb.aiming { transform: scale(1.12); box-shadow: 0 0 0 4px #fff36b, 0 4px 0 var(--ink); }
 #b-act { position: absolute; left: 50%; bottom: calc(22% + var(--sab)); transform: translateX(-50%); background: var(--gold); font-size: clamp(18px, 5vh, 28px); padding: 12px 34px 16px; animation: pulse .7s infinite alternate; }
 #b-act.down { background: #ff9d2e; }
 @keyframes pulse { to { filter: brightness(1.18); } }
@@ -115,8 +113,8 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 
 <div id="btns" class="hidden">
   <button id="b-buy" class="btn stroke hidden">BUY</button>
-  <button id="b-flash" class="rb" data-press="flash"><b>✦</b>FLASH<span class="cnt">0</span></button>
-  <button id="b-frag" class="rb stroke" data-press="frag"><b>●</b>FRAG<span class="cnt">0</span></button>
+  <button id="b-flash" class="rb"><b>✦</b>FLASH<span class="cnt">0</span></button>
+  <button id="b-frag" class="rb stroke"><b>●</b>FRAG<span class="cnt">0</span></button>
   <button id="b-reload" class="rb stroke" data-press="reload"><b>↻</b>RELOAD</button>
   <button id="b-swap" class="rb stroke" data-press="swap"><b>⇄</b>SWAP</button>
   <button id="b-act" class="btn stroke hidden">PLANT</button>

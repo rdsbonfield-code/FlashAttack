@@ -293,16 +293,21 @@ export class Game {
     if (e.reloadT > 0) { e.reloadT -= dt; if (e.reloadT <= 0) { slot.mag = w.mag; this.emit('reloaded', { e }); } }
     if (c.reload && e.reloadT <= 0 && slot.mag < w.mag) this.startReload(e);
     if (c.swap && e.swapT <= 0 && e.slots[0]) { e.cur = 1 - e.cur; e.reloadT = 0; e.swapT = .3; e.fireT = Math.max(e.fireT, .25); this.emit('swap', { e }); }
-    if (c.throw && e[c.throw] > 0 && e.swapT <= 0) { e[c.throw]--; e.swapT = .5; this.throwNade(e, c.throw, c.power || 1); }
+    if (c.throw && e[c.throw] > 0 && e.swapT <= 0) {
+      e[c.throw]--; e.swapT = .5; c.throwDone = true;
+      const a = c.throwAng ?? e.ang; e.ang = a;
+      this.throwNade(e, c.throw, c.power || 1, a);
+    }
     if (c.fire) this.fire(e);
+    else if (c.tap && this.fire(e)) c.tapDone = true; // a tap is exactly one shot
   }
 
   startReload(e) { const w = this.weapon(e); e.reloadT = w.reload; this.emit('reload', { e }); }
 
   fire(e) {
-    if (e.fireT > 0 || e.reloadT > 0 || e.swapT > 0) return;
+    if (e.fireT > 0 || e.reloadT > 0 || e.swapT > 0) return false;
     const slot = e.slots[e.cur], w = WEAPONS[slot.id];
-    if (slot.mag <= 0) { this.startReload(e); return; }
+    if (slot.mag <= 0) { this.startReload(e); return true; }
     slot.mag--; e.fireT = w.rate; e.recoil = 1;
     const ca = Math.cos(e.ang), sa = Math.sin(e.ang);
     let mx = e.x + ca * (22 + w.len), my = e.y + sa * (22 + w.len);
@@ -313,6 +318,7 @@ export class Game {
     }
     this.emit('shot', { e, wid: slot.id, x: mx, y: my });
     if (slot.mag <= 0) this.startReload(e);
+    return true;
   }
 
   collide(e) {
@@ -385,9 +391,9 @@ export class Game {
   }
 
   // ---------- grenades ----------
-  throwNade(e, type, power) {
+  throwNade(e, type, power, ang = e.ang) {
     const s = 820 * Math.max(.35, Math.min(1, power));
-    this.nades.push({ type, x: e.x, y: e.y, vx: Math.cos(e.ang) * s + e.vx * .5, vy: Math.sin(e.ang) * s + e.vy * .5, t: type === 'flash' ? 1.15 : 1.5, owner: e, spin: 0 });
+    this.nades.push({ type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: type === 'flash' ? 1.15 : 1.5, owner: e, spin: 0 });
     this.emit('throw', { e, type });
   }
   stepNades(dt) {

@@ -253,6 +253,25 @@ export class Renderer {
       c.strokeStyle = TEAM[bl.team].shot; c.lineWidth = 5; c.stroke();
     }
 
+    // aim previews (under the walls so they tuck behind them)
+    const pv = g.player;
+    if (pv && pv.alive && ui.aimLine) {
+      const a = ui.aimLine, dx = Math.cos(a.ang), dy = Math.sin(a.ang), len = raycast(pv.x, pv.y, dx, dy, a.len);
+      c.save(); c.translate(pv.x, pv.y); c.rotate(a.ang);
+      c.globalAlpha = a.firing ? .32 : .2; c.fillStyle = '#fff'; rr(c, 26, -9, Math.max(0, len - 26), 18, 9); c.fill();
+      c.restore(); c.globalAlpha = 1;
+    }
+    if (pv && pv.alive && ui.nadeAim) {
+      const n = ui.nadeAim, T = n.type === 'flash' ? 1.15 : 1.5, dx = Math.cos(n.ang), dy = Math.sin(n.ang);
+      const want = 820 * n.power * (1 - Math.exp(-1.7 * T)) / 1.7, d = Math.max(0, Math.min(want, raycast(pv.x, pv.y, dx, dy, want) - 14));
+      const lx = pv.x + dx * d, ly = pv.y + dy * d, col = n.type === 'flash' ? '#eafcff' : '#8dffb0';
+      c.fillStyle = col; c.globalAlpha = .85;
+      for (let s = 30; s < d - 10; s += 26) { c.beginPath(); c.arc(pv.x + dx * s, pv.y + dy * s, 5, 0, 7); c.fill(); }
+      c.globalAlpha = .25; c.beginPath(); c.arc(lx, ly, n.type === 'flash' ? 110 : 150, 0, 7); c.fill();
+      c.globalAlpha = .9; c.lineWidth = 5; c.strokeStyle = col; c.setLineDash([14, 10]); c.stroke(); c.setLineDash([]);
+      c.globalAlpha = 1;
+    }
+
     c.drawImage(this.walls, 0, -WALL_H);
 
     // particles
@@ -303,7 +322,10 @@ export class Renderer {
     if (sx > m && sx < W - m && sy > m + 30 * u && sy < H - m) return;
     const a = Math.atan2(sy - H / 2, sx - W / 2);
     const t = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m - 16 * u) / Math.abs(Math.sin(a) || 1e-6));
-    const x = W / 2 + Math.cos(a) * t, y = H / 2 + Math.sin(a) * t + 8 * u;
+    const x = W / 2 + Math.cos(a) * t;
+    let y = H / 2 + Math.sin(a) * t + 8 * u;
+    const fh = this.fireHome; // keep arrows clear of the right-thumb buttons
+    if (fh && x > fh.x - 170 * u && y > fh.y - 175 * u) y = fh.y - 175 * u;
     c.save(); c.translate(x, y);
     c.save(); c.rotate(a); c.fillStyle = color; c.strokeStyle = INK; c.lineWidth = 3 * u; c.lineJoin = 'round';
     c.beginPath(); c.moveTo(30 * u, 0); c.lineTo(16 * u, -11 * u); c.lineTo(16 * u, 11 * u); c.closePath(); c.fill(); c.stroke(); c.restore();
@@ -314,6 +336,7 @@ export class Renderer {
 
   drawHud(g, ui, ox, oy, dt) {
     const c = this.c, W = this.W, H = this.H, u = this.u, p = g.player, v = ui.viewer;
+    this.fireHome = ui.touch ? ui.fireHome : null;
     const sat = ui.safeTop || 0;
 
     // objective pointers
@@ -411,7 +434,21 @@ export class Renderer {
       else if (b.carrier === p && g.phase !== 'end') this.txt('YOU HAVE THE CHARGE', cx, H - 58 * u, 13 * u, '#ffd23f', 'center', .3);
     }
 
-    // touch sticks
+    // touch sticks + fire button
+    const fh = ui.fireHome;
+    if (fh && ui.touch && p.alive && ui.fire && !ui.fire.on) {
+      c.globalAlpha = .85; c.fillStyle = '#ff4d6a'; c.beginPath(); c.arc(fh.x, fh.y, fh.r, 0, 7); c.fill();
+      c.lineWidth = 4 * u; c.strokeStyle = INK; c.stroke();
+      c.fillStyle = 'rgba(255,255,255,.3)'; c.beginPath(); c.arc(fh.x, fh.y - fh.r * .25, fh.r * .6, Math.PI * 1.1, Math.PI * 1.9); c.fill();
+      c.strokeStyle = '#fff'; c.lineWidth = 3 * u; c.beginPath(); c.arc(fh.x, fh.y - 6 * u, 11 * u, 0, 7);
+      c.moveTo(fh.x - 18 * u, fh.y - 6 * u); c.lineTo(fh.x + 18 * u, fh.y - 6 * u); c.moveTo(fh.x, fh.y - 24 * u); c.lineTo(fh.x, fh.y + 12 * u); c.stroke();
+      c.globalAlpha = 1; this.txt('FIRE', fh.x, fh.y + 24 * u, 11 * u, '#fff', 'center', .3);
+    }
+    if (ui.nadeStick) {
+      const s = ui.nadeStick;
+      c.globalAlpha = .9; c.fillStyle = '#fff36b'; c.strokeStyle = INK; c.lineWidth = 3 * u;
+      c.beginPath(); c.arc(s.ox + s.dx * 40 * u, s.oy + s.dy * 40 * u, 15 * u, 0, 7); c.fill(); c.stroke(); c.globalAlpha = 1;
+    }
     for (const s of ui.sticks || []) {
       if (!s.on) continue;
       c.globalAlpha = .35; c.fillStyle = '#fff'; c.beginPath(); c.arc(s.ox, s.oy, 52 * u, 0, 7); c.fill();

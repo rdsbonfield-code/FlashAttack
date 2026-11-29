@@ -11,13 +11,30 @@ const canvas = $('game');
 const R = new Renderer(canvas);
 const input = new Input(canvas);
 let game = null, viewer = null, buyOpen = false, sideSwapped = false;
-const ui = { viewer: null, sticks: [input.move, input.aim], safeTop: 0, safeLeft: 0, safeRight: 0, safeBottom: 0 };
+const ui = { viewer: null, sticks: [input.move, input.aim], fire: input.aim, safeTop: 0, safeLeft: 0, safeRight: 0, safeBottom: 0, fireHome: null, aimLine: null, nadeAim: null, nadeStick: null, touch: false };
+input.bindNade($('b-flash'), 'flash');
+input.bindNade($('b-frag'), 'frag');
+
+// Right-thumb cluster: the fire button sits bottom-right, the rest arc around it
+function layoutButtons() {
+  const u = R.u, size = Math.round(54 * u);
+  const fx = R.W - 118 * u - ui.safeRight, fy = R.H - 112 * u - ui.safeBottom;
+  ui.fireHome = { x: fx, y: fy, r: 44 * u };
+  const place = (id, dx, dy) => {
+    const b = $(id); Object.assign(b.style, { width: size + 'px', height: size + 'px', left: (fx + dx * u - size / 2) + 'px', top: (fy + dy * u - size / 2) + 'px', right: 'auto', bottom: 'auto' });
+  };
+  place('b-frag', -114, -6);
+  place('b-flash', -82, -88);
+  place('b-reload', 4, -114);
+  place('b-swap', 80, -86);
+}
 
 function resize() {
   R.resize(); input.radius = 52 * R.u;
   const cs = getComputedStyle($('probe'));
   ui.safeTop = parseFloat(cs.paddingTop) || 0; ui.safeRight = parseFloat(cs.paddingRight) || 0;
   ui.safeBottom = parseFloat(cs.paddingBottom) || 0; ui.safeLeft = parseFloat(cs.paddingLeft) || 0;
+  layoutButtons();
 }
 window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { R.buildMap(); });
@@ -227,6 +244,7 @@ buildCards();
 
 // ---------- loop ----------
 let last = performance.now(), uiT = 0;
+const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 function frame(now) {
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
   if (game) {
@@ -241,8 +259,15 @@ function frame(now) {
     }
     const scr = { x: R.W / 2 + (p.x - R.cam.x) * R.scale, y: R.H / 2 + (p.y - R.cam.y) * R.scale, scale: R.scale };
     const c = input.frame(p, scr, dt, near);
-    if (buyOpen) { c.fire = false; c.throw = null; }
+    if (buyOpen) { c.fire = false; c.tap = false; c.throw = null; }
     game.input = c;
+    // aim + throw previews for touch play
+    ui.touch = input.touchMode || coarse;
+    ui.aimLine = p.alive && input.aim.on && input.aim.moved >= .3 ? { ang: c.aimAng, len: WEAPONS[p.slots[p.cur].id].range, firing: c.fire } : null;
+    const np = p.alive ? input.nadePreview(p) : null;
+    ui.nadeAim = np && p[np.type] > 0 ? np : null;
+    ui.nadeStick = input.nade ? { ox: input.nade.cx, oy: input.nade.cy, dx: input.nade.dx, dy: input.nade.dy } : null;
+    for (const id of ['flash', 'frag']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
     game.update(dt);
     R.draw(game, ui, dt);
 

@@ -9,7 +9,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Line-of-sight fog of war — you only see enemies you actually have eyes on
 - Flashbangs that white out your screen (look away to soften them) and blind bots too
 - Bots that path-find, push sites, plant, rotate, defuse, strafe and throw grenades
-- Twin-stick touch controls with aim assist; keyboard + mouse for desktop
+- Twin-stick touch controls (drag to stream fire, tap for single shots, aimable grenades) with light aim assist; keyboard + mouse for desktop
 - Everything is drawn in code and all sound is synthesized — no art or audio assets
 
 ## Controls
@@ -17,8 +17,9 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 | | Touch | Keyboard / mouse |
 |---|---|---|
 | Move | left thumb | WASD |
-| Aim / fire | right thumb — drag past the ring to fire, quick-tap for a snap shot | mouse, left button |
-| Reload / swap / flash / frag | buttons | R / Q / F / G |
+| Fire | right half: **drag** a direction to aim and fire continuously at the gun's rate · **tap** for one shot the way you're facing · press and hold without dragging to keep firing that way | mouse aims, hold left button |
+| Flash / frag | **tap** the button to throw the way you're facing at a set power · **press, drag and release** to throw in that direction (drag further = throw further, with a landing preview) | F / G (thrown toward the cursor) |
+| Reload / swap | buttons | R / Q |
 | Plant / defuse | hold the button that appears | hold E |
 | Buy menu (buy phase) | BUY | B |
 
