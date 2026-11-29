@@ -48,9 +48,14 @@ function makeBots(n, seed) {
 }
 
 // ---------- state ----------
-const fresh = () => ({ mmr: 1000, w: 0, l: 0, peak: 1000, history: [], season: 1, day: 0, bots: makeBots(200, 20261129), pending: null });
+// seasons follow the calendar month (season 1 = November 2026); placements are the first 5 games of a season
+export const calSeason = (d = new Date()) => Math.max(1, (d.getFullYear() - 2026) * 12 + d.getMonth() - 9);
+export const PLACEMENTS = 5;
+const SEASON_COINS = [200, 400, 700, 1000, 1500, 2200, 3000];
+const fresh = () => ({ mmr: 1000, w: 0, l: 0, peak: 1000, history: [], season: 1, calSeason: calSeason(), placed: 0, seasonPeak: 1000, past: [], day: 0, bots: makeBots(200, 20261129), pending: null });
 export let RK = fresh();
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.bots) RK = { ...fresh(), ...s }; } catch (e) { /* storage unavailable */ }
+if (RK.calSeason == null) { RK.calSeason = calSeason(); RK.placed = Math.min(PLACEMENTS, RK.w + RK.l); RK.seasonPeak = RK.mmr; RK.past = []; }
 for (const b of RK.bots) if (!b.style) b.style = PERSONA_IDS[b.id % PERSONA_IDS.length]; // ladders saved before play styles existed
 export function saveRanked() { try { localStorage.setItem(KEY, JSON.stringify(RK)); } catch (e) { /* storage unavailable */ } }
 export function resetRanked() { RK = fresh(); saveRanked(); }
@@ -89,9 +94,11 @@ export function finishRanked({ won, perf = 0 }) {
   const P = RK.pending; if (!P) return null;
   const before = RK.mmr, tBefore = tierOf(before);
   const E = expect(P.teamAvg, P.enemyAvg);
-  let delta = Math.round(32 * ((won ? 1 : 0) - E) + perf);
+  const placing = RK.placed < PLACEMENTS; // placement games move you twice as far
+  let delta = Math.round((placing ? 64 : 32) * ((won ? 1 : 0) - E) + perf);
   if (won) delta = Math.max(6, delta); else delta = Math.min(-6, delta);
   RK.mmr = Math.max(0, RK.mmr + delta); RK.peak = Math.max(RK.peak, RK.mmr); won ? RK.w++ : RK.l++;
+  RK.placed++; if (RK.placed >= PLACEMENTS) RK.seasonPeak = Math.max(RK.seasonPeak, RK.mmr);
   // the bots in your match move too
   const byId = id => RK.bots[id];
   for (const id of P.team) { const b = byId(id); const d = Math.round(30 * ((won ? 1 : 0) - expect(b.mmr, P.enemyAvg))); b.mmr = Math.max(0, b.mmr + d); won ? b.w++ : b.l++; }
@@ -100,7 +107,22 @@ export function finishRanked({ won, perf = 0 }) {
   RK.pending = null;
   const sim = simulateLadder(25);
   saveRanked();
-  return { delta, before, after: RK.mmr, tBefore, tAfter: tierOf(RK.mmr), sim };
+  return { delta, before, after: RK.mmr, tBefore, tAfter: tierOf(RK.mmr), sim, placing, placedNow: placing && RK.placed === PLACEMENTS, placed: RK.placed };
+}
+// end of a season: rewards by your best tier this season, then everyone is pulled halfway back to the middle
+export function endSeason() {
+  const placedOk = RK.placed >= PLACEMENTS, peak = placedOk ? RK.seasonPeak : null, t = peak != null ? tierOf(peak) : null;
+  const coins = t ? SEASON_COINS[t.idx] : 0;
+  RK.past.unshift({ season: RK.season, peak, tier: t ? t.label : 'Unranked', color: t ? t.color : '#8f88b0', coins });
+  RK.mmr = Math.round(1000 + (RK.mmr - 1000) * .5); RK.seasonPeak = RK.mmr; RK.placed = 0; RK.season++;
+  for (const b of RK.bots) b.mmr = Math.round(1150 + (b.mmr - 1150) * .6);
+  saveRanked();
+  return RK.past[0];
+}
+// a new calendar month started since you last played: close the old season
+export function checkSeason() {
+  const cs = calSeason(); if (cs <= RK.calSeason) return null;
+  RK.calSeason = cs; return endSeason();
 }
 // bots play each other: groups of 8 nearby players, fairest split, result by expected score
 export function simulateLadder(n) {

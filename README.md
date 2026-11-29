@@ -28,6 +28,10 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Living maps: wooden plank walls and crates can be shot through (rifles, the machine gun and the sniper punch through best; each tile costs damage) and planks break under fire, frags or the knife, opening new angles until the next round. Doors swing open when someone walks into them, block sight while shut and close again after 5 seconds. Vents are crawlspaces through walls: slow and silent, and anyone inside is only seen from close up. One-way drops can only be crossed in the direction of their arrows
 - Modes (pick in PLAY): Classic 4v4; Wingman (2v2 on one site, first to 6); Retakes (the charge is already planted, free guns, hold or retake it in 40s); Deathmatch (team deathmatch, respawns, a random gun every life, first to 40); Arms Race (a new gun every kill, from the machine gun down to the pistol, then a knife kill wins); 1v1 Duel (against a ladder player near your rating, both with the same random gun, first to 5)
 - Weekend Cup: draft 3 teammates from the ladder players around your rating, then play an 8-team knockout (quarter-final, semi-final, final; first to 5) against teams made from the ladder. Other games are simulated from team ratings and shown on the bracket. Winning pays 2000 coins and a trophy
+- Missions: 3 daily and 3 weekly missions (kills with a given gun, plants, flashes, wins in a mode and more) paying coins and reward-track XP; swap one daily mission a day. Logging in on consecutive days pays a growing bonus (day 7: 800 coins)
+- Weapon mastery: kills raise each gun's mastery from I to V; every level pays coins, III unlocks a Veteran skin and V a Master skin for that gun (earned only, not in the shop)
+- Ranked seasons: each calendar month is a season. The first 5 games are placements (rating hidden, moves twice as fast); end-of-season coins by your best tier; then all ratings are pulled halfway to the middle. Rank-ups and placements get a celebration screen. A demo button on the SEASONS tab ends the season now
+- Reward track: 30 free tiers earned with match XP and mission XP: coins, catalog items and three track-only items (Aurora wrap, Lightning kill effect, Champion Laurel hat)
 - Command wheel: hold PING and push your thumb towards an order (it fires as soon as you push far enough). GO (T): stop faking or splitting and hit the site now, or start the retake. WAIT (Y): teammates hold where they are for 15 seconds. ON ME (U): teammates come to you for 18 seconds. SAVE (J): teammates fall back to spawn and keep their guns for the rest of the round
 - Cleaner HUD: grenade buttons only show when you carry that grenade, SWAP only with two guns, RELOAD only when your magazine isn't full and you have spare ammo
 - Post-game screen: result, XP and coins, plus tabs for the scoreboard, a round-by-round timeline (side, how it ended, your kills and damage, the MVP), your stats and the match's highlights
@@ -114,6 +118,7 @@ www/js/achievements.js awards and badges
 www/js/bots.js     bot personalities and radio lines
 www/js/modes.js    game mode rules, loadouts and respawn spots
 www/js/cup.js      the Weekend Cup: draft, bracket, simulated games
+www/js/progress.js missions, login streak, weapon mastery, reward track
 ```
 
 The bundled font is Titan One (SIL Open Font License, see `www/fonts/`).

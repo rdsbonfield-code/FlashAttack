@@ -318,6 +318,11 @@ export class Renderer {
       c.fillStyle = '#b9c3d6'; c.beginPath(); c.arc(-2, 0, 14, 0, 7); c.fill(); c.stroke();
       c.fillStyle = '#fff6dc'; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(-6, s * 11); c.quadraticCurveTo(-4, s * 28, -16, s * 30); c.lineTo(-8, s * 13); c.closePath(); c.fill(); c.stroke(); }
       c.strokeStyle = '#8a92a6'; c.lineWidth = 3; c.beginPath(); c.moveTo(-2, -13); c.lineTo(-2, 13); c.stroke();
+    } else if (id === 'laurel') {
+      c.strokeStyle = '#3d8a3a'; c.lineWidth = 3; c.beginPath(); c.arc(-2, 0, 14, .5, 5.8); c.stroke();
+      c.fillStyle = '#5cf08a';
+      for (let i = 0; i < 9; i++) { const a = .7 + i * .6, px = -2 + Math.cos(a) * 14, py = Math.sin(a) * 14; c.save(); c.translate(px, py); c.rotate(a + 1.2); c.beginPath(); c.ellipse(0, 0, 5.5, 2.6, 0, 0, 7); c.fill(); c.lineWidth = 1.5; c.strokeStyle = INK; c.stroke(); c.restore(); }
+      c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(-2 + 14, 0, 3.2, 0, 7); c.fill(); c.lineWidth = 2; c.strokeStyle = INK; c.stroke();
     } else if (id === 'halo') {
       c.globalAlpha = alpha * (.75 + .25 * Math.sin(this.t * 4)); c.strokeStyle = '#fff36b'; c.lineWidth = 5;
       c.beginPath(); c.arc(-2, 0, 13, 0, 7); c.stroke(); c.globalAlpha = alpha;
@@ -364,6 +369,8 @@ export class Renderer {
     if (id === 'gold') { const g = c.createLinearGradient(x, y, x, y + 9); g.addColorStop(0, '#fff0a0'); g.addColorStop(1, '#c98a10'); c.fillStyle = g; return; }
     if (id === 'rainbow') { const g = c.createLinearGradient(x, 0, x + len, 0); ['#ff4d6a', '#ffb020', '#ffd23f', '#5cf08a', '#3aa8ff', '#b388ff'].forEach((col, i) => g.addColorStop(i / 5, col)); c.fillStyle = g; return; }
     if (id === 'neon') { c.fillStyle = '#3aff9e'; c.shadowColor = '#3aff9e'; c.shadowBlur = 10; return; }
+    if (id === 'aurora') { const s = Math.sin(this.t * 1.5) * len * .3, g = c.createLinearGradient(x + s, y, x + len + s, y + 9); ['#3affc4', '#3aa8ff', '#b388ff', '#ff6bd6'].forEach((col, i) => g.addColorStop(i / 3, col)); c.fillStyle = g; c.shadowColor = '#7af0ff'; c.shadowBlur = 8; return; }
+    if (id === 'master') { const g = c.createLinearGradient(x, y, x + len, y + 9); g.addColorStop(0, '#14102a'); g.addColorStop(.45, '#3b2f5c'); g.addColorStop(.5, '#ffd23f'); g.addColorStop(.55, '#3b2f5c'); g.addColorStop(1, '#14102a'); c.fillStyle = g; c.shadowColor = '#ffd23f'; c.shadowBlur = 6 + 4 * Math.sin(this.t * 3); return; }
     const pat = this.wrapPatterns || (this.wrapPatterns = {});
     if (!pat[id]) {
       const t = document.createElement('canvas'); t.width = t.height = 12; const k = t.getContext('2d');
@@ -375,6 +382,7 @@ export class Renderer {
         digital: () => { k.fillStyle = '#5a8fd6'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#2c4f8a'; k.fillRect(0, 0, 4, 4); k.fillRect(6, 4, 4, 4); k.fillRect(2, 8, 4, 4); k.fillStyle = '#a8d0ff'; k.fillRect(8, 0, 4, 2); k.fillRect(0, 6, 2, 2); },
         royal: () => { k.fillStyle = '#5b2a9e'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#ffd23f'; k.fillRect(0, 5, 12, 2); k.fillStyle = '#7d4bd0'; k.fillRect(0, 0, 12, 2); },
         bubble: () => { k.fillStyle = '#ff9ab1'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#fff'; k.beginPath(); k.arc(3, 3, 1.6, 0, 7); k.arc(9, 8, 1.6, 0, 7); k.fill(); },
+        veteran: () => { k.fillStyle = '#4a5560'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#c0c8d2'; k.fillRect(0, 0, 12, 2); k.fillStyle = '#2a3038'; k.fillRect(0, 6, 12, 1); k.fillRect(5, 0, 1, 12); k.fillStyle = '#ffd23f'; k.fillRect(8, 8, 2, 2); },
         lava: () => { k.fillStyle = '#3a1a14'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#ff5a1f'; k.fillRect(2, 3, 6, 3); k.fillStyle = '#ffd23f'; k.fillRect(4, 4, 2, 1); k.fillStyle = '#ff5a1f'; k.fillRect(8, 8, 3, 3); } };
       (draw[id] || draw.carbon)(); pat[id] = c.createPattern(t, 'repeat');
     }
@@ -388,6 +396,11 @@ export class Renderer {
     else if (id === 'stars') for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28, s = rnd(160, 260); this.add({ kind: 'star', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: '#ffd23f', size: rnd(8, 12), life: .8, drag: 3 }); }
     else if (id === 'hearts') for (let i = 0; i < 9; i++) { const a = rnd(0, 7), s = rnd(80, 220); this.add({ kind: 'heart', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 90, color: i % 2 ? '#ff4d6a' : '#ff9ab1', size: rnd(9, 13), life: .9, drag: 2.5 }); }
     else if (id === 'pixels') for (let i = 0; i < 22; i++) { const a = rnd(0, 7), s = rnd(60, 300); this.add({ kind: 'square', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: i % 3 ? '#3aff9e' : '#14102a', size: rnd(6, 12), life: rnd(.4, .8), drag: 4, spin: 0 }); }
+    else if (id === 'lightning') {
+      for (let k = 0; k < 3; k++) { let px = x + rnd(-30, 30), py = y - 220; const pts = [[px, py]]; while (py < y) { py += rnd(25, 45); px += rnd(-22, 22); pts.push([px, Math.min(py, y)]); }
+        this.add({ kind: 'bolt', x: 0, y: 0, pts, color: k ? '#9fe8ff' : '#fff36b', size: 6, life: .35, drag: 0 }); }
+      this.ring(x, y, 120, '#9fe8ff', .45, 10); this.burst(x, y, 14, '#fff36b', 380, 6, .45);
+    }
     else if (id === 'fireworks') {
       for (let k = 0; k < 3; k++) { const cx = x + rnd(-50, 50), cy = y + rnd(-60, 10), col = cols[(Math.random() * 6) | 0];
         this.ring(cx, cy, 90, col, .5, 8);
@@ -578,6 +591,9 @@ export class Renderer {
       p.vx *= dr; p.vy *= dr; p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.kind === 'ring') {
         const r = p.size * (1 - f * f); c.globalAlpha = f; c.lineWidth = p.width * f + 2; c.strokeStyle = p.color; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke();
+      } else if (p.kind === 'bolt') {
+        c.globalAlpha = f; c.lineJoin = 'round'; c.lineCap = 'round';
+        for (const [lw, col] of [[p.size + 5, INK], [p.size, p.color]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); p.pts.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.stroke(); }
       } else if (p.kind === 'text') {
         c.globalAlpha = Math.min(1, f * 3); const s = p.size * (1 + Math.max(0, f - .8) * 2); this.txt(p.text, p.x, p.y, s, p.color);
       } else if (p.kind === 'square' || p.kind === 'star' || p.kind === 'heart') {

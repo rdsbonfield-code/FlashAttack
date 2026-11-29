@@ -25,6 +25,10 @@ export const ACH = [
   { id: 'fashion', name: 'Fashionista', desc: 'Own 15 cosmetics', code: 'FSH', color: '#ff9ab1', reward: 200, progress: c => [Math.max(0, c.INV.owned.length - 4), 15] },
   { id: 'gold', name: 'Golden', desc: 'Reach Gold in ranked', code: 'AU', color: '#ffd23f', reward: 300, check: c => c.RK.peak >= 1100 },
   { id: 'diamond', name: 'Diamond Hands', desc: 'Reach Diamond in ranked', code: 'DIA', color: '#7ab8ff', reward: 600, check: c => c.RK.peak >= 1500 },
+  { id: 'cupwin', name: 'Cup Winner', desc: 'Win the Weekend Cup', code: 'CUP', color: '#5cf08a', reward: 800, check: c => (c.TR || 0) >= 1 },
+  { id: 'master3', name: 'Weapon Expert', desc: 'Reach mastery III with any gun', code: 'XP3', color: '#c0c8d2', reward: 400, check: c => c.PG && Object.values(c.PG.mastery || {}).some(k => k >= 150) },
+  { id: 'streak7', name: 'Regular', desc: 'Log in 7 days in a row', code: '7D', color: '#3fd0ff', reward: 300, check: c => c.PG && c.PG.streak.count >= 7 },
+  { id: 'pass30', name: 'Track Star', desc: 'Reach tier 30 on the reward track', code: 'T30', color: '#ff6bd6', reward: 1000, check: c => c.PG && c.PG.pass.xp >= 24000 },
   { id: 'champ', name: 'Champion', desc: 'Reach Champion in ranked', code: 'CHP', color: '#ff4d6a', reward: 1000, check: c => c.RK.peak >= 1900 },
 ];
 function maxDeficit(rounds) { let me = 0, them = 0, worst = 0; for (const r of rounds) { r.mine ? me++ : them++; worst = Math.max(worst, them - me); } return worst; }

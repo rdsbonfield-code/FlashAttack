@@ -74,6 +74,15 @@ export const CATALOG = [
   I('fx', 'hearts', 'Heartbreaker', 'rare', 600),
   I('fx', 'pixels', 'Glitch', 'epic', 1200),
   I('fx', 'fireworks', 'Fireworks', 'legendary', 2400),
+
+  // earned, not bought: reward track and weapon mastery
+  { ...I('wrap', 'aurora', 'Aurora', 'legendary', 0), unlock: 'Reward track tier 10' },
+  { ...I('fx', 'lightning', 'Lightning', 'legendary', 0), unlock: 'Reward track tier 20' },
+  { ...I('hat', 'laurel', 'Champion Laurel', 'legendary', 0), unlock: 'Reward track tier 30' },
+  ...Object.entries(GUN).flatMap(([w, n]) => [
+    { id: `gun_${w}_veteran`, cat: 'gun', key: 'veteran', weapon: w, name: `Veteran ${n}`, rarity: 'epic', price: 0, unlock: `${n} mastery III` },
+    { id: `gun_${w}_master`, cat: 'gun', key: 'master', weapon: w, name: `Master ${n}`, rarity: 'legendary', price: 0, unlock: `${n} mastery V` },
+  ]),
 ];
 export const byId = id => CATALOG.find(i => i.id === id);
 const DEFAULT_EQUIP = { hat: 'hat_none', suit: 'suit_none', wrap: 'wrap_none', fx: 'fx_pop' };
@@ -87,6 +96,7 @@ try {
 export function saveInv() { try { localStorage.setItem(KEY, JSON.stringify({ coins: INV.coins, owned: INV.owned, equipped: INV.equipped })); } catch (e) { /* storage unavailable */ } }
 
 export const owns = id => INV.owned.includes(id);
+export function grant(id) { if (!byId(id) || owns(id)) return false; INV.owned.push(id); saveInv(); return true; }
 export function addCoins(n) { INV.coins = Math.max(0, INV.coins + Math.round(n)); saveInv(); }
 export function buy(id, price) {
   const it = byId(id);
@@ -111,12 +121,12 @@ export function lookOf(equipped = INV.equipped) {
 // bots dress up at random, mostly in cheaper stuff
 export function randomLook() {
   const pickCat = cat => {
-    const items = CATALOG.filter(i => i.cat === cat);
+    const items = CATALOG.filter(i => i.cat === cat && !i.unlock);
     if (Math.random() < (cat === 'hat' ? .3 : .5)) return items[0].key;
     const weighted = items.slice(1).flatMap(i => Array(i.rarity === 'common' ? 4 : i.rarity === 'rare' ? 3 : i.rarity === 'epic' ? 2 : 1).fill(i));
     return weighted[(Math.random() * weighted.length) | 0].key;
   };
-  const guns = {}; for (const it of CATALOG) if (it.cat === 'gun' && !guns[it.weapon] && Math.random() < .07) guns[it.weapon] = it.key;
+  const guns = {}; for (const it of CATALOG) if (it.cat === 'gun' && !it.unlock && !guns[it.weapon] && Math.random() < .07) guns[it.weapon] = it.key;
   return { hat: pickCat('hat'), suit: pickCat('suit'), wrap: pickCat('wrap'), fx: pickCat('fx'), guns };
 }
 
@@ -125,7 +135,7 @@ export function featured(now = new Date()) {
   const day = now.getFullYear() * 1000 + Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 864e5);
   let s = day * 9301 + 49297;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const pool = CATALOG.filter(i => i.price > 0), out = [];
+  const pool = CATALOG.filter(i => i.price > 0 && !i.unlock), out = [];
   while (out.length < 4 && pool.length) out.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
   return out.map(i => ({ ...i, sale: Math.round(i.price * .7 / 10) * 10 }));
 }

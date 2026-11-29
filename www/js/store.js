@@ -25,6 +25,7 @@ export function initStore({ R, sfx, unlock, onChange }) {
     else if (key === 'stars') for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; star(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, 10, '#ffd23f'); }
     else if (key === 'hearts') for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28 + .3; heart(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0 * .9, 13, i % 2 ? '#ff4d6a' : '#ff9ab1'); }
     else if (key === 'pixels') for (let i = 0; i < 20; i++) { const a = rnd() * 6.28, r = rnd() * R0 * 1.15; c.fillStyle = i % 3 ? '#3aff9e' : '#14102a'; const z = 6 + rnd() * 6; c.fillRect(cx + Math.cos(a) * r - z / 2, cy + Math.sin(a) * r - z / 2, z, z); }
+    else if (key === 'lightning') { for (let k = 0; k < 3; k++) { let px = cx + (k - 1) * w * .2, py = h * .1; c.strokeStyle = k === 1 ? '#fff36b' : '#9fe8ff'; c.lineWidth = 4; c.beginPath(); c.moveTo(px, py); while (py < cy + 10) { py += 12; px += (rnd() - .5) * 18; c.lineTo(px, py); } c.stroke(); } }
     else if (key === 'fireworks') for (let k = 0; k < 3; k++) { const x = cx + (k - 1) * w * .22, y = cy - (k % 2) * h * .12, col = cols[k * 2]; c.strokeStyle = col; c.lineWidth = 3; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28; c.beginPath(); c.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); c.lineTo(x + Math.cos(a) * 20, y + Math.sin(a) * 20); c.stroke(); } }
   }
   function drawItem(canvas, it) { if (it.cat === 'fx') fxIcon(canvas, it.key); else if (it.cat === 'gun') R.gunPreview(canvas, it.weapon, it.key); else R.preview(canvas, lookWith(it), 0); }
@@ -34,12 +35,13 @@ export function initStore({ R, sfx, unlock, onChange }) {
     const b = document.createElement('button');
     const own = owns(it.id), eq = isEquipped(it);
     b.className = `item r-${it.rarity}${own ? ' own' : ''}${eq ? ' eq' : ''}${coll && !own ? ' locked' : ''}`;
-    const tag = eq ? (coll && it.cat === 'gun' ? 'EQUIPPED · TAP TO REMOVE' : 'EQUIPPED') : own ? (coll ? 'TAP TO EQUIP' : 'OWNED') : sale ? `<s>${it.price}</s> ${coin(sale)}` : coin(price ?? it.price);
+    const tag = eq ? (coll && it.cat === 'gun' ? 'EQUIPPED · TAP TO REMOVE' : 'EQUIPPED') : own ? (coll ? 'TAP TO EQUIP' : 'OWNED') : it.unlock ? esc(it.unlock.toUpperCase()) : sale ? `<s>${it.price}</s> ${coin(sale)}` : coin(price ?? it.price);
     b.innerHTML = `<canvas width="120" height="120"></canvas><span class="nm stroke">${esc(it.name)}</span><span class="rar">${RARITY[it.rarity].name}</span><span class="pr">${tag}</span>`;
     drawItem(b.querySelector('canvas'), it);
     b.addEventListener('click', () => {
       unlock();
       if (coll && own) { if (eq && it.cat === 'gun') unequipGun(it.weapon); else equip(it.id); sfx.buy(); onChange(); renderColl(); return; }
+      if (it.unlock && !own) { sfx.deny(); return; }
       sfx.click(); openModal(it, sale ?? it.price);
     });
     return b;
@@ -113,5 +115,5 @@ export function initStore({ R, sfx, unlock, onChange }) {
 
   function openShop() { $('shop').classList.remove('hidden'); renderShop(); }
   function openColl() { $('coll').classList.remove('hidden'); renderColl(); }
-  return { openShop, openColl };
+  return { openShop, openColl, drawItem };
 }

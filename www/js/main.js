@@ -15,10 +15,12 @@ import { loadMap } from './game.js';
 import { P, recordMatch, recordQuit, resetProfile, levelInfo, rankFor, weaponName, saveProfile } from './profile.js';
 import { MAPS } from './maps.js';
 import { DIFFICULTY } from './config.js';
-import { RK, TIERS, tierOf, skillFor, matchmake, finishRanked, simulateLadder, leaderboard, myPosition, saveRanked } from './ranked.js';
+import { RK, TIERS, tierOf, skillFor, matchmake, finishRanked, simulateLadder, leaderboard, myPosition, saveRanked, PLACEMENTS, endSeason, checkSeason } from './ranked.js';
 import { ACH, achById, achProgress, evaluate, badgeHTML } from './achievements.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
+import { PG, refreshMissions, rerollDaily, msToReset, checkIn, STREAK, MASTERY, MASTERY_NAMES, masteryOf, PASS_XP, PASS_TIERS, PASS_REWARDS, passTier, recordProgress, claimMission, claimTier, saveProgress, weekNum } from './progress.js';
+import { grant } from './cosmetics.js';
 import { CUP, TROPHIES, STAGES, draftPool, teamRating, newCup, myMatch, lineup, reportMine, abandonCup } from './cup.js';
 const roleTag = id => id && PERSONAS[id] ? `<span class="rtag" style="--rc:${PERSONAS[id].color}">${PERSONAS[id].short}</span>` : '';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
@@ -396,7 +398,10 @@ function showEnd() {
     const rr = finishRanked({ won, perf });
     if (rr) {
       const moved = rr.tAfter.label !== rr.tBefore.label, up = rr.after > rr.before;
-      extra += `<br><span style="color:${rr.tAfter.color}">RANKED ${rr.delta > 0 ? '+' : ''}${rr.delta} → ${rr.after} · ${rr.tAfter.label}</span>` + (moved ? ` · <b>${up ? 'PROMOTED!' : 'DEMOTED'}</b>` : '');
+      if (rr.placing && !rr.placedNow) extra += `<br><span style="color:#d9d0ff">PLACEMENT ${rr.placed}/${PLACEMENTS} · ${won ? 'won' : 'lost'} · rating hidden until you're placed</span>`;
+      else extra += `<br><span style="color:${rr.tAfter.color}">RANKED ${rr.delta > 0 ? '+' : ''}${rr.delta} → ${rr.after} · ${rr.tAfter.label}</span>` + (moved ? ` · <b>${up ? 'PROMOTED!' : 'DEMOTED'}</b>` : '');
+      if (rr.placedNow) promoLater = { title: 'PLACED!', old: null, now: rr.tAfter, sub: `Season ${RK.season} · you start at ${rr.tAfter.label} (${rr.after})` };
+      else if (!rr.placing && moved && up) promoLater = { title: rr.tAfter.idx > rr.tBefore.idx ? 'PROMOTED!' : 'RANKED UP!', old: rr.tBefore, now: rr.tAfter, sub: `${rr.tBefore.label} → ${rr.tAfter.label}` };
     }
   }
   if (g.cup) {
@@ -406,12 +411,23 @@ function showEnd() {
   }
   if (g.armsWinner) extra = `<span style="color:var(--gold)">${esc(g.armsWinner.isPlayer ? 'You' : g.armsWinner.name)} won with the knife</span><br>` + extra;
   lastRanked = g.ranked ? 'ranked' : g.cup ? 'cup' : false;
+  // missions, mastery and the reward track
+  const pr = recordProgress({ e: me, won, mode: g.mode, ranked: g.ranked, xp: r.xp });
+  if (pr.missions.length) extra += `<br><span style="color:var(--mint)">MISSION${pr.missions.length > 1 ? 'S' : ''} DONE: ${pr.missions.map(q => esc(q.text)).join(' · ')} (claim in MISSIONS)</span>`;
+  for (const mu of pr.mastery) {
+    const nm = WEAPONS[mu.w].name; addCoins(100 * mu.lvl);
+    const skin = mu.lvl >= 5 ? `gun_${mu.w}_master` : mu.lvl >= 3 ? `gun_${mu.w}_veteran` : null; if (skin) grant(skin);
+    extra += `<br><span style="color:var(--gold)">${nm.toUpperCase()} MASTERY ${MASTERY_NAMES[mu.lvl]} · +${100 * mu.lvl} coins${skin ? ` · ${mu.lvl >= 5 ? 'Master' : 'Veteran'} ${nm} skin unlocked` : ''}</span>`;
+  }
+  if (pr.tiersAfter > pr.tiersBefore) extra += `<br><span style="color:#ff9ab1">REWARD TRACK: tier ${pr.tiersAfter} reached · claim your rewards</span>`;
   const got = checkAwards({ sum, g });
   if (got.length) extra += `<br><span style="color:var(--gold)">AWARD${got.length > 1 ? 'S' : ''}: ${got.map(a => `${badgeHTML(a, 'sm')} ${a.name}`).join(' · ')}</span>`;
   showSummary(sum, { mode: 'end', extraLine: extra,
     onReplay: s => openReplay('full', s.id, `${s.map.name} · full match`), onClip: (c, s) => openReplay('clip', c.id, `${c.title} · ${s.map.name}`) });
   refreshHome();
+  if (promoLater) { const pl = promoLater; promoLater = null; setTimeout(() => showPromo(pl), 900); }
 }
+let promoLater = null;
 $('again').addEventListener('click', () => {
   if (summaryMode === 'history') { $('end').classList.add('hidden'); openHistory(); } else goMenu();
 });
@@ -629,6 +645,9 @@ function refreshHome() {
   $('home-name').textContent = (S.name || 'Player').toUpperCase();
   $('home-level').innerHTML = `LV ${lv.level} · <span style="color:${rk.color}">${rk.name.toUpperCase()}</span>`;
   $('home-name').innerHTML = esc((S.name || 'Player').toUpperCase()) + (P.badge ? ' ' + badgeHTML(achById(P.badge), 'sm') : '');
+  refreshMissions();
+  $('open-missions').classList.toggle('dot', [...PG.daily.list, ...PG.weekly.list].some(q => q.done && !q.claimed));
+  $('open-pass').classList.toggle('dot', Array.from({ length: passTier() }, (_, i) => i + 1).some(t => !PG.pass.claimed.includes(t)));
   $('home-cup').textContent = CUP && CUP.champion == null && !CUP.out ? STAGES[CUP.stage].toLowerCase() : TROPHIES ? `${TROPHIES} trophies` : 'knockout';
   const t = tierOf(RK.mmr); $('home-tier').textContent = RK.w + RK.l ? `${t.label} · ${RK.mmr}` : 'unranked'; 
   R.preview($('home-mini'), lookOf(), 0);
@@ -690,7 +709,7 @@ function toast(html, sub) {
 }
 // unlock anything newly earned, pay out its coins and pop a toast
 function checkAwards(extra = {}) {
-  const got = evaluate({ P, S, INV, RK, ...extra });
+  const got = evaluate({ P, S, INV, RK, PG, TR: TROPHIES, ...extra });
   if (!got.length) return got;
   for (const a of got) { addCoins(a.reward); if (!extra.sum) toast(badgeHTML(a, 'lg'), `<b>${esc(a.name)}</b><small>AWARD UNLOCKED · +${a.reward} coins</small>`); }
   if (!P.badge) P.badge = got[0].id; // first badge goes straight on
@@ -721,16 +740,26 @@ const myName = () => (S.name || 'You').trim() || 'You';
 function renderRanked() {
   const t = tierOf(RK.mmr), pos = myPosition(), games = RK.w + RK.l;
   $('ranked').style.setProperty('--bc', t.color);
-  $('rk-emblem').innerHTML = `${t.name[0]}<small>${t.div || '★'}</small>`;
-  $('rk-tier').textContent = games ? t.label.toUpperCase() : 'UNRANKED';
+  const placing = RK.placed < PLACEMENTS;
+  if (placing) $('ranked').style.setProperty('--bc', '#8f88b0');
+  $('rk-emblem').innerHTML = placing ? `?<small>${RK.placed}/${PLACEMENTS}</small>` : `${t.name[0]}<small>${t.div || '★'}</small>`;
+  $('rk-tier').textContent = placing ? `PLACEMENTS ${RK.placed}/${PLACEMENTS}` : t.label.toUpperCase();
   $('rk-bar').style.width = Math.round(t.prog * 100) + '%';
-  $('rk-sub').innerHTML = `${RK.mmr} rating · #${pos} of ${RK.bots.length + 1}<br>${RK.w}W – ${RK.l}L · peak ${RK.peak}` + (games ? '' : '<br>Play a match to place on the ladder');
+  const dleft = Math.ceil((new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1) - Date.now()) / 864e5);
+  $('rk-sub').innerHTML = `SEASON ${RK.season} · ends in ${dleft} day${dleft === 1 ? '' : 's'}<br>` + (placing ? `Win your placement games to find your tier<br>${RK.w}W – ${RK.l}L overall` : `${RK.mmr} rating · #${pos} of ${RK.bots.length + 1}<br>${RK.w}W – ${RK.l}L · season best ${RK.seasonPeak}`);
   $('rk-form').innerHTML = RK.history.slice(0, 10).reverse().map(h => `<i class="${h.won ? 'w' : 'l'}" title="${h.delta > 0 ? '+' : ''}${h.delta}"></i>`).join('');
   for (const b of $('rk-tabs').children) b.classList.toggle('on', b.dataset.t === rkTab);
   const lb = leaderboard();
   const row = (r, i) => { const tt = tierOf(r.mmr); return `<div class="rk-row${r.me ? ' me' : ''}"><span class="pos">#${i + 1}</span><span class="tchip" style="--bc:${tt.color}">${tt.name.slice(0, 4).toUpperCase()} ${tt.div}</span><span>${esc(r.me ? myName() : r.name)}${r.me && P.badge ? ' ' + badgeHTML(achById(P.badge), 'sm') : ''} ${r.me ? '' : roleTag(r.style)}</span><span class="m">${r.mmr}</span><span class="wl">${r.w}–${r.l}</span></div>`; };
   if (rkTab === 'top') $('rk-list').innerHTML = lb.slice(0, 50).map(row).join('') + (pos > 50 ? '<div class="rk-row"><span></span><span></span><span>…</span></div>' + row(lb[pos - 1], pos - 1) : '');
   else if (rkTab === 'near') { const a = Math.max(0, pos - 9); $('rk-list').innerHTML = lb.slice(a, a + 17).map((r, i) => row(r, a + i)).join(''); }
+  else if (rkTab === 'seasons') {
+    const coins = [200, 400, 700, 1000, 1500, 2200, 3000];
+    $('rk-list').innerHTML = '<div class="rk-dist"><div class="rk-sub" style="text-align:left">End-of-season rewards go by your best tier that season. Then every rating is pulled halfway back to the middle and you play 5 placement games again.</div>'
+      + TIERS.map((T, i) => `<div class="rk-drow" style="--bc:${T.color}"><span class="stroke" style="color:${T.color};font-family:'Titan One'">${T.name}</span><span></span><span><i class="coin"></i>${coins[i]}</span></div>`).join('')
+      + (RK.past.length ? '<div class="rk-sub" style="text-align:left;margin-top:6px">PAST SEASONS</div>' + RK.past.map(s => `<div class="rk-drow"><span>Season ${s.season}</span><span style="color:${s.color}">${s.tier}${s.peak ? ' · ' + s.peak : ''}</span><span><i class="coin"></i>${s.coins}</span></div>`).join('') : '')
+      + '<button class="mbtn stroke" id="rk-endseason" style="margin-top:8px">END SEASON NOW (DEMO)</button></div>';
+  }
   else {
     const counts = TIERS.map(() => 0); for (const r of lb) counts[tierOf(r.mmr).idx]++;
     const max = Math.max(...counts);
@@ -740,6 +769,12 @@ function renderRanked() {
   if (rkTab === 'near' || rkTab === 'top') { const me = $('rk-list').querySelector('.me'); if (me) me.scrollIntoView({ block: 'center' }); }
 }
 for (const b of $('rk-tabs').children) b.addEventListener('click', () => { sfx.click(); rkTab = b.dataset.t; renderRanked(); });
+$('rk-list').addEventListener('click', e => {
+  if (e.target.id !== 'rk-endseason') return;
+  const before = tierOf(RK.seasonPeak), placed = RK.placed >= PLACEMENTS, s = endSeason();
+  addCoins(s.coins); sfx.win(); renderRanked(); refreshHome();
+  showPromo({ title: `SEASON ${s.season} OVER`, old: placed ? before : null, now: null, sub: `Best tier: ${s.tier} · +${s.coins} coins<br>Season ${RK.season} starts now · 5 placement games` });
+});
 $('open-ranked').addEventListener('click', () => {
   unlock(); sfx.click(); $('rk-note').textContent = '';
   if (RK.pending) { const r = finishRanked({ won: false, perf: -4 }); if (r) $('rk-note').textContent = `Unfinished match counted as a loss (${r.delta})`; }
@@ -769,6 +804,84 @@ $('lb-go').addEventListener('click', () => {
   $('lobby').classList.add('hidden'); $('ranked').classList.add('hidden');
   startMatch(Math.random() < .5, { ranked: lobbyMM }); lobbyMM = null;
 });
+
+// ---------- rank-up / placement / season overlay ----------
+function emblemHTML(t) { return t ? `${t.name[0]}<small>${t.div || '★'}</small>` : '?<small>?</small>'; }
+function showPromo({ title, old, now, sub }) {
+  $('pr-title').textContent = title; $('pr-sub').innerHTML = sub;
+  $('pr-old').innerHTML = emblemHTML(old); $('pr-old').style.setProperty('--bc', old ? old.color : '#8f88b0');
+  $('pr-new').innerHTML = now ? emblemHTML(now) : '<small>NEW</small>'; $('pr-new').style.setProperty('--bc', now ? now.color : '#3fd0ff');
+  $('pr-new').style.animation = 'none'; void $('pr-new').offsetWidth; $('pr-new').style.animation = '';
+  $('promo').classList.remove('hidden'); sfx.win();
+}
+$('pr-ok').addEventListener('click', () => { sfx.click(); $('promo').classList.add('hidden'); });
+
+// ---------- missions & weapon mastery ----------
+let msTab = 'missions';
+const coinsTxt = n => `<i class="coin"></i>${n}`;
+function renderMissions() {
+  refreshMissions();
+  for (const b of $('ms-tabs').children) b.classList.toggle('on', b.dataset.t === msTab);
+  const body = $('ms-body');
+  if (msTab === 'mastery') {
+    const guns = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot'];
+    body.innerHTML = '<div class="cup-note">Kills with a gun raise its mastery: I 25 · II 75 · III 150 (Veteran skin) · IV 300 · V 500 (Master skin). Every level pays coins.</div><div class="mst">' + guns.map(w => {
+      const m = masteryOf(w);
+      return `<div class="mc"><canvas width="140" height="140" data-w="${w}" data-s="${m.lvl >= 5 ? 'master' : m.lvl >= 3 ? 'veteran' : 'none'}"></canvas><b class="stroke">${WEAPONS[w].name}</b><span class="lv">MASTERY ${MASTERY_NAMES[m.lvl]}</span><div class="bar"><i style="width:${Math.round(m.prog * 100)}%"></i></div>${m.next ? `${m.kills} / ${m.next} kills` : `${m.kills} kills · maxed`}</div>`;
+    }).join('') + '</div>';
+    for (const cv of body.querySelectorAll('canvas')) R.gunPreview(cv, cv.dataset.w, cv.dataset.s);
+    return;
+  }
+  const s = PG.streak, ms = msToReset(), hh = Math.floor(ms / 36e5), mm = Math.floor(ms % 36e5 / 6e4);
+  const streak = STREAK.map((c, i) => { const day = ((s.count - 1) % 7) + 1; return `<i class="${i + 1 === day ? 'on' : i + 1 < day ? 'past' : ''}">D${i + 1} ${c}</i>`; }).join('');
+  const card = (q, i, daily) => `<div class="mq${q.claimed ? ' claimed' : q.done ? ' done' : ''}"><div class="t">${esc(q.text)}<div class="bar"><i style="width:${q.prog / q.n * 100}%"></i></div><small>${Math.min(q.prog, q.n)} / ${q.n} · ${coinsTxt(q.coins)} + ${q.xp} track XP</small></div>`
+    + (q.claimed ? '<small>✓</small>' : q.done ? `<button data-claim="${daily ? 'd' : 'w'}${i}">CLAIM</button>` : daily && PG.rerolled !== PG.daily.day ? `<button class="rr" data-rr="${i}" title="Swap for a different mission (once a day)">↻</button>` : '') + '</div>';
+  const wleft = Math.ceil(((weekNum() + 1) * 7 - 3) - (Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+  body.innerHTML = `<div class="ms-streak">LOGIN STREAK ${s.count} DAY${s.count === 1 ? '' : 'S'} ${streak}</div><div class="ms-cols">
+    <div><h3 class="stroke">DAILY <small>new in ${hh}h ${mm}m</small></h3>${PG.daily.list.map((q, i) => card(q, i, true)).join('')}</div>
+    <div><h3 class="stroke">WEEKLY <small>new in ${Math.max(1, wleft)} day${wleft > 1 ? 's' : ''}</small></h3>${PG.weekly.list.map((q, i) => card(q, i, false)).join('')}</div></div>`;
+}
+$('ms-body').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.claim) { const list = b.dataset.claim[0] === 'd' ? PG.daily.list : PG.weekly.list, q = list[+b.dataset.claim.slice(1)]; const c = claimMission(q); if (c) { addCoins(c); sfx.buy(); } }
+  else if (b.dataset.rr) { if (rerollDaily(+b.dataset.rr)) sfx.click(); else sfx.deny(); }
+  renderMissions(); refreshHome();
+});
+for (const b of $('ms-tabs').children) b.addEventListener('click', () => { sfx.click(); msTab = b.dataset.t; renderMissions(); });
+$('open-missions').addEventListener('click', () => { unlock(); sfx.click(); renderMissions(); $('missions').classList.remove('hidden'); });
+$('ms-back').addEventListener('click', () => { sfx.click(); $('missions').classList.add('hidden'); refreshHome(); });
+
+// ---------- reward track ----------
+function renderPass() {
+  const tier = passTier(), into = PG.pass.xp - tier * PASS_XP;
+  $('ps-sub').textContent = tier >= PASS_TIERS ? `All ${PASS_TIERS} tiers reached!` : `Tier ${tier} / ${PASS_TIERS} · ${into} / ${PASS_XP} XP to tier ${tier + 1}`;
+  $('ps-bar').style.width = (tier >= PASS_TIERS ? 100 : into / PASS_XP * 100) + '%';
+  $('ps-track').innerHTML = PASS_REWARDS.map((rw, i) => {
+    const t = i + 1, got = PG.pass.claimed.includes(t), ready = t <= tier && !got, it = rw.item ? byId(rw.item) : null;
+    return `<div class="pt${got ? ' got' : ready ? ' ready' : t > tier ? ' lock' : ''}${t % 10 === 0 ? ' big' : ''}"><span class="n stroke">${t}</span>${it ? `<canvas width="160" height="160" data-item="${it.id}"></canvas><span>${esc(rw.name || it.name)}</span>` : `<span class="cn stroke">${coinsTxt(rw.coins)}</span>`}${got ? '<small>✓ CLAIMED</small>' : ready ? `<button data-t="${t}">CLAIM</button>` : `<small>${t * PASS_XP} XP</small>`}</div>`;
+  }).join('');
+  for (const cv of $('ps-track').querySelectorAll('canvas')) store.drawItem(cv, byId(cv.dataset.item));
+  const first = $('ps-track').querySelector('.ready') || $('ps-track').children[Math.max(0, tier - 1)];
+  if (first) first.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+$('ps-track').addEventListener('click', e => {
+  const b = e.target.closest('button[data-t]'); if (!b) return;
+  const rw = claimTier(+b.dataset.t); if (!rw) return sfx.deny();
+  if (rw.coins) addCoins(rw.coins);
+  else if (rw.item && !grant(rw.item)) addCoins(500); // already owned: coins instead
+  sfx.win(); renderPass(); refreshHome(); checkAwards();
+});
+$('open-pass').addEventListener('click', () => { unlock(); sfx.click(); renderPass(); $('pass').classList.remove('hidden'); });
+$('ps-back').addEventListener('click', () => { sfx.click(); $('pass').classList.add('hidden'); refreshHome(); });
+
+// daily login bonus and the season change, once when the app opens
+setTimeout(() => {
+  const ci = checkIn();
+  if (ci) { addCoins(ci.coins); toast(`<span class="badge lg" style="--bc:#3fd0ff">D${((ci.day - 1) % 7) + 1}</span>`, `<b>DAY ${ci.day} LOGIN BONUS</b><small>+${ci.coins} coins</small>`); }
+  const se = checkSeason();
+  if (se) { addCoins(se.coins); showPromo({ title: `SEASON ${se.season} OVER`, old: null, now: null, sub: `Best tier: ${se.tier} · +${se.coins} coins<br>Season ${RK.season} starts now · 5 placement games` }); }
+  checkAwards(); refreshHome();
+}, 700);
 
 // ---------- weekend cup ----------
 let cupPick = [];

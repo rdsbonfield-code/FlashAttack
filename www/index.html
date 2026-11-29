@@ -227,6 +227,37 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 .bk .w { color: #fff; } .bk .l { color: #8f88b0; } .bk .me { background: rgba(255,210,63,.22); } .bk .tbd { color: #8f88b0; font-style: italic; }
 .cup-actions .btn { font-size: clamp(14px, 4.4vh, 22px); padding: 8px 22px 11px; }
 .trophy { font-size: clamp(16px, 5vh, 26px); color: var(--gold); text-align: center; margin: 6px 0; }
+#open-missions { background: #2f8f7a; } #open-pass { background: #c2264a; }
+.mbtn.dot { position: relative; } .mbtn.dot::after { content: ''; position: absolute; top: -5px; right: -5px; width: 12px; height: 12px; border-radius: 50%; background: #ff4d6a; border: 2px solid var(--ink); }
+#missions, #pass { background: linear-gradient(160deg, #3a2a8c, #1a1333); justify-content: flex-start; gap: 6px; padding: calc(8px + var(--sat)) calc(12px + var(--sar)) 8px calc(12px + var(--sal)); z-index: 12; }
+.ms-body { flex: 1; width: 100%; overflow-y: auto; min-height: 0; }
+.ms-streak { display: flex; gap: 5px; align-items: center; justify-content: center; margin-bottom: 6px; font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; color: #d9d0ff; }
+.ms-streak i { font-style: normal; padding: 3px 7px; border-radius: 8px; border: 2px solid var(--ink); background: rgba(26,19,51,.6); } .ms-streak i.on { background: var(--gold); color: var(--ink); } .ms-streak i.past { background: #2f8f7a; color: #fff; }
+.ms-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ms-cols h3 { margin: 0 0 4px; font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 14px; color: var(--gold); display: flex; justify-content: space-between; } .ms-cols h3 small { font-family: system-ui, sans-serif; font-weight: 800; font-size: 11px; color: #d9d0ff; }
+.mq { display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin-bottom: 5px; border-radius: 12px; border: 3px solid var(--ink); background: rgba(26,19,51,.65); font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; }
+.mq .t { flex: 1; min-width: 0; } .mq .bar { height: 7px; border-radius: 4px; background: rgba(255,255,255,.12); overflow: hidden; margin: 3px 0 1px; } .mq .bar i { display: block; height: 100%; background: var(--mint); }
+.mq small { color: #d9d0ff; font-size: 10.5px; } .mq.done { background: rgba(47,143,122,.5); } .mq.claimed { opacity: .55; }
+.mq button { font-family: 'Titan One', sans-serif; font-size: 12px; padding: 4px 9px 6px; border-radius: 9px; border: 2px solid var(--ink); background: var(--gold); color: var(--ink); }
+.mq button.rr { background: rgba(255,255,255,.12); color: #fff; }
+.mst { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.mc { padding: 4px 8px 8px; border-radius: 12px; border: 3px solid var(--ink); background: rgba(26,19,51,.65); font-family: system-ui, sans-serif; font-weight: 800; font-size: 11px; text-align: center; }
+.mc canvas { width: 64px; height: 64px; display: block; margin: 0 auto; } .mc b { display: block; font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 14px; } .mc .lv { color: var(--gold); }
+.mc .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; margin: 3px 0; } .mc .bar i { display: block; height: 100%; background: var(--gold); }
+.ps-bar { width: 100% !important; height: 12px !important; }
+.ps-track { width: 100%; flex: 1; min-height: 0; display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; align-items: stretch; }
+.pt { flex: none; width: clamp(96px, 15vw, 128px); display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 3px; padding: 4px 6px 7px; border-radius: 14px; border: 3px solid var(--ink); background: rgba(26,19,51,.65); font-family: system-ui, sans-serif; font-weight: 800; font-size: 11px; text-align: center; }
+.pt .n { font-family: 'Titan One', sans-serif; font-size: 15px; color: var(--gold); } .pt canvas { width: 80px; height: 80px; } .pt .cn { font-family: 'Titan One', sans-serif; font-size: 20px; color: var(--gold); margin: 22px 0; }
+.pt.lock { opacity: .55; } .pt.ready { background: #2f8f7a; box-shadow: 0 0 0 3px #fff36b; } .pt.got { background: rgba(47,143,122,.35); } .pt.big { border-color: var(--gold); }
+.pt button { font-family: 'Titan One', sans-serif; font-size: 12px; padding: 3px 10px 5px; border-radius: 9px; border: 2px solid var(--ink); background: var(--gold); color: var(--ink); }
+#promo { background: rgba(20,15,40,.9); z-index: 40; }
+.pr-box { display: flex; flex-direction: column; align-items: center; gap: clamp(6px, 2vh, 14px); animation: prIn .4s ease-out; }
+.pr-title { font-size: clamp(28px, 10vh, 54px); color: var(--gold); transform: rotate(-3deg); }
+.pr-emblems { display: flex; align-items: center; gap: 18px; } .pr-arrow { font-size: 28px; color: #fff; }
+.pr-old { opacity: .55; transform: scale(.8); } .pr-new { animation: prPop 1s .35s both; }
+.pr-sub { font-size: clamp(14px, 4vh, 20px); color: #fff; text-align: center; }
+@keyframes prIn { from { opacity: 0; transform: scale(.85); } }
+@keyframes prPop { 0% { transform: scale(0) rotate(-30deg); filter: brightness(3); } 60% { transform: scale(1.25) rotate(6deg); filter: brightness(1.6); } 100% { transform: scale(1) rotate(0); filter: none; } }
 /* buy screen: teammates */
 .bmates { display: flex; gap: 6px; align-items: center; width: min(760px, 100%); }
 .bm-l { font-size: 13px; color: #d9d0ff; }
@@ -424,6 +455,8 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
         <button id="play-tut" class="mbtn stroke">TRAINING</button>
         <button id="open-hist" class="mbtn stroke">HISTORY</button>
         <button id="open-awards" class="mbtn stroke">AWARDS</button>
+        <button id="open-missions" class="mbtn stroke">MISSIONS</button>
+        <button id="open-pass" class="mbtn stroke">REWARDS</button>
       </div>
     </div>
     <div class="home-side"><button class="home-right" id="hero-btn" aria-label="Collection"><canvas id="home-hero" width="320" height="320"></canvas><span class="stroke">CUSTOMISE ▸</span></button>
@@ -536,7 +569,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
     <div class="rk-note" id="rk-note"></div>
   </div>
   <div class="rk-right">
-    <div class="tabs" id="rk-tabs"><button class="tab stroke on" data-t="near">AROUND YOU</button><button class="tab stroke" data-t="top">TOP 50</button><button class="tab stroke" data-t="dist">LADDER SHAPE</button></div>
+    <div class="tabs" id="rk-tabs"><button class="tab stroke on" data-t="near">AROUND YOU</button><button class="tab stroke" data-t="top">TOP 50</button><button class="tab stroke" data-t="dist">LADDER SHAPE</button><button class="tab stroke" data-t="seasons">SEASONS</button></div>
     <div class="rk-list" id="rk-list"></div>
   </div>
 </div>
@@ -554,6 +587,25 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <div class="aw-grid" id="aw-grid"></div>
 </div>
 <div id="toasts"></div>
+
+<div id="missions" class="screen hidden">
+  <div class="sh-top"><h2 class="stroke">MISSIONS</h2><div class="tabs" id="ms-tabs"><button class="tab stroke on" data-t="missions">MISSIONS</button><button class="tab stroke" data-t="mastery">WEAPON MASTERY</button></div><button class="btn blue stroke sbtn" id="ms-back">BACK</button></div>
+  <div class="ms-body" id="ms-body"></div>
+</div>
+
+<div id="pass" class="screen hidden">
+  <div class="sh-top"><h2 class="stroke">REWARD TRACK</h2><span class="co-count" id="ps-sub"></span><button class="btn blue stroke sbtn" id="ps-back">BACK</button></div>
+  <div class="pf-bar ps-bar"><i id="ps-bar"></i></div>
+  <div class="ps-track" id="ps-track"></div>
+  <div class="sh-note">Every match earns track XP (the same as your profile XP), completed missions add more. Free for everyone.</div>
+</div>
+
+<div id="promo" class="screen hidden"><div class="pr-box">
+  <div class="pr-title stroke" id="pr-title"></div>
+  <div class="pr-emblems"><div class="rk-emblem stroke pr-old" id="pr-old"></div><div class="pr-arrow stroke">▶</div><div class="rk-emblem stroke pr-new" id="pr-new"></div></div>
+  <div class="pr-sub stroke" id="pr-sub"></div>
+  <button class="btn stroke" id="pr-ok">NICE!</button>
+</div></div>
 
 <div id="cup" class="screen hidden">
   <div class="sh-top"><h2 class="stroke">WEEKEND CUP</h2><span class="co-count" id="cup-sub"></span><button class="btn blue stroke sbtn" id="cup-back">BACK</button></div>
