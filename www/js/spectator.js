@@ -22,9 +22,9 @@ export class SpecHud {
   constructor(root, { R, onPick }) {
     this.root = root; this.R = R; this.onPick = onPick; this.boxes = []; this.n = -1; this.gunKey = [];
     root.innerHTML = `<div class="sp-top">
-        <div class="sp-team t0"><span class="sp-name stroke"></span><span class="sp-side"></span><span class="sp-cash"><b></b><small></small></span><b class="sp-score stroke"></b></div>
+        <div class="sp-team t0"><span class="sp-id"><span class="sp-line"><span class="sp-name stroke"></span><span class="sp-side"></span></span><small class="sp-cash"></small></span><b class="sp-score stroke"></b></div>
         <div class="sp-mid"><span class="sp-round"></span><b class="sp-clock stroke"></b><span class="sp-stage"></span></div>
-        <div class="sp-team t1"><b class="sp-score stroke"></b><span class="sp-cash"><b></b><small></small></span><span class="sp-side"></span><span class="sp-name stroke"></span></div>
+        <div class="sp-team t1"><b class="sp-score stroke"></b><span class="sp-id"><span class="sp-line"><span class="sp-side"></span><span class="sp-name stroke"></span></span><small class="sp-cash"></small></span></div>
       </div><div class="sp-col left"></div><div class="sp-col right"></div>`;
     root.addEventListener('click', e => { const b = e.target.closest('.sp-p'); if (b && this.onPick) this.onPick(+b.dataset.i); });
   }
@@ -47,11 +47,12 @@ export class SpecHud {
     for (const t of [0, 1]) {
       const el = this.root.querySelector('.sp-team.t' + t), mates = g.ents.filter(e => e.team === t);
       el.querySelector('.sp-name').textContent = names[t];
-      el.querySelector('.sp-side').textContent = g.cfg && !g.cfg.bomb ? '' : t === atk ? 'RAIDERS' : 'GUARDS';
+      el.querySelector('.sp-side').textContent = g.cfg && !g.cfg.bomb ? '' : t === atk ? 'Raiders' : 'Guards';
       // equipment value of the living players, and the money the whole team still has in the bank
       const eq = mates.filter(e => e.alive).reduce((s, e) => s + (e.eqv != null ? e.eqv : equipValue(e)), 0);
-      el.querySelector('.sp-cash b').textContent = money(eq) + ' GEAR';
-      el.querySelector('.sp-cash small').textContent = money(mates.reduce((s, e) => s + (e.money || 0), 0)) + ' LEFT';
+      const left = mates.reduce((s, e) => s + (e.money || 0), 0);
+      el.querySelector('.sp-cash').textContent = `${money(eq)} / ${money(left)}`;
+      el.querySelector('.sp-cash').title = 'equipment value / money left';
       el.querySelector('.sp-score').textContent = g.score[t];
     }
     const tm = Math.max(0, Math.ceil(g.timer)), b = g.bomb || {};
