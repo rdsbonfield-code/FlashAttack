@@ -1,7 +1,7 @@
 {
   "name": "Flash Attack",
   "short_name": "Flash Attack",
-  "description": "A chunky top-down 4v4 tactical shooter. Plant the charge, blind 'em, first to 5.",
+  "description": "A chunky top-down 4v4 tactical shooter. Plant the charge, blind 'em, first to 7.",
   "start_url": "./index.html",
   "display": "fullscreen",
   "orientation": "landscape",

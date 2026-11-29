@@ -18,8 +18,8 @@ export const ITEMS = {
 
 export const RULES = {
   teamSize: 4,
-  winScore: 5,
-  swapAfter: 4,
+  winScore: 7,
+  swapAfter: 6,      // halftime: 6 rounds each side, round 13 decides a 6-6 tie
   voteTime: 5,
   buyTime: 7,
   roundTime: 120,
