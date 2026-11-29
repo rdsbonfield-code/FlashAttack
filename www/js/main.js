@@ -15,6 +15,7 @@ const ui = { viewer: null, sticks: [input.move, input.aim], fire: input.aim, saf
 input.bindNade($('b-flash'), 'flash');
 input.bindNade($('b-frag'), 'frag');
 input.bindNade($('b-molly'), 'molly');
+input.bindNade($('b-smoke'), 'smoke');
 
 // Right-thumb cluster: the fire button sits bottom-right, the rest arc around it
 function layoutButtons() {
@@ -26,6 +27,7 @@ function layoutButtons() {
   };
   place('b-frag', -114, -6);
   place('b-molly', -158, -92);
+  place('b-smoke', -192, -8);
   place('b-flash', -82, -88);
   place('b-reload', 4, -114);
   place('b-swap', 80, -86);
@@ -74,9 +76,15 @@ function onEvent(type, d) {
     case 'hit': {
       const e = d.e;
       R.burst(e.x, e.y, 5, TEAM[e.team].light, 200, 5, .3);
+      if (e === viewer && d.from != null) R.arcs.push({ ang: d.from, t: 1.1 });
       if (e === p) { R.hurtT = 1; R.shake = Math.max(R.shake, 7); sfx.hurt(); buzz(30); }
-      else if ((R.vis.get(e.id) || 0) > .3) R.text(e.x + rand(-12, 12), e.y - 34, String(d.dmg), d.by === p ? '#fff36b' : '#fff', d.dmg > 60 ? 34 : 22);
-      if (d.by === p && e !== p) sfx.hit();
+      else if ((R.vis.get(e.id) || 0) > .3) R.text(e.x + rand(-12, 12), e.y - 34, (d.crit ? 'CRIT ' : '') + d.dmg, d.crit ? '#ffd23f' : d.by === p ? '#fff36b' : '#fff', d.crit ? 30 : d.dmg > 60 ? 34 : 22);
+      if (d.by === p && e !== p) {
+        // hit marker on the target if you can see it, otherwise just ahead of you in the shot's direction
+        const seen = (R.vis.get(e.id) || 0) > .3, ang = p.ang;
+        R.marks.push({ x: seen ? e.x : p.x + Math.cos(ang) * 90, y: seen ? e.y : p.y + Math.sin(ang) * 90, t: .28, max: .28, crit: d.crit, kill: e.hp <= 0 });
+        d.crit ? sfx.crit() : sfx.hit();
+      }
       break;
     }
     case 'kill': {
@@ -109,7 +117,10 @@ function onEvent(type, d) {
       sfx.flash(Math.max(.25, vol(d.x, d.y)), got); if (got && viewer === p) buzz(80);
       break;
     }
+    case 'smoke': sfx.smoke(Math.max(.2, vol(d.x, d.y))); R.burst(d.x, d.y, 12, '#dcd8ec', 260, 14, .6); break;
+    case 'extinguish': sfx.hiss(Math.max(.3, vol(d.x, d.y))); R.burst(d.x, d.y, 10, '#ffffff', 200, 10, .5); break;
     case 'ignite': {
+      if (d.fizzled) { sfx.hiss(Math.max(.2, vol(d.x, d.y))); break; }
       const v = vol(d.x, d.y);
       R.ring(d.x, d.y, RULES.fireRadius, '#ffb020', .4, 16); R.burst(d.x, d.y, 16, '#ff9d2e', 300, 8, .5); R.burst(d.x, d.y, 6, '#bfe8ff', 200, 4, .3);
       sfx.ignite(Math.max(.2, v)); R.shake = Math.max(R.shake, 4 * v);
@@ -289,7 +300,7 @@ function frame(now) {
     const np = p.alive ? input.nadePreview(p) : null;
     ui.nadeAim = np && p[np.type] > 0 ? np : null;
     ui.nadeStick = input.nade ? { ox: input.nade.cx, oy: input.nade.cy, dx: input.nade.dx, dy: input.nade.dy } : null;
-    for (const id of ['flash', 'frag', 'molly']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
+    for (const id of ['flash', 'frag', 'molly', 'smoke']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
     game.update(dt);
     R.draw(game, ui, dt);
 
@@ -303,7 +314,7 @@ function frame(now) {
       act.classList.toggle('hidden', !can); if (can) act.textContent = can; else input.actionHeld = false;
       $('b-buy').classList.toggle('hidden', !(game.phase === 'buy' && !buyOpen));
       if (game.phase !== 'buy' && buyOpen) openBuy(false);
-      for (const id of ['flash', 'frag', 'molly']) { const b = $('b-' + id); b.classList.toggle('off', !p[id]); b.querySelector('.cnt').textContent = p[id]; }
+      for (const id of ['flash', 'frag', 'molly', 'smoke']) { const b = $('b-' + id); b.classList.toggle('off', !p[id]); b.querySelector('.cnt').textContent = p[id]; }
       $('b-swap').classList.toggle('off', !p.slots[0]);
       if (buyOpen) $('buy-cash').textContent = '$' + p.money;
     }

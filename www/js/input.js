@@ -25,7 +25,7 @@ export class Input {
     this.nade = null;        // grenade button currently held
     this.nadeThrow = null;   // grenade throw waiting to happen
     this.lastCtrl = null;
-    this.pressed = { reload: false, swap: false, flash: false, frag: false, molly: false }; this.actionHeld = false;
+    this.pressed = { reload: false, swap: false, flash: false, frag: false, molly: false, smoke: false }; this.actionHeld = false;
 
     const opt = { passive: false };
     canvas.addEventListener('touchstart', e => this.onTouch(e, 0), opt);
@@ -39,7 +39,7 @@ export class Input {
     window.addEventListener('keydown', e => {
       const k = e.key.toLowerCase(); if (this.keys[k]) return; this.keys[k] = true;
       if (k === 'r') this.pressed.reload = true; if (k === 'q') this.pressed.swap = true;
-      if (k === 'f') this.pressed.flash = true; if (k === 'g') this.pressed.frag = true; if (k === 'h') this.pressed.molly = true;
+      if (k === 'f') this.pressed.flash = true; if (k === 'g') this.pressed.frag = true; if (k === 'h') this.pressed.molly = true; if (k === 'c') this.pressed.smoke = true;
       if (this.onKey) this.onKey(k);
     });
     window.addEventListener('keyup', e => { this.keys[e.key.toLowerCase()] = false; });
@@ -118,8 +118,8 @@ export class Input {
     if (this.nadeThrow && (this.nadeThrow.t -= dt) <= 0) this.nadeThrow = null;
 
     const c = { mx: 0, my: 0, aimAng: player.ang, fire: false, tap: false, reload: this.pressed.reload, swap: this.pressed.swap, throw: null, throwAng: null, power: 1, action: this.actionHeld || !!this.keys['e'] };
-    const kbNade = this.pressed.flash ? 'flash' : this.pressed.frag ? 'frag' : this.pressed.molly ? 'molly' : null;
-    this.pressed.reload = this.pressed.swap = this.pressed.flash = this.pressed.frag = this.pressed.molly = false;
+    const kbNade = this.pressed.flash ? 'flash' : this.pressed.frag ? 'frag' : this.pressed.molly ? 'molly' : this.pressed.smoke ? 'smoke' : null;
+    this.pressed.reload = this.pressed.swap = this.pressed.flash = this.pressed.frag = this.pressed.molly = this.pressed.smoke = false;
     const k = this.keys;
     c.mx = (k['d'] || k['arrowright'] ? 1 : 0) - (k['a'] || k['arrowleft'] ? 1 : 0) + this.move.dx;
     c.my = (k['s'] || k['arrowdown'] ? 1 : 0) - (k['w'] || k['arrowup'] ? 1 : 0) + this.move.dy;

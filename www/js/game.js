@@ -73,7 +73,7 @@ function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.r
 export class Game {
   constructor(emit) {
     this.emit = emit || (() => {});
-    this.ents = []; this.bullets = []; this.nades = []; this.fires = [];
+    this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = [];
     this.score = [0, 0]; this.round = 0; this.lossStreak = [0, 0];
     this.atkTeam = 0; this.phase = 'menu'; this.timer = 0; this.time = 0;
     this.bomb = { state: 'none', x: 0, y: 0, t: 0, carrier: null, site: null };
@@ -94,7 +94,7 @@ export class Game {
         id: id++, team, isPlayer, name: isPlayer ? 'You' : names.pop(), r: 20,
         x: 0, y: 0, vx: 0, vy: 0, ang: 0, hp: 100, armor: 0, alive: true,
         slots: [null, { id: 'pip', mag: WEAPONS.pip.mag }], cur: 1,
-        fireT: 0, reloadT: 0, swapT: 0, flash: 0, frag: 0, molly: 0, kit: false, blindT: 0, blindMax: 1,
+        fireT: 0, reloadT: 0, swapT: 0, flash: 0, frag: 0, molly: 0, smoke: 0, kit: false, blindT: 0, blindMax: 1,
         money: RULES.startMoney, kills: 0, deaths: 0, actT: 0, acting: null,
         hitT: 0, recoil: 0, walk: 0, ai: isPlayer ? null : {},
       };
@@ -110,13 +110,13 @@ export class Game {
 
   resetGear(e, full) {
     e.slots = [null, { id: 'pip', mag: WEAPONS.pip.mag }]; e.cur = 1;
-    e.armor = 0; e.flash = 0; e.frag = 0; e.molly = 0; e.kit = false;
+    e.armor = 0; e.flash = 0; e.frag = 0; e.molly = 0; e.smoke = 0; e.kit = false;
     if (full) e.money = RULES.startMoney;
   }
 
   newRound() {
     this.round++;
-    this.bullets.length = 0; this.nades.length = 0; this.fires = [];
+    this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = [];
     this.intel = null; this.retake = false; this.claimed = new Set();
     for (const e of this.ents) e.buyLog = [];
     for (const role of ['atk', 'def']) {
@@ -205,7 +205,7 @@ export class Game {
     if (!this.canBuy(e, id)) return false;
     const w = WEAPONS[id];
     // remember everything this purchase changes so it can be undone during the buy phase
-    (e.buyLog || (e.buyLog = [])).push({ id, money: e.money, slot0: e.slots[0] && { ...e.slots[0] }, cur: e.cur, armor: e.armor, kit: e.kit, flash: e.flash, frag: e.frag, molly: e.molly });
+    (e.buyLog || (e.buyLog = [])).push({ id, money: e.money, slot0: e.slots[0] && { ...e.slots[0] }, cur: e.cur, armor: e.armor, kit: e.kit, flash: e.flash, frag: e.frag, molly: e.molly, smoke: e.smoke });
     e.money -= (w || ITEMS[id]).price;
     if (w) { e.slots[0] = { id, mag: w.mag }; e.cur = 0; e.reloadT = 0; }
     else if (id === 'vest') e.armor = 50;
@@ -228,6 +228,7 @@ export class Game {
     if (Math.random() < .6) this.buy(e, 'flash');
     if (Math.random() < .4) this.buy(e, 'frag');
     if (Math.random() < .35) this.buy(e, 'molly');
+    if (Math.random() < .45) this.buy(e, 'smoke');
     if (Math.random() < .5) this.buy(e, 'kit');
   }
   canUndo(e) { return this.phase === 'buy' && e.alive && !!(e.buyLog && e.buyLog.length); }
@@ -235,7 +236,7 @@ export class Game {
     if (!this.canUndo(e)) return null;
     const s = e.buyLog.pop();
     e.money = s.money; e.slots[0] = s.slot0; e.cur = s.slot0 ? s.cur : 1;
-    e.armor = s.armor; e.kit = s.kit; e.flash = s.flash; e.frag = s.frag; e.molly = s.molly; e.reloadT = 0;
+    e.armor = s.armor; e.kit = s.kit; e.flash = s.flash; e.frag = s.frag; e.molly = s.molly; e.smoke = s.smoke; e.reloadT = 0;
     if (e.isPlayer) this.emit('undo', { id: s.id });
     return s.id;
   }
@@ -265,6 +266,7 @@ export class Game {
     this.stepBullets(dt);
     this.stepNades(dt);
     this.stepFires(dt);
+    this.stepSmokes(dt);
     this.stepBomb(dt);
 
     if (this.phase === 'live') this.checkWin();
@@ -380,7 +382,13 @@ export class Game {
         for (const e of this.ents) {
           if (!e.alive || e.team === b.team) continue;
           const dx = e.x - b.x, dy = e.y - b.y;
-          if (dx * dx + dy * dy < (e.r + 5) * (e.r + 5)) { this.hurt(e, b.dmg, b.owner, b.wid, b.vx, b.vy); dead = true; break; }
+          if (dx * dx + dy * dy < (e.r + 5) * (e.r + 5)) {
+            // how far the bullet's line passes from the target's centre decides a crit
+            const v = Math.hypot(b.vx, b.vy) || 1, perp = Math.abs(dx * b.vy - dy * b.vx) / v;
+            const crit = perp < RULES.critDist && !WEAPONS[b.wid].noCrit; // the sniper is already a near one-shot
+            this.hurt(e, b.dmg * (crit ? RULES.critMult : 1), b.owner, b.wid, b.vx, b.vy, crit);
+            dead = true; break;
+          }
         }
       }
       b.life -= dt;
@@ -388,14 +396,16 @@ export class Game {
     }
   }
 
-  hurt(e, dmg, by, wid, kx = 0, ky = 0) {
+  hurt(e, dmg, by, wid, kx = 0, ky = 0, crit = false) {
     if (!e.alive) return;
     if (e.armor > 0) { const soak = Math.min(e.armor, dmg * .4); e.armor -= soak; dmg -= soak; }
     dmg = Math.round(dmg);
     e.hp -= dmg; e.hitT = .12;
     const kl = Math.hypot(kx, ky) || 1; e.vx += kx / kl * 60; e.vy += ky / kl * 60;
     if (e.ai && by && by !== e) e.ai.alert = Math.atan2(by.y - e.y, by.x - e.x);
-    this.emit('hit', { e, dmg, by });
+    // from: angle pointing back toward where the damage came from (null if it had no direction)
+    const from = kx || ky ? Math.atan2(-ky, -kx) : (by && by !== e ? Math.atan2(by.y - e.y, by.x - e.x) : null);
+    this.emit('hit', { e, dmg, by, crit, wid, from });
     if (e.hp <= 0) this.kill(e, by, wid);
   }
 
@@ -413,7 +423,7 @@ export class Game {
   // ---------- grenades ----------
   throwNade(e, type, power, ang = e.ang) {
     const s = 820 * Math.max(.35, Math.min(1, power));
-    this.nades.push({ type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: type === 'flash' ? 1.15 : type === 'molly' ? 1 : 1.5, owner: e, spin: 0 });
+    this.nades.push({ type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: type === 'flash' ? 1.15 : type === 'molly' ? 1 : type === 'smoke' ? 1.2 : 1.5, owner: e, spin: 0 });
     this.emit('throw', { e, type });
   }
   stepNades(dt) {
@@ -428,7 +438,7 @@ export class Game {
         if (opaque(Math.floor(n.x / TILE), Math.floor(ny / TILE))) { n.vy *= -.55; this.emit('bounce', n); } else n.y = ny;
       }
       n.t -= dt;
-      if (n.t <= 0) { this.nades.splice(i, 1); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : this.fragBoom(n); }
+      if (n.t <= 0) { this.nades.splice(i, 1); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : n.type === 'smoke' ? this.popSmoke(n) : this.fragBoom(n); }
     }
   }
   flashBang(n) {
@@ -436,7 +446,7 @@ export class Game {
     for (const e of this.ents) {
       if (!e.alive) continue;
       const d = Math.hypot(e.x - n.x, e.y - n.y);
-      if (d > 820 || !los(n.x, n.y, e.x, e.y)) continue;
+      if (d > 820 || !this.canSee(n.x, n.y, e.x, e.y)) continue;
       let dur = .7 + 2.9 * (1 - d / 820);
       // looking away from the pop helps
       const off = Math.abs(angDiff(Math.atan2(n.y - e.y, n.x - e.x), e.ang));
@@ -458,10 +468,37 @@ export class Game {
       cells.add(x + ',' + y); list.push({ x, y });
     }
     const f = { x: n.x, y: n.y, t: RULES.fireTime, max: RULES.fireTime, owner: n.owner, cells, list, tick: 0, seed: Math.random() * 100 };
-    if (list.length) this.fires.push(f);
+    if (list.length && !this.smokeAt(n.x, n.y, 0)) this.fires.push(f);
+    else f.fizzled = true;
     for (const e of this.ents) if (e.ai) e.ai.repathT = 0; // bots re-route around it
     this.emit('ignite', f);
   }
+  // ---------- smoke ----------
+  popSmoke(n) {
+    const s = { x: n.x, y: n.y, r: RULES.smokeRadius, t: RULES.smokeTime, max: RULES.smokeTime, seed: Math.random() * 100, owner: n.owner };
+    this.smokes.push(s);
+    // smoke puts out fire it lands on
+    const before = this.fires.length;
+    this.fires = this.fires.filter(f => Math.hypot(f.x - s.x, f.y - s.y) > s.r + RULES.fireRadius * .4);
+    if (this.fires.length !== before) { for (const e of this.ents) if (e.ai) e.ai.repathT = 0; this.emit('extinguish', s); }
+    this.emit('smoke', s);
+  }
+  stepSmokes(dt) { for (let i = this.smokes.length - 1; i >= 0; i--) if ((this.smokes[i].t -= dt) <= 0) this.smokes.splice(i, 1); }
+  // current radius: puffs out over the first 0.8s, thins in the last 2s
+  smokeR(s) { const age = s.max - s.t; return s.r * Math.min(1, .35 + age / .8) * (s.t < 2 ? .55 + .45 * s.t / 2 : 1); }
+  smokeAt(x, y, pad = 0) { return this.smokes.some(s => Math.hypot(x - s.x, y - s.y) < this.smokeR(s) * .85 + pad); }
+  // line of sight that smoke also blocks (bullets and blasts still use plain los)
+  canSee(x0, y0, x1, y1) {
+    if (!los(x0, y0, x1, y1)) return false;
+    const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1;
+    for (const s of this.smokes) {
+      const r = this.smokeR(s) * .85;
+      const t = Math.max(0, Math.min(1, ((s.x - x0) * dx + (s.y - y0) * dy) / L2));
+      if (Math.hypot(x0 + dx * t - s.x, y0 + dy * t - s.y) < r && Math.hypot(dx, dy) > 70) return false; // point-blank still visible
+    }
+    return true;
+  }
+
   fireAt(x, y) { const k = Math.floor(x / TILE) + ',' + Math.floor(y / TILE); return this.fires.find(f => f.cells.has(k)) || null; }
   fireCell(tx, ty) { const k = tx + ',' + ty; return this.fires.some(f => f.cells.has(k)); }
   stepFires(dt) {

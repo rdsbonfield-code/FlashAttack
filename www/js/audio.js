@@ -78,6 +78,9 @@ export const sfx = {
     }
   },
   ignite(vol = 1) { noise(.1, .4 * vol, 4500, 2, 'bandpass'); tone('triangle', 2600, 1700, .08, .12 * vol); noise(.8, .35 * vol, 700, .8, 'lowpass', .05); },
+  smoke(vol = 1) { noise(.08, .3 * vol, 1800, 1, 'bandpass'); noise(1.6, .28 * vol, 5200, .5, 'highpass', .04); },
+  hiss(vol = 1) { noise(.5, .2 * vol, 3000, .6, 'highpass'); },
+  crit(vol = 1) { tone('triangle', 1250, 1250, .05, .22 * vol); tone('square', 1900, 2600, .08, .1 * vol, .03); },
   crackle(vol = 1) { if (vol < .05) return; noise(.04, .14 * vol, 1500 + Math.random() * 2500, 3, 'bandpass'); },
   boom(vol = 1, big = false) { noise(big ? 1.4 : .6, .9 * vol, big ? 500 : 800); tone('sine', 120, 30, big ? 1.2 : .5, .6 * vol); },
   beep(vol = 1) { tone('square', 1250, 1250, .07, .13 * vol); },

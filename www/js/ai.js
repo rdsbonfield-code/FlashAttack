@@ -298,7 +298,7 @@ function think(g, e, dt) {
       if (d > 1050 || d >= bd) continue;
       const off = Math.abs(angDiff(Math.atan2(o.y - e.y, o.x - e.x), e.ang));
       if (off > 1.8 && d > 240) continue;
-      if (!los(e.x, e.y, o.x, o.y)) continue;
+      if (!g.canSee(e.x, e.y, o.x, o.y)) continue;
       bd = d; best = o;
     }
     if (best !== ai.target) { if (best) ai.react = (rand(.22, .5) + (w.rate > 1 ? .15 : 0)) / ai.skill * (Math.hypot(e.vx, e.vy) < 60 ? .55 : 1.15); ai.target = best; } // holding an angle beats running into it
@@ -364,6 +364,20 @@ function think(g, e, dt) {
       : fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250;
     if (ok) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; } else ai.lastSeenT = 0;
   }
+  // utility: raiders smoke the site they're hitting (or faking) on the way in;
+  // guards smoke the doorway they're watching once the attack is called on their site
+  if (e.smoke > 0 && !ai.smoked) {
+    let at = null;
+    if (g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode !== 'fetch') {
+      const s = SITES[g.plan.fakeOn ? g.plan.fake : g.plan.site], d = Math.hypot(s.cx - e.x, s.cy - e.y);
+      if (d > 300 && d < 620 && los(e.x, e.y, s.cx, s.cy)) at = { x: s.cx, y: s.cy, d: d - 60 };
+    } else if (g.role(e) === 'def' && g.intel && ai.holdSite === g.intel && ai.watch && Math.hypot(goal.x - e.x, goal.y - e.y) < 40) {
+      const w = ai.watch, d = Math.hypot(w.x - e.x, w.y - e.y);
+      if (d > 150 && d < 450 && los(e.x, e.y, w.x, w.y)) at = { x: w.x, y: w.y, d };
+    }
+    if (at) { ai.smoked = true; c.throw = 'smoke'; c.throwAng = Math.atan2(at.y - e.y, at.x - e.x); c.power = Math.min(1, Math.max(.35, at.d / 408)); }
+  }
+
   // don't walk into fire to reach a spot: wait at the edge until it burns out
   if (g.fires.length && g.fireAt(gx, gy) && !g.fireAt(e.x, e.y)) { gx = e.x; gy = e.y; }
   const dist = navigate(g, e, gx, gy, dt);

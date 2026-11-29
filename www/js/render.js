@@ -20,7 +20,7 @@ export class Renderer {
   constructor(canvas) {
     this.cv = canvas; this.c = canvas.getContext('2d');
     this.fog = document.createElement('canvas'); this.fc = this.fog.getContext('2d');
-    this.fx = []; this.decals = []; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
+    this.fx = []; this.decals = []; this.marks = []; this.arcs = []; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
     this.vis = new Map(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.resize(); this.loadMap();
   }
@@ -254,7 +254,7 @@ export class Renderer {
     // grenades
     for (const n of g.nades) {
       c.save(); c.translate(n.x, n.y); c.rotate(n.spin);
-      c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#b5651d' : '#5fd068';
+      c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#b5651d' : n.type === 'smoke' ? '#9aa3b5' : '#5fd068';
       rr(c, -7, -9, 14, 18, 5); c.fill(); c.stroke(); c.fillStyle = '#39344f'; c.fillRect(-4, -12, 8, 4);
       c.restore();
     }
@@ -264,7 +264,7 @@ export class Renderer {
       if (!e.alive) { this.vis.delete(e.id); continue; }
       let a = 1;
       if (v && e.team !== v.team) {
-        const seen = los(v.x, v.y, e.x, e.y) && Math.hypot(e.x - v.x, e.y - v.y) < 1300;
+        const seen = g.canSee(v.x, v.y, e.x, e.y) && Math.hypot(e.x - v.x, e.y - v.y) < 1300;
         a = Math.max(0, Math.min(1, (this.vis.get(e.id) || 0) + (seen ? dt * 10 : -dt * 5)));
         this.vis.set(e.id, a);
       } else this.vis.set(e.id, 1);
@@ -288,17 +288,32 @@ export class Renderer {
       c.restore(); c.globalAlpha = 1;
     }
     if (pv && pv.alive && ui.nadeAim) {
-      const n = ui.nadeAim, T = n.type === 'flash' ? 1.15 : n.type === 'molly' ? 1 : 1.5, dx = Math.cos(n.ang), dy = Math.sin(n.ang);
+      const n = ui.nadeAim, T = n.type === 'flash' ? 1.15 : n.type === 'molly' ? 1 : n.type === 'smoke' ? 1.2 : 1.5, dx = Math.cos(n.ang), dy = Math.sin(n.ang);
       const want = 820 * n.power * (1 - Math.exp(-1.7 * T)) / 1.7, d = Math.max(0, Math.min(want, raycast(pv.x, pv.y, dx, dy, want) - 14));
-      const lx = pv.x + dx * d, ly = pv.y + dy * d, col = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#ffb020' : '#8dffb0';
+      const lx = pv.x + dx * d, ly = pv.y + dy * d, col = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#ffb020' : n.type === 'smoke' ? '#d9d0ff' : '#8dffb0';
       c.fillStyle = col; c.globalAlpha = .85;
       for (let s = 30; s < d - 10; s += 26) { c.beginPath(); c.arc(pv.x + dx * s, pv.y + dy * s, 5, 0, 7); c.fill(); }
-      c.globalAlpha = .25; c.beginPath(); c.arc(lx, ly, n.type === 'flash' ? 110 : n.type === 'molly' ? RULES.fireRadius : 150, 0, 7); c.fill();
+      c.globalAlpha = .25; c.beginPath(); c.arc(lx, ly, n.type === 'flash' ? 110 : n.type === 'molly' ? RULES.fireRadius : n.type === 'smoke' ? RULES.smokeRadius : 150, 0, 7); c.fill();
       c.globalAlpha = .9; c.lineWidth = 5; c.strokeStyle = col; c.setLineDash([14, 10]); c.stroke(); c.setLineDash([]);
       c.globalAlpha = 1;
     }
 
     c.drawImage(this.walls, 0, -WALL_H);
+
+    // smoke clouds sit on top of the world: lumpy overlapping puffs that drift a little
+    for (const s of g.smokes) {
+      const R = g.smokeR(s), fade = Math.min(1, s.t / 1.5);
+      for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 14; i++) {
+        const a = i / 14 * Math.PI * 2 + s.seed, rr0 = (i % 3 === 0 ? .25 : .62) * R;
+        const px = s.x + Math.cos(a + this.t * .07) * rr0, py = s.y + Math.sin(a + this.t * .07) * rr0 * .9;
+        const pr = R * (i % 3 === 0 ? .62 : .48) * (1 + .05 * Math.sin(this.t * 1.3 + i));
+        c.globalAlpha = (pass ? .9 : .55) * fade;
+        c.fillStyle = pass ? '#dcd8ec' : '#8f88b0';
+        c.beginPath(); c.arc(px, py + (pass ? 0 : 8), pr * (pass ? 1 : 1.05), 0, 7); c.fill();
+      }
+      c.globalAlpha = .9 * fade; c.fillStyle = '#ebe8f6'; c.beginPath(); c.arc(s.x, s.y - 4, R * .55, 0, 7); c.fill();
+      c.globalAlpha = 1;
+    }
 
     // particles
     for (let i = this.fx.length - 1; i >= 0; i--) {
@@ -459,6 +474,37 @@ export class Renderer {
       }
       if (e !== p) this.txt('SPECTATING ' + e.name.toUpperCase(), cx, H - 62 * u, 14 * u, '#fff36b');
       else if (b.carrier === p && g.phase !== 'end') this.txt('YOU HAVE THE CHARGE', cx, H - 58 * u, 13 * u, '#ffd23f', 'center', .3);
+    }
+
+    // damage direction: red arcs around you pointing at whoever hurt you
+    if (v && v.alive) {
+      const vx = ox + v.x * this.scale, vy = oy + v.y * this.scale, rad = Math.min(W, H) * .3;
+      for (let i = this.arcs.length - 1; i >= 0; i--) {
+        const a = this.arcs[i]; a.t -= dt; if (a.t <= 0) { this.arcs.splice(i, 1); continue; }
+        const al = Math.min(1, a.t / .6);
+        c.globalAlpha = al; c.lineCap = 'round';
+        c.strokeStyle = INK; c.lineWidth = 14 * u; c.beginPath(); c.arc(vx, vy, rad, a.ang - .32, a.ang + .32); c.stroke();
+        c.strokeStyle = '#ff3b4f'; c.lineWidth = 8 * u; c.beginPath(); c.arc(vx, vy, rad, a.ang - .3, a.ang + .3); c.stroke();
+        c.fillStyle = '#ff3b4f'; c.beginPath(); // arrowhead pointing outward
+        c.moveTo(vx + Math.cos(a.ang) * (rad + 18 * u), vy + Math.sin(a.ang) * (rad + 18 * u));
+        c.lineTo(vx + Math.cos(a.ang - .09) * (rad + 4 * u), vy + Math.sin(a.ang - .09) * (rad + 4 * u));
+        c.lineTo(vx + Math.cos(a.ang + .09) * (rad + 4 * u), vy + Math.sin(a.ang + .09) * (rad + 4 * u)); c.fill();
+      }
+      c.globalAlpha = 1;
+    } else this.arcs.length = 0;
+
+    // hit markers: an X where your shot landed (yellow = crit, red = kill)
+    for (let i = this.marks.length - 1; i >= 0; i--) {
+      const m = this.marks[i]; m.t -= dt; if (m.t <= 0) { this.marks.splice(i, 1); continue; }
+      const sx = ox + m.x * this.scale, sy = oy + m.y * this.scale, k = m.t / m.max;
+      const s = (m.kill ? 15 : m.crit ? 12 : 9) * u * (1 + (1 - k) * .4), gap = 4 * u;
+      c.globalAlpha = Math.min(1, k * 2); c.lineCap = 'round';
+      for (const [w, col] of [[7 * u, INK], [3.5 * u, m.kill ? '#ff3b4f' : m.crit ? '#ffd23f' : '#fff']]) {
+        c.strokeStyle = col; c.lineWidth = w; c.beginPath();
+        for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { c.moveTo(sx + dx * gap, sy + dy * gap); c.lineTo(sx + dx * (gap + s), sy + dy * (gap + s)); }
+        c.stroke();
+      }
+      c.globalAlpha = 1;
     }
 
     // touch sticks + fire button
