@@ -4,7 +4,7 @@ import { Game, angDiff, rand, raycast } from './game.js';
 import { TILE } from './config.js';
 import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
-import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled, setSfxVolume, setMusicVolume, announce, setAnnouncer } from './audio.js';
+import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled, setSfxVolume, setMusicVolume, announce as speak, setAnnouncer } from './audio.js';
 import { S, saveSettings } from './settings.js';
 import { TUTORIAL } from './tutorial.js';
 import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from './cosmetics.js';
@@ -26,6 +26,14 @@ const roleTag = id => id && PERSONAS[id] ? `<span class="rtag" style="--rc:${PER
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
 const $ = id => document.getElementById(id);
+// the announcer: spoken (if the device has a voice) and always shown as a callout on screen
+const CALLOUT_COL = { 'Double kill': '#ffb020', 'Triple kill': '#ff7a1a', 'Ace!': '#ff4d6a', 'Last one standing': '#ff9aa8', 'Match point': '#ffd23f', 'Charge planted': '#ff4d6a', 'Victory!': '#ffd23f', 'Defeat': '#ff9aa8' };
+function announce(text, opts = {}) {
+  speak(text, opts);
+  if (S.announcer === false || !game || $('end').classList.contains('hidden') === false) return;
+  if (/^Round won|^Round lost|^Charge defused|^Target destroyed|^Charge detonated|^Go go go|^Fight|^Retake|^Victory|^Defeat/.test(text)) return; // the round banner already says it
+  R.say(text, CALLOUT_COL[text] || '#fff36b', text.length > 14 ? 26 : 32);
+}
 const canvas = $('game');
 const R = new Renderer(canvas);
 const input = new Input(canvas);

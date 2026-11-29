@@ -6,7 +6,8 @@
 // footsteps). A ReplayPlayer rebuilds a game-shaped "view" object from those snapshots, smoothing
 // between them, so the normal renderer can draw it, and replays the events for effects and sound.
 import { WEAPONS, RULES } from './config.js';
-import { Game, SITES, loadMap } from './game.js';
+import { Game, SITES, loadMap, resetTiles, setTile } from './game.js';
+import { MODES } from './modes.js';
 import { MAPS } from './maps.js';
 import { planLabel } from './strategy.js';
 
@@ -25,8 +26,8 @@ export class Recorder {
     this.rounds = []; this.cands = []; this.streak = null; this.startT = game.time;
     const g = game;
     this.header = {
-      map: g.map.id, mapName: g.map.name, difficulty: g.difficulty, playerIdx: g.ents.indexOf(g.player),
-      ents: g.ents.map(e => ({ id: e.id, name: e.name, team: e.team, isPlayer: e.isPlayer, skin: e.skin, suit: e.suit, wrap: e.wrap, fx: e.fx, gunSkins: e.gunSkins || {} })),
+      map: g.map.id, mapName: g.map.name, difficulty: g.difficulty, playerIdx: g.ents.indexOf(g.player), mode: g.mode, cfg: g.cfg, sites: Object.keys(SITES), duelGun: g.duelGun || null,
+      ents: g.ents.map(e => ({ id: e.id, name: e.name, team: e.team, isPlayer: e.isPlayer, persona: e.persona || null, skin: e.skin, suit: e.suit, wrap: e.wrap, fx: e.fx, gunSkins: e.gunSkins || {} })),
     };
     const orig = g.emit;
     g.emit = (t, d) => { try { this.event(t, d); } catch (err) { /* never let recording break the match */ } return orig(t, d); };
@@ -57,6 +58,10 @@ export class Recorder {
       case 'go': this.ev('go', I(d.carrier)); break;
       case 'plan': this.ev('plan', JSON.stringify({ tp: g.teamPlan, plan: { site: g.plan.site, fake: g.plan.fake, tac: g.plan.tac } })); break;
       case 'roundend': this.roundEnd(d); break;
+      case 'round': this.ev('rnd'); break;
+      case 'door': this.ev('door', Math.floor(d.x / 64), Math.floor(d.y / 64), d.open ? 1 : 0); break;
+      case 'break': this.ev('break', Math.floor(d.x / 64), Math.floor(d.y / 64)); break;
+      case 'radio': this.ev('radio', I(d.e), d.text, d.team); break;
     }
   }
 
@@ -181,14 +186,15 @@ export class ReplayPlayer {
     this.rep = rep; this.R = R; this.sfx = sfx; this.onBanner = onBanner;
     const h = rep.header;
     this.mapDef = MAPS.find(m => m.id === h.map) || MAPS[0];
-    loadMap(this.mapDef); R.loadMap();
+    loadMap(this.mapDef); if (h.sites) for (const k of Object.keys(SITES)) if (!h.sites.includes(k)) delete SITES[k]; R.loadMap();
     this.t0 = rep.frames.length ? rep.frames[0].t / 100 : 0;
     this.t1 = rep.frames.length ? rep.frames[rep.frames.length - 1].t / 100 : 0;
     this.t = this.t0; this.speed = 1; this.playing = true; this.evI = 0; this.noFog = false;
     // the view: a Game-shaped object the renderer can draw (uses Game's canSee/smokeR/role)
     const v = this.view = Object.create(Game.prototype);
     Object.assign(v, { ents: [], bullets: [], nades: [], fires: [], smokes: [], drops: [], pings: [], feed: [], score: [0, 0], round: 1, phase: 'live', timer: 0,
-      tutorial: false, atkTeam: 0, plan: { site: 'A' }, teamPlan: [null, null], map: this.mapDef, bomb: { state: 'none', x: 0, y: 0, t: 0, carrier: null, pulse: 0 } });
+      tutorial: false, atkTeam: 0, plan: { site: 'A' }, teamPlan: [null, null], map: this.mapDef, bomb: { state: 'none', x: 0, y: 0, t: 0, carrier: null, pulse: 0 },
+      mode: h.mode || 'classic', cfg: h.cfg || MODES[h.mode] || MODES.classic, duelGun: h.duelGun, radio: [], orderFx: null, tileHp: new Map(), doors: new Map(), heat: { k: [], d: [] }, time: 0 });
     v.ents = h.ents.map(x => ({ ...x, x: 0, y: 0, ang: 0, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, r: 20, hp: 100, armor: 0, alive: true,
       slots: [null, { id: 'pip', mag: 0, res: 0 }], cur: 1, money: 0, blindT: 0, blindMax: 1, acting: null, actT: 0, actNeed: 3 }));
     this.follow = Math.max(0, h.playerIdx);
@@ -206,7 +212,8 @@ export class ReplayPlayer {
   seek(t) {
     this.t = Math.max(this.t0, Math.min(this.t1, t));
     const T = this.t * 100, E = this.rep.events; let i = 0;
-    while (i < E.length && E[i][0] < T) { if (E[i][1] === 'plan') this.applyPlan(E[i][2]); i++; }
+    resetTiles(); this.view.radio = [];
+    while (i < E.length && E[i][0] < T) { const k = E[i][1]; if (k === 'plan') this.applyPlan(E[i][2]); else if (k === 'rnd') resetTiles(); else if (k === 'door') setTile(E[i][2], E[i][3], E[i][4] ? 'o' : 'd'); else if (k === 'break') setTile(E[i][2], E[i][3], ','); i++; }
     this.evI = i; this.R.fx.length = 0; this.R.decals.length = 0; this.R.banner = null; this.R.vis.clear();
     this.build(0);
   }
@@ -233,6 +240,7 @@ export class ReplayPlayer {
     const i = this.frameAt(this.t), f0 = F[i], f1 = F[Math.min(F.length - 1, i + 1)];
     const span = (f1.t - f0.t) / 100, a = span > 0 && span < .5 ? Math.max(0, Math.min(1, (this.t - f0.t / 100) / span)) : 0;
     const v = this.view, h = this.rep.header;
+    v.time = this.t; for (const r of v.radio) r.t -= dt; v.radio = v.radio.filter(r => r.t > 0);
     v.phase = PHASES[f0.ph]; v.round = f0.r; v.timer = f0.tm / 10 - a * span; v.score = f0.s; v.atkTeam = f0.at;
     const N = 13;
     v.ents.forEach((e, k) => {
@@ -302,6 +310,10 @@ export class ReplayPlayer {
       case 'defusing': sfx.defuseStart(.6); break;
       case 'go': this.onBanner('GO GO GO!', `Round ${v.round}`, '#39b98a', 1.2); sfx.go(); break;
       case 'plan': this.applyPlan(d[0]); break;
+      case 'rnd': resetTiles(); break;
+      case 'door': setTile(d[0], d[1], d[2] ? 'o' : 'd'); if (vol((d[0] + .5) * 64, (d[1] + .5) * 64) > .15) sfx.door(vol((d[0] + .5) * 64, (d[1] + .5) * 64), !!d[2]); break;
+      case 'break': { setTile(d[0], d[1], ','); const x = (d[0] + .5) * 64, y = (d[1] + .5) * 64; R.burst(x, y, 16, '#c98a4b', 380, 9, .6); sfx.splinter(Math.max(.25, vol(x, y))); break; }
+      case 'radio': { const e = E(d[0]); if (e) { v.radio.push({ e, team: d[2], text: d[1], t: 5 }); if (v.radio.length > 6) v.radio.shift(); } break; }
       case 'roundend': { const [w, reason, s0, s1, mvp] = d; const why = { wipe: 'Team eliminated', time: 'Time ran out', defused: 'Charge defused', exploded: 'Charge detonated' }[reason];
         this.onBanner(w === 0 ? 'BLUE WINS THE ROUND' : 'RED WINS THE ROUND', `${why} · ${s0} – ${s1}`, w === 0 ? '#3aa8ff' : '#ff4d6a', 3, mvp); break; }
     }

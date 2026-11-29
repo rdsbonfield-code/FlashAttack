@@ -210,6 +210,7 @@ export class Renderer {
   burst(x, y, n, color, speed = 220, size = 6, life = .4) { for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = rand(.3, 1) * speed; this.add({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color, size: size * rand(.6, 1.2), life: life * rand(.6, 1.2) }); } }
   ring(x, y, r, color, life = .4, width = 10) { this.add({ kind: 'ring', x, y, size: r, color, life, width }); }
   text(x, y, text, color, size = 26) { this.add({ kind: 'text', x, y, vy: -70, text, color, size, life: .8, drag: 1.5 }); }
+  say(text, color = '#fff36b', size = 30, dur = 1.8) { this.callout = { text: text.toUpperCase(), color, size, t: dur, max: dur }; }
   showBanner(text, sub, color, dur = 2.4) { this.banner = { text, sub, color, t: 0, dur }; }
 
   txt(str, x, y, size, fill = '#fff', align = 'center', sw = .22) {
@@ -709,6 +710,17 @@ export class Renderer {
     else if (g.mode === 'retake') topLine = `ROUND ${g.round}  ·  RETAKES  ·  ${myRole === 'atk' ? 'HOLD' : 'RETAKE'} ${b.site || ''}  ·  ${currentMap.name.toUpperCase()}`;
     else topLine = `ROUND ${g.round}  ·  ${(myRole === 'atk' ? 'RAIDERS' : 'GUARDS') + '  ·  ' + planLabel(g, p.team) + '  ·  ' + currentMap.name.toUpperCase()}`;
     this.txt(topLine, cx, y0 + 54 * u, 11 * u, '#fff', 'center', .3);
+    // announcer callout: big slanted text under the scoreboard
+    if (this.callout) {
+      const co = this.callout; co.t -= dt;
+      if (co.t <= 0) this.callout = null;
+      else {
+        const age = co.max - co.t, pop = Math.min(1, age / .12), fade = Math.min(1, co.t / .35);
+        c.save(); c.globalAlpha = fade; c.translate(cx, y0 + 92 * u); c.rotate(-.04); c.scale(.6 + .4 * pop, .6 + .4 * pop);
+        this.txt(co.text, 0, 0, co.size * u, co.color, 'center', .26);
+        c.restore();
+      }
+    }
     // respawn countdown
     if (g.cfg.respawn && !p.alive && p.respawnAt != null && !g.over) this.txt(`RESPAWN IN ${Math.max(1, Math.ceil(p.respawnAt - g.time))}`, cx, H * .62, 26 * u, '#fff36b');
 
