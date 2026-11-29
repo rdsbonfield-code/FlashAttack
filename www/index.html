@@ -194,7 +194,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 #open-settings { position: static !important; }
 .home { flex: 1; display: flex; align-items: center; justify-content: center; gap: clamp(10px, 4vw, 50px); width: 100%; z-index: 1; }
 .home-left { display: flex; flex-direction: column; align-items: center; gap: clamp(6px, 2vh, 14px); }
-.home .logo { font-size: clamp(40px, 15vh, 104px); }
+.home .logo { font-size: clamp(34px, 12.5vh, 96px); }
 .playbtn { font-size: clamp(26px, 8vh, 44px); padding: 10px 70px 14px; }
 .mbtn { font-size: clamp(12px, 3.4vh, 17px); padding: 7px 16px 9px; border-radius: 12px; background: #5a43d6; border: 3px solid var(--ink); box-shadow: 0 3px 0 var(--ink); }
 .mbtn:active { transform: translateY(2px); box-shadow: none; }
@@ -288,6 +288,13 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 .ir-tag span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #fff; margin-right: 6px; animation: hintp .6s infinite alternate; }
 .ir-bar { position: absolute; left: 50%; transform: translateX(-50%); top: calc(52px + var(--sat)); width: 200px; height: 5px; border-radius: 3px; background: rgba(26,19,51,.6); overflow: hidden; } .ir-bar i { display: block; height: 100%; background: #fff36b; }
 .ir-skip { position: absolute; right: calc(14px + var(--sar)); bottom: calc(14px + var(--sab)); font-size: 15px; padding: 8px 16px 10px; border-radius: 12px; border: 3px solid var(--ink); background: rgba(26,19,51,.85); box-shadow: 0 3px 0 var(--ink); }
+/* live matches strip on the home screen */
+.live-strip { width: 100%; display: flex; justify-content: safe center; gap: 6px; overflow-x: auto; padding: 4px 2px 0; z-index: 1; scrollbar-width: none; } .live-strip::-webkit-scrollbar { display: none; }
+.lv { flex: none; display: flex; flex-direction: column; gap: 0; padding: 2px 8px 3px; border-radius: 10px; border: 3px solid var(--ink); background: rgba(26,19,51,.7); text-align: left; font-family: system-ui, sans-serif; font-weight: 800; }
+.lv .h { font-size: 8px; color: #ff9aa8; white-space: nowrap; } .lv .h::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d6a; margin-right: 4px; animation: lvBlink 1s infinite; } @keyframes lvBlink { 50% { opacity: .25; } }
+.lv.fin .h { color: #d9d0ff; } .lv.fin .h::before { background: #8f88b0; animation: none; }
+.lv .s { font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 11.5px; white-space: nowrap; color: #fff; } .lv .s i { font-style: normal; color: var(--gold); padding: 0 4px; }
+#rv.live #rv-bar, #rv.live #rv-time, #rv.live #rv-speed { display: none; }
 /* buy screen: teammates */
 .bmates { display: flex; gap: 6px; align-items: center; width: min(760px, 100%); }
 .bm-l { font-size: 13px; color: #d9d0ff; }
@@ -517,6 +524,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
     <div class="coins stroke" id="home-coins"></div>
     <button id="open-settings" class="stroke" aria-label="Settings">⚙</button>
   </div>
+  <div class="live-strip" id="live-strip"></div>
   <div class="home">
     <div class="home-left">
       <div class="logo">FLASH<span>ATTACK</span></div>

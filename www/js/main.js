@@ -11,6 +11,7 @@ import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from 
 import { initStore } from './store.js';
 import { Recorder, ReplayPlayer, store as replayStore, cutClip } from './replay.js';
 import { SpecHud } from './spectator.js';
+import { LIVE, tickLive, mapName, watchStart, watchRound, watchEnd, LivePlayer } from './live.js';
 import { buildSummary, showSummary, showHistory } from './postgame.js';
 import { loadMap } from './game.js';
 import { P, recordMatch, recordQuit, resetProfile, levelInfo, rankFor, weaponName, saveProfile } from './profile.js';
@@ -499,6 +500,7 @@ async function openReplay(kind, id, title) {
   syncReplayUI();
 }
 function closeReplay() {
+  if (replayer && replayer.live) { const g = replayer.view; watchEnd(replayer.match.id, g.over ? g.winner : null); $('rv').classList.remove('live'); }
   $('spec').classList.add('hidden'); replayer = null; R.banner = null; R.mvp = null; R.fx.length = 0;
   $('rv').classList.add('hidden');
   if (game) { loadMap(game.map); R.loadMap(); }
@@ -1036,6 +1038,39 @@ for (const b of $('ht-kind').children) b.addEventListener('click', () => { sfx.c
 $('pf-heat').addEventListener('click', () => { sfx.click(); renderHeat(); $('heat').classList.remove('hidden'); });
 $('ht-back').addEventListener('click', () => { sfx.click(); $('heat').classList.add('hidden'); });
 
+// ---------- live matches ----------
+const shortName = n => n.split(' ').pop().toUpperCase();
+function renderLive() {
+  const list = tickLive(), now = Date.now();
+  $('live-strip').innerHTML = list.map(m => {
+    const [A, B] = m.teams, fin = m.over, left = Math.max(0, Math.ceil((m.next - now) / 1000));
+    const head = fin ? `FINAL · ${mapName(m.map).toUpperCase()}` : `LIVE · ${mapName(m.map).toUpperCase()} · ${m.ot ? 'OT ' : 'R'}${m.round}${m.watching ? '' : ` · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}`;
+    return `<button class="lv${fin ? ' fin' : ''}" data-id="${m.id}"><span class="h">${head}</span><span class="s">${shortName(A.name)}<i>${m.score[0]}–${m.score[1]}</i>${shortName(B.name)}</span></button>`;
+  }).join('');
+}
+$('live-strip').addEventListener('click', e => {
+  const b = e.target.closest('.lv'); if (!b) return;
+  const m = LIVE.matches.find(x => x.id === +b.dataset.id); if (!m) return;
+  if (m.over) { sfx.deny(); return; }
+  unlock(); sfx.click(); openLive(m);
+});
+function openLive(m) {
+  watchStart(m.id);
+  rvReturn = { end: false };
+  $('menu').classList.add('hidden'); $('btns').classList.add('hidden');
+  replayer = new LivePlayer(m, { R, sfx,
+    onBanner: (t, sub, col, dur, mvp) => { R.showBanner(t, sub, col, dur); if (mvp) { const [name, line] = mvp.split('|'); R.mvp = { name, team: 0, line }; if (R.banner) R.banner.mvp = true; } else R.mvp = null; },
+    onRound: (score, round, ot) => watchRound(m.id, score, round, ot),
+    onEnd: w => { watchEnd(m.id, w); const W = m.teams[w]; R.showBanner(`${W.name.toUpperCase()} WIN`, `${m.score[0]}–${m.score[1]} · ${mapName(m.map)}`, w === 0 ? '#3aa8ff' : '#ff4d6a', 6); } });
+  R.loadMap();
+  $('rv-title').textContent = `● LIVE · ${m.teams[0].name} vs ${m.teams[1].name} · ${mapName(m.map)}`;
+  $('rv-marks').innerHTML = '';
+  $('rv').classList.add('live'); $('rv').classList.remove('hidden');
+  specHud.update(replayer.view, { focus: replayer.subject, kd: replayer.kd, names: replayer.rep.header.teamNames });
+  syncReplayUI();
+}
+let liveT = 0;
+
 // ---------- instant replay ----------
 // After a round: your multi-kill if you got one, otherwise the kill that ended the round.
 let ir = null, irPending = null;
@@ -1266,6 +1301,7 @@ function frame(now) {
   }
   else {
     menuMusicT -= dt; if (menuMusicT <= 0) { menuMusicT = .5; updateMusic(); }
+    liveT -= dt; if (liveT <= 0 && !$('menu').classList.contains('hidden')) { liveT = 1; renderLive(); }
     if (!replayer && !$('menu').classList.contains('hidden')) { heroAng += dt * .9; R.preview($('home-hero'), lookOf(), 0, heroAng); } // your trooper slowly turns on the home screen
   }
   requestAnimationFrame(frame);
