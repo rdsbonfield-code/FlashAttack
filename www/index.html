@@ -423,11 +423,11 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 .sp-top { position: absolute; top: calc(6px + var(--sat)); left: 50%; transform: translateX(-50%); display: flex; align-items: stretch; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; box-shadow: 0 4px 0 var(--ink); }
 .sp-team { display: flex; align-items: center; gap: 6px; padding: 0 8px; color: #fff; }
 .sp-team.t0 { background: linear-gradient(90deg, #1f6fd1, #3aa8ff); } .sp-team.t1 { background: linear-gradient(90deg, #ff4d6a, #c4264a); }
-.sp-name { font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 13px; max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-side { font-size: 10px; color: rgba(255,255,255,.85); }
+.sp-name { font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 13px; max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-side { color: rgba(255,255,255,.9); }
 .sp-id { display: flex; flex-direction: column; justify-content: center; line-height: 1.1; } .sp-team.t1 .sp-id { align-items: flex-end; }
-.sp-line { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-.sp-team .sp-cash { font-size: 9px; color: #c8ffd9; white-space: nowrap; }
+.sp-sub { font-size: 9px; white-space: nowrap; }
+.sp-team .sp-cash { color: #c8ffd9; }
 .sp-score { font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 21px; min-width: 22px; text-align: center; }
 .sp-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; background: #1a1333; padding: 2px 12px; min-width: 76px; }
 .sp-round, .sp-stage { font-size: 9px; color: #d9d0ff; } .sp-stage { color: #ff9aa8; min-height: 1px; }
@@ -452,7 +452,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 .sp-c4 { flex: none; font-size: 8px; padding: 1px 3px; border-radius: 4px; background: #ff9d2e; color: #1a1333; } .sp-gear .sp-cash { flex: none; font-size: 8.5px; color: #8dffb0; }
 #rv-hud.off { opacity: .5; }
 @media (max-width: 780px) {
-  .sp-side { font-size: 9px; } .sp-team .sp-cash { font-size: 8px; } .sp-gun { visibility: hidden; } .sp-name { max-width: 70px; font-size: 12px; }
+  .sp-sub { font-size: 8px; } .sp-gun { visibility: hidden; } .sp-name { max-width: 120px; font-size: 12px; }
   .sp-col { top: calc(48px + var(--sat)); gap: 3px; } .sp-p { padding-top: 2px; padding-bottom: 2px; } .sp-hp { height: 11px; margin: 1px 0; }
 }
 .rv-modes { display: flex; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; }
