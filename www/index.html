@@ -41,6 +41,8 @@ button { font-family: inherit; color: #fff; border: 0; cursor: pointer; touch-ac
 #b-swap   { right: calc(14px + var(--sar) + clamp(58px, 15.5vh, 90px)); top: 22%; background: #6c7cff; }
 #b-flash  { right: calc(14px + var(--sar)); top: calc(30% - clamp(58px, 15.5vh, 90px)); background: #e9f6ff; color: var(--ink); }
 #b-frag   { right: calc(14px + var(--sar) + clamp(58px, 15.5vh, 90px)); top: calc(22% - clamp(58px, 15.5vh, 90px)); background: #5fd068; }
+#b-molly  { background: #ff7a1a; }
+#b-molly b { font-size: 1.3em; }
 .rb.aiming { transform: scale(1.12); box-shadow: 0 0 0 4px #fff36b, 0 4px 0 var(--ink); }
 #b-act { position: absolute; left: 50%; bottom: calc(22% + var(--sab)); transform: translateX(-50%); background: var(--gold); font-size: clamp(18px, 5vh, 28px); padding: 12px 34px 16px; animation: pulse .7s infinite alternate; }
 #b-act.down { background: #ff9d2e; }
@@ -116,6 +118,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <button id="b-buy" class="btn stroke hidden">BUY</button>
   <button id="b-flash" class="rb"><b>✦</b>FLASH<span class="cnt">0</span></button>
   <button id="b-frag" class="rb stroke"><b>●</b>FRAG<span class="cnt">0</span></button>
+  <button id="b-molly" class="rb stroke"><b>🔥</b>MOLLY<span class="cnt">0</span></button>
   <button id="b-reload" class="rb stroke" data-press="reload"><b>↻</b>RELOAD</button>
   <button id="b-swap" class="rb stroke" data-press="swap"><b>⇄</b>SWAP</button>
   <button id="b-act" class="btn stroke hidden">PLANT</button>
@@ -134,7 +137,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 <div id="buy" class="screen hidden">
   <h2 class="stroke">GEAR UP &nbsp;<span class="cash" id="buy-cash">$800</span></h2>
   <div class="plan stroke" id="buy-plan"></div>
-  <div class="cards" id="cards"></div>
+  <div class="cards" id="cards" style="grid-template-columns: repeat(5, minmax(0, 1fr))"></div>
   <div class="row" style="gap: 14px">
     <button class="btn violet stroke" id="buy-undo">↶ UNDO</button>
     <button class="btn blue stroke" id="buy-close">READY!</button>
@@ -148,7 +151,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
     <button class="btn red stroke" id="play-atk">RAID<small>start attacking</small></button>
     <button class="btn blue stroke" id="play-def">GUARD<small>start defending</small></button>
   </div>
-  <div class="how">Left thumb moves · right thumb aims, drag further to fire · quick-tap right side for a snap shot<br>Keyboard: WASD + mouse · R reload · Q swap · F flash · G frag · E plant / defuse · B buy</div>
+  <div class="how">Left thumb moves · right thumb: drag to aim + fire, tap for one shot · grenades: tap to throw ahead, drag to aim<br>Keyboard: WASD + mouse · R reload · Q swap · F flash · G frag · H molotov · E plant / defuse · B buy</div>
 </div>
 
 <div id="end" class="screen hidden">

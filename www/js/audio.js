@@ -52,6 +52,8 @@ export const sfx = {
       o.connect(g); g.connect(master); o.start(t); o.stop(t + 2.7);
     }
   },
+  ignite(vol = 1) { noise(.1, .4 * vol, 4500, 2, 'bandpass'); tone('triangle', 2600, 1700, .08, .12 * vol); noise(.8, .35 * vol, 700, .8, 'lowpass', .05); },
+  crackle(vol = 1) { if (vol < .05) return; noise(.04, .14 * vol, 1500 + Math.random() * 2500, 3, 'bandpass'); },
   boom(vol = 1, big = false) { noise(big ? 1.4 : .6, .9 * vol, big ? 500 : 800); tone('sine', 120, 30, big ? 1.2 : .5, .6 * vol); },
   beep(vol = 1) { tone('square', 1250, 1250, .07, .13 * vol); },
   planted() { tone('square', 440, 440, .12, .2); tone('square', 330, 330, .12, .2, .14); tone('square', 220, 220, .25, .2, .28); },

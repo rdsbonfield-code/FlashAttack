@@ -221,6 +221,32 @@ export class Renderer {
     for (const d of this.decals) { c.globalAlpha = .5; c.fillStyle = d.color; c.beginPath(); c.ellipse(d.x, d.y, d.r, d.r * .8, d.a, 0, 7); c.fill(); }
     c.globalAlpha = 1;
 
+    // molotov fire: one continuous glowing patch, then teardrop flames that flicker on every burning tile
+    for (const f of g.fires) {
+      const life = Math.max(0, Math.min(1, f.t / .7, (f.max - f.t) / .2));
+      c.globalAlpha = .42 * life; c.fillStyle = '#ff6a1a';
+      for (const cell of f.list) { rr(c, cell.x * TILE - 4, cell.y * TILE - 4, TILE + 8, TILE + 8, 22); c.fill(); }
+      c.globalAlpha = .3 * life; c.fillStyle = '#ffb020';
+      for (const cell of f.list) { rr(c, cell.x * TILE + 10, cell.y * TILE + 10, TILE - 20, TILE - 20, 14); c.fill(); }
+      const flame = (x, y, w, h, col) => {
+        c.fillStyle = col; c.beginPath(); c.moveTo(x, y - h);
+        c.bezierCurveTo(x + w * .9, y - h * .45, x + w, y, x, y);
+        c.bezierCurveTo(x - w, y, x - w * .9, y - h * .45, x, y - h); c.fill();
+      };
+      for (const cell of f.list) {
+        const px = cell.x * TILE, py = cell.y * TILE, h0 = (cell.x * 7 + cell.y * 13 + f.seed) % 10;
+        for (let k = 0; k < 2; k++) {
+          const s = (h0 + k * 4.7) % 10, fl = .7 + .3 * Math.sin(this.t * 11 + s * 2.3 + k * 1.7);
+          const fx = px + 16 + (s * 37 + k * 17) % 32, fy = py + 34 + (s * 23) % 22;
+          c.globalAlpha = .95 * life; c.lineWidth = 3; c.strokeStyle = 'rgba(122,29,10,.55)';
+          flame(fx, fy, 10 * fl + 3, 30 * fl + 6, '#ff4d1a'); c.stroke();
+          flame(fx, fy - 1, 6 * fl + 2, 19 * fl + 4, '#ffb020');
+          flame(fx, fy - 2, 3 * fl + 1, 9 * fl + 2, '#fff6a8');
+        }
+      }
+      c.globalAlpha = 1;
+    }
+
     const b = g.bomb;
     if (b.state === 'dropped') { this.charge(b.x, b.y + Math.sin(this.t * 4) * 3, 0, false); }
     if (b.state === 'planted' || b.state === 'defused') this.charge(b.x, b.y, b.pulse || 0, b.state === 'planted');
@@ -228,7 +254,7 @@ export class Renderer {
     // grenades
     for (const n of g.nades) {
       c.save(); c.translate(n.x, n.y); c.rotate(n.spin);
-      c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : '#5fd068';
+      c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#b5651d' : '#5fd068';
       rr(c, -7, -9, 14, 18, 5); c.fill(); c.stroke(); c.fillStyle = '#39344f'; c.fillRect(-4, -12, 8, 4);
       c.restore();
     }
@@ -262,12 +288,12 @@ export class Renderer {
       c.restore(); c.globalAlpha = 1;
     }
     if (pv && pv.alive && ui.nadeAim) {
-      const n = ui.nadeAim, T = n.type === 'flash' ? 1.15 : 1.5, dx = Math.cos(n.ang), dy = Math.sin(n.ang);
+      const n = ui.nadeAim, T = n.type === 'flash' ? 1.15 : n.type === 'molly' ? 1 : 1.5, dx = Math.cos(n.ang), dy = Math.sin(n.ang);
       const want = 820 * n.power * (1 - Math.exp(-1.7 * T)) / 1.7, d = Math.max(0, Math.min(want, raycast(pv.x, pv.y, dx, dy, want) - 14));
-      const lx = pv.x + dx * d, ly = pv.y + dy * d, col = n.type === 'flash' ? '#eafcff' : '#8dffb0';
+      const lx = pv.x + dx * d, ly = pv.y + dy * d, col = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#ffb020' : '#8dffb0';
       c.fillStyle = col; c.globalAlpha = .85;
       for (let s = 30; s < d - 10; s += 26) { c.beginPath(); c.arc(pv.x + dx * s, pv.y + dy * s, 5, 0, 7); c.fill(); }
-      c.globalAlpha = .25; c.beginPath(); c.arc(lx, ly, n.type === 'flash' ? 110 : 150, 0, 7); c.fill();
+      c.globalAlpha = .25; c.beginPath(); c.arc(lx, ly, n.type === 'flash' ? 110 : n.type === 'molly' ? RULES.fireRadius : 150, 0, 7); c.fill();
       c.globalAlpha = .9; c.lineWidth = 5; c.strokeStyle = col; c.setLineDash([14, 10]); c.stroke(); c.setLineDash([]);
       c.globalAlpha = 1;
     }
@@ -398,7 +424,7 @@ export class Renderer {
     let fy = 14 * u + sat;
     for (const f of g.feed) {
       const a = Math.min(1, f.t); c.globalAlpha = a;
-      const wn = f.wid === 'frag' ? 'Frag' : f.wid === 'charge' ? 'Charge' : (WEAPONS[f.wid] ? WEAPONS[f.wid].name : '');
+      const wn = f.wid === 'frag' ? 'Frag' : f.wid === 'molly' ? 'Fire' : f.wid === 'charge' ? 'Charge' : (WEAPONS[f.wid] ? WEAPONS[f.wid].name : '');
       const right = W - 12 * u - (ui.safeRight || 0);
       c.font = `${13 * u}px ${FONT}`;
       const wb = c.measureText(f.b).width, ww = c.measureText(` ▸ ${wn} ▸ `).width, wa = c.measureText(f.a).width;

@@ -13,6 +13,7 @@ export const ITEMS = {
   vest:  { name: 'Vest',  desc: 'Soaks 40% damage',  price: 650 },
   flash: { name: 'Flash', desc: 'Blinds on sight',   price: 250, max: 2 },
   frag:  { name: 'Frag',  desc: 'Big boom',          price: 350, max: 1 },
+  molly: { name: 'Molotov', desc: 'Burns an area 6s', price: 400, max: 1 },
   kit:   { name: 'Kit',   desc: 'Defuse 2x faster',  price: 400 },
 };
 
@@ -36,6 +37,9 @@ export const RULES = {
   lossMax: 3100,
   plantReward: 300,
   speed: 235,
+  fireTime: 6,      // seconds a molotov burns
+  fireDps: 36,      // damage per second while standing in it
+  fireRadius: 118,
 };
 
 export const BOT_NAMES = ['Pixel', 'Mango', 'Bolt', 'Nori', 'Zuzu', 'Waffle', 'Tango', 'Echo', 'Biscuit', 'Juno', 'Rook', 'Sprout'];

@@ -5,9 +5,10 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 
 - Three maps, picked at random each match (never the same one twice in a row): **Dustbowl**, **Frostbite** and **Jungle Ruins**. Raiders walk about the same distance to either site on every map, and neither route runs past the other site
 - 5-second team vote at the start of every round: **economy** (eco / partial / full buy) and **tactic** — raiders pick Push A, Push B, Split or Fake; guards pick Even split, Stack A, Stack B, All A, All B or Mid lurk. Bots on your team follow the result; the enemy bots choose their own plan. Votes are tallied per player (ties broken at random), so more human players could be plugged in later — there is no online multiplayer yet. Keyboard: 1–3 economy, 4+ tactic
-- Round economy with a buy phase (with undo): SMG, shotgun, rifle, sniper, vest, flashbangs, frags, defuse kit
+- Round economy with a buy phase (with undo): SMG, shotgun, rifle, sniper, vest, flashbangs, frags, molotovs, defuse kit
 - Line-of-sight fog of war — you only see enemies you actually have eyes on
 - Flashbangs that white out your screen (look away to soften them) and blind bots too
+- Molotovs ($400) that set the floor alight for 6 seconds (~36 damage a second, stopped by walls and water, no team damage); bots route around fire and wait for it to burn out
 - Bots that path-find, push sites, plant, rotate, defuse, strafe and throw grenades
 - Twin-stick touch controls (drag to stream fire, tap for single shots where you're walking, aimable grenades) with light aim assist on drags; keyboard + mouse for desktop
 - Everything is drawn in code and all sound is synthesized — no art or audio assets
@@ -18,7 +19,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 |---|---|---|
 | Move | left thumb | WASD |
 | Fire | right half: **drag** a direction to aim and fire continuously at the gun's rate · **tap** for one shot the way you're facing · press and hold without dragging to keep firing that way | mouse aims, hold left button |
-| Flash / frag | **tap** the button to throw the way you're facing at a set power · **press, drag and release** to throw in that direction (drag further = throw further, with a landing preview) | F / G (thrown toward the cursor) |
+| Flash / frag / molotov | **tap** the button to throw the way you're facing at a set power · **press, drag and release** to throw in that direction (drag further = throw further, with a landing preview) | F / G / H (thrown toward the cursor) |
 | Reload / swap | buttons | R / Q |
 | Plant / defuse | hold the button that appears | hold E |
 | Buy menu (buy phase) | BUY | B |

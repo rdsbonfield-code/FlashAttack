@@ -73,7 +73,7 @@ function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.r
 export class Game {
   constructor(emit) {
     this.emit = emit || (() => {});
-    this.ents = []; this.bullets = []; this.nades = [];
+    this.ents = []; this.bullets = []; this.nades = []; this.fires = [];
     this.score = [0, 0]; this.round = 0; this.lossStreak = [0, 0];
     this.atkTeam = 0; this.phase = 'menu'; this.timer = 0; this.time = 0;
     this.bomb = { state: 'none', x: 0, y: 0, t: 0, carrier: null, site: null };
@@ -94,7 +94,7 @@ export class Game {
         id: id++, team, isPlayer, name: isPlayer ? 'You' : names.pop(), r: 20,
         x: 0, y: 0, vx: 0, vy: 0, ang: 0, hp: 100, armor: 0, alive: true,
         slots: [null, { id: 'pip', mag: WEAPONS.pip.mag }], cur: 1,
-        fireT: 0, reloadT: 0, swapT: 0, flash: 0, frag: 0, kit: false, blindT: 0, blindMax: 1,
+        fireT: 0, reloadT: 0, swapT: 0, flash: 0, frag: 0, molly: 0, kit: false, blindT: 0, blindMax: 1,
         money: RULES.startMoney, kills: 0, deaths: 0, actT: 0, acting: null,
         hitT: 0, recoil: 0, walk: 0, ai: isPlayer ? null : {},
       };
@@ -110,13 +110,13 @@ export class Game {
 
   resetGear(e, full) {
     e.slots = [null, { id: 'pip', mag: WEAPONS.pip.mag }]; e.cur = 1;
-    e.armor = 0; e.flash = 0; e.frag = 0; e.kit = false;
+    e.armor = 0; e.flash = 0; e.frag = 0; e.molly = 0; e.kit = false;
     if (full) e.money = RULES.startMoney;
   }
 
   newRound() {
     this.round++;
-    this.bullets.length = 0; this.nades.length = 0;
+    this.bullets.length = 0; this.nades.length = 0; this.fires = [];
     this.intel = null; this.retake = false; this.claimed = new Set();
     for (const e of this.ents) e.buyLog = [];
     for (const role of ['atk', 'def']) {
@@ -205,7 +205,7 @@ export class Game {
     if (!this.canBuy(e, id)) return false;
     const w = WEAPONS[id];
     // remember everything this purchase changes so it can be undone during the buy phase
-    (e.buyLog || (e.buyLog = [])).push({ id, money: e.money, slot0: e.slots[0] && { ...e.slots[0] }, cur: e.cur, armor: e.armor, kit: e.kit, flash: e.flash, frag: e.frag });
+    (e.buyLog || (e.buyLog = [])).push({ id, money: e.money, slot0: e.slots[0] && { ...e.slots[0] }, cur: e.cur, armor: e.armor, kit: e.kit, flash: e.flash, frag: e.frag, molly: e.molly });
     e.money -= (w || ITEMS[id]).price;
     if (w) { e.slots[0] = { id, mag: w.mag }; e.cur = 0; e.reloadT = 0; }
     else if (id === 'vest') e.armor = 50;
@@ -227,6 +227,7 @@ export class Game {
     if (eco === 'partial') { if (Math.random() < .4) this.buy(e, 'flash'); return; }
     if (Math.random() < .6) this.buy(e, 'flash');
     if (Math.random() < .4) this.buy(e, 'frag');
+    if (Math.random() < .35) this.buy(e, 'molly');
     if (Math.random() < .5) this.buy(e, 'kit');
   }
   canUndo(e) { return this.phase === 'buy' && e.alive && !!(e.buyLog && e.buyLog.length); }
@@ -234,7 +235,7 @@ export class Game {
     if (!this.canUndo(e)) return null;
     const s = e.buyLog.pop();
     e.money = s.money; e.slots[0] = s.slot0; e.cur = s.slot0 ? s.cur : 1;
-    e.armor = s.armor; e.kit = s.kit; e.flash = s.flash; e.frag = s.frag; e.reloadT = 0;
+    e.armor = s.armor; e.kit = s.kit; e.flash = s.flash; e.frag = s.frag; e.molly = s.molly; e.reloadT = 0;
     if (e.isPlayer) this.emit('undo', { id: s.id });
     return s.id;
   }
@@ -263,6 +264,7 @@ export class Game {
     this.separate();
     this.stepBullets(dt);
     this.stepNades(dt);
+    this.stepFires(dt);
     this.stepBomb(dt);
 
     if (this.phase === 'live') this.checkWin();
@@ -405,7 +407,7 @@ export class Game {
   // ---------- grenades ----------
   throwNade(e, type, power, ang = e.ang) {
     const s = 820 * Math.max(.35, Math.min(1, power));
-    this.nades.push({ type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: type === 'flash' ? 1.15 : 1.5, owner: e, spin: 0 });
+    this.nades.push({ type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: type === 'flash' ? 1.15 : type === 'molly' ? 1 : 1.5, owner: e, spin: 0 });
     this.emit('throw', { e, type });
   }
   stepNades(dt) {
@@ -420,7 +422,7 @@ export class Game {
         if (opaque(Math.floor(n.x / TILE), Math.floor(ny / TILE))) { n.vy *= -.55; this.emit('bounce', n); } else n.y = ny;
       }
       n.t -= dt;
-      if (n.t <= 0) { this.nades.splice(i, 1); n.type === 'flash' ? this.flashBang(n) : this.fragBoom(n); }
+      if (n.t <= 0) { this.nades.splice(i, 1); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : this.fragBoom(n); }
     }
   }
   flashBang(n) {
@@ -438,6 +440,39 @@ export class Game {
     }
     this.emit('flash', { x: n.x, y: n.y, hit });
   }
+  // ---------- molotov fire ----------
+  // Burns the floor tiles around where it lands that it can "see" (no burning through walls or on water).
+  ignite(n) {
+    const R = RULES.fireRadius, cells = new Set(), list = [];
+    const cx = Math.floor(n.x / TILE), cy = Math.floor(n.y / TILE);
+    for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) {
+      const t = tileAt(x, y); if (t === '#' || t === 'c' || t === 'w') continue;
+      const px = (x + .5) * TILE, py = (y + .5) * TILE;
+      if (Math.hypot(px - n.x, py - n.y) > R + TILE * .35 || !los(n.x, n.y, px, py)) continue;
+      cells.add(x + ',' + y); list.push({ x, y });
+    }
+    const f = { x: n.x, y: n.y, t: RULES.fireTime, max: RULES.fireTime, owner: n.owner, cells, list, tick: 0, seed: Math.random() * 100 };
+    if (list.length) this.fires.push(f);
+    for (const e of this.ents) if (e.ai) e.ai.repathT = 0; // bots re-route around it
+    this.emit('ignite', f);
+  }
+  fireAt(x, y) { const k = Math.floor(x / TILE) + ',' + Math.floor(y / TILE); return this.fires.find(f => f.cells.has(k)) || null; }
+  fireCell(tx, ty) { const k = tx + ',' + ty; return this.fires.some(f => f.cells.has(k)); }
+  stepFires(dt) {
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const f = this.fires[i]; f.t -= dt; f.tick -= dt;
+      if (f.tick <= 0) {
+        f.tick += .25;
+        for (const e of this.ents) {
+          if (!e.alive || (e.team === f.owner.team && e !== f.owner)) continue; // no team damage, like frags
+          if (!f.cells.has(Math.floor(e.x / TILE) + ',' + Math.floor(e.y / TILE))) continue;
+          this.hurt(e, RULES.fireDps * .25 * (e === f.owner ? .5 : 1), f.owner, 'molly');
+        }
+      }
+      if (f.t <= 0) { this.fires.splice(i, 1); for (const e of this.ents) if (e.ai) e.ai.repathT = 0; }
+    }
+  }
+
   fragBoom(n) {
     const R = 230;
     for (const e of this.ents) {

@@ -14,6 +14,7 @@ let game = null, viewer = null, buyOpen = false, sideSwapped = false;
 const ui = { viewer: null, sticks: [input.move, input.aim], fire: input.aim, safeTop: 0, safeLeft: 0, safeRight: 0, safeBottom: 0, fireHome: null, aimLine: null, nadeAim: null, nadeStick: null, touch: false };
 input.bindNade($('b-flash'), 'flash');
 input.bindNade($('b-frag'), 'frag');
+input.bindNade($('b-molly'), 'molly');
 
 // Right-thumb cluster: the fire button sits bottom-right, the rest arc around it
 function layoutButtons() {
@@ -24,6 +25,7 @@ function layoutButtons() {
     const b = $(id); Object.assign(b.style, { width: size + 'px', height: size + 'px', left: (fx + dx * u - size / 2) + 'px', top: (fy + dy * u - size / 2) + 'px', right: 'auto', bottom: 'auto' });
   };
   place('b-frag', -114, -6);
+  place('b-molly', -158, -92);
   place('b-flash', -82, -88);
   place('b-reload', 4, -114);
   place('b-swap', 80, -86);
@@ -95,6 +97,12 @@ function onEvent(type, d) {
       R.add({ x: d.x, y: d.y, size: 60, grow: 3, color: 'rgba(255,255,255,.8)', life: .25 });
       const got = viewer && d.hit.includes(viewer);
       sfx.flash(Math.max(.25, vol(d.x, d.y)), got); if (got && viewer === p) buzz(80);
+      break;
+    }
+    case 'ignite': {
+      const v = vol(d.x, d.y);
+      R.ring(d.x, d.y, RULES.fireRadius, '#ffb020', .4, 16); R.burst(d.x, d.y, 16, '#ff9d2e', 300, 8, .5); R.burst(d.x, d.y, 6, '#bfe8ff', 200, 4, .3);
+      sfx.ignite(Math.max(.2, v)); R.shake = Math.max(R.shake, 4 * v);
       break;
     }
     case 'boom': {
@@ -271,19 +279,21 @@ function frame(now) {
     const np = p.alive ? input.nadePreview(p) : null;
     ui.nadeAim = np && p[np.type] > 0 ? np : null;
     ui.nadeStick = input.nade ? { ox: input.nade.cx, oy: input.nade.cy, dx: input.nade.dx, dy: input.nade.dy } : null;
-    for (const id of ['flash', 'frag']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
+    for (const id of ['flash', 'frag', 'molly']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
     game.update(dt);
     R.draw(game, ui, dt);
 
     uiT -= dt;
     if (uiT <= 0) {
       uiT = .1;
+      // fire crackle from the closest burning patch
+      if (game.fires.length) { let best = 0; for (const f of game.fires) best = Math.max(best, vol(f.x, f.y)); if (Math.random() < .8) sfx.crackle(best); }
       tickVote();
       const act = $('b-act'), can = p.alive && game.phase === 'live' && (game.canPlant(p) ? 'PLANT' : game.canDefuse(p) ? 'DEFUSE' : null);
       act.classList.toggle('hidden', !can); if (can) act.textContent = can; else input.actionHeld = false;
       $('b-buy').classList.toggle('hidden', !(game.phase === 'buy' && !buyOpen));
       if (game.phase !== 'buy' && buyOpen) openBuy(false);
-      for (const id of ['flash', 'frag']) { const b = $('b-' + id); b.classList.toggle('off', !p[id]); b.querySelector('.cnt').textContent = p[id]; }
+      for (const id of ['flash', 'frag', 'molly']) { const b = $('b-' + id); b.classList.toggle('off', !p[id]); b.querySelector('.cnt').textContent = p[id]; }
       $('b-swap').classList.toggle('off', !p.slots[0]);
       if (buyOpen) $('buy-cash').textContent = '$' + p.money;
     }

@@ -5,7 +5,7 @@ import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff,
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 // A* over the tile grid with a binary heap (maps are ~2.3k tiles, bots repath often)
-export function findPath(sx, sy, gx, gy) {
+export function findPath(sx, sy, gx, gy, avoid) {
   const s = sy * MW + sx, g = gy * MW + gx;
   if (s === g || solid(gx, gy)) return [];
   const N = MW * MH, cost = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), done = new Uint8Array(N);
@@ -38,7 +38,7 @@ export function findPath(sx, sy, gx, gy) {
     const cx = cur % MW, cy = (cur / MW) | 0;
     for (const [dx, dy] of DIRS) {
       const nx = cx + dx, ny = cy + dy;
-      if (solid(nx, ny)) continue;
+      if (solid(nx, ny) || (avoid && avoid(nx, ny))) continue;
       if (dx && dy && (solid(cx + dx, cy) || solid(cx, cy + dy))) continue;
       const ni = ny * MW + nx, c = cost[cur] + (dx && dy ? 1.414 : 1);
       if (c < cost[ni]) { cost[ni] = c; from[ni] = cur; push(ni, c + h(ni)); }
@@ -51,12 +51,13 @@ export function findPath(sx, sy, gx, gy) {
 }
 
 // Can a body-width circle walk the straight line?
-function walkClear(x0, y0, x1, y1) {
+function walkClear(x0, y0, x1, y1, g) {
   const dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy), n = Math.ceil(d / 16), r = 23;
   for (let i = 1; i <= n; i++) {
     const x = x0 + dx * i / n, y = y0 + dy * i / n;
     if (solid(Math.floor((x - r) / TILE), Math.floor((y - r) / TILE)) || solid(Math.floor((x + r) / TILE), Math.floor((y - r) / TILE)) ||
       solid(Math.floor((x - r) / TILE), Math.floor((y + r) / TILE)) || solid(Math.floor((x + r) / TILE), Math.floor((y + r) / TILE))) return false;
+    if (g && g.fires.length && g.fireAt(x, y)) return false;
   }
   return true;
 }
@@ -229,11 +230,11 @@ function navigate(g, e, gx, gy, dt) {
   const key = Math.floor(gx / TILE) + ',' + Math.floor(gy / TILE);
   ai.repathT -= dt;
   if (!ai.path || ai.pathKey !== key || ai.repathT <= 0) {
-    ai.path = findPath(Math.floor(e.x / TILE), Math.floor(e.y / TILE), Math.floor(gx / TILE), Math.floor(gy / TILE));
+    ai.path = findPath(Math.floor(e.x / TILE), Math.floor(e.y / TILE), Math.floor(gx / TILE), Math.floor(gy / TILE), g.fires.length ? (x, y) => g.fireCell(x, y) : null);
     if (ai.path.length) ai.path[ai.path.length - 1] = { x: gx, y: gy }; else ai.path = [{ x: gx, y: gy }];
     ai.pathKey = key; ai.repathT = 2.5;
   }
-  while (ai.path.length > 1 && walkClear(e.x, e.y, ai.path[1].x, ai.path[1].y)) ai.path.shift();
+  while (ai.path.length > 1 && walkClear(e.x, e.y, ai.path[1].x, ai.path[1].y, g)) ai.path.shift();
   let wp = ai.path[0];
   let dx = wp.x - e.x, dy = wp.y - e.y, d = Math.hypot(dx, dy);
   if (d < 16 && ai.path.length > 1) { ai.path.shift(); wp = ai.path[0]; dx = wp.x - e.x; dy = wp.y - e.y; d = Math.hypot(dx, dy); }
@@ -253,7 +254,24 @@ function turnTo(e, c, want, rate, dt) {
   c.aimAng = Math.abs(d) < step ? want : e.ang + Math.sign(d) * step;
 }
 
+// Standing in fire beats everything else: step to the nearest unburnt floor tile.
 export function botThink(g, e, dt) {
+  const c = think(g, e, dt);
+  if (g.fires.length && g.fireAt(e.x, e.y)) {
+    const tx = Math.floor(e.x / TILE), ty = Math.floor(e.y / TILE);
+    let best = null, bd = 1e9;
+    for (let y = ty - 4; y <= ty + 4; y++) for (let x = tx - 4; x <= tx + 4; x++) {
+      if (solid(x, y) || g.fireCell(x, y)) continue;
+      const d = Math.hypot((x + .5) * TILE - e.x, (y + .5) * TILE - e.y);
+      if (d < bd) { bd = d; best = { x: (x + .5) * TILE, y: (y + .5) * TILE }; }
+    }
+    if (best) { const dx = best.x - e.x, dy = best.y - e.y, l = Math.hypot(dx, dy) || 1; c.mx = dx / l; c.my = dy / l; }
+    c.action = false;
+  }
+  return c;
+}
+
+function think(g, e, dt) {
   const ai = e.ai, c = ai.ctrl, w = WEAPONS[e.slots[e.cur].id], slot = e.slots[e.cur];
   c.mx = c.my = 0; c.fire = false; c.reload = false; c.swap = false; c.throw = null; c.action = false; c.aimAng = e.ang;
   ai.nadeCd -= dt; ai.lastSeenT -= dt;
@@ -328,6 +346,7 @@ export function botThink(g, e, dt) {
       ai.nadeCd = rand(5, 9);
       if (e.flash > 0 && Math.random() < .35) { c.throw = 'flash'; c.power = Math.min(1, d / 460); }
       else if (e.frag > 0 && Math.random() < .3) { c.throw = 'frag'; c.power = Math.min(1, d / 440); }
+      else if (e.molly > 0 && Math.random() < .35) { c.throw = 'molly'; c.power = Math.min(1, d / 394); }
     }
     if (slot.mag === 0 && e.cur === 0 && d < 380 && e.slots[1].mag > 0) c.swap = true;
     ai.path = null;
@@ -345,6 +364,8 @@ export function botThink(g, e, dt) {
       : fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250;
     if (ok) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; } else ai.lastSeenT = 0;
   }
+  // don't walk into fire to reach a spot: wait at the edge until it burns out
+  if (g.fires.length && g.fireAt(gx, gy) && !g.fireAt(e.x, e.y)) { gx = e.x; gy = e.y; }
   const dist = navigate(g, e, gx, gy, dt);
 
   if (goal.mode === 'plant' && g.canPlant(e) && dist < 30) { c.action = true; c.mx = c.my = 0; }
