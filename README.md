@@ -102,6 +102,9 @@ The game is plain ES modules in `www/` — there is no build step.
 
 ## Build the apps
 
+Before each build, run `python3 tools/stamp_version.py` to bump the build number shown at the bottom of the home screen
+(app version · build · date · art pack version), then `npx cap sync`.
+
 The native projects are generated with [Capacitor](https://capacitorjs.com) and wrap `www/`.
 Both are locked to landscape and run fullscreen.
 

@@ -6,6 +6,8 @@ import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
 import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled, setSfxVolume, setMusicVolume, announce as speak, setAnnouncer } from './audio.js';
 import { S, saveSettings } from './settings.js';
+import { VERSION } from './version.js';
+import { PX } from './px.js';
 import { TUTORIAL } from './tutorial.js';
 import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from './cosmetics.js';
 import { initStore } from './store.js';
@@ -1332,3 +1334,7 @@ function frame(now) {
 let menuMusicT = 0;
 resize();
 requestAnimationFrame(frame);
+
+// version stamp on the home screen: app version, build number and the art pack's version
+function showVersion() { $('ver').textContent = `v${VERSION.app} · build ${VERSION.build} · ${VERSION.date}${PX.pack && PX.pack.v ? ' · art ' + PX.pack.v.slice(0, 6) : ''}`; }
+showVersion(); setTimeout(showVersion, 1500); setTimeout(showVersion, 5000);

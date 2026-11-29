@@ -187,6 +187,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 
 /* ---------- home ---------- */
 #menu { justify-content: flex-start; padding-top: calc(8px + var(--sat)); }
+#ver { position: absolute; right: calc(8px + var(--sar, 0px)); bottom: calc(3px + var(--sab, 0px)); font: 700 9px system-ui, sans-serif; color: #fff; opacity: .5; pointer-events: none; letter-spacing: .3px; z-index: 2; }
 .topbar { display: flex; align-items: center; gap: 10px; width: 100%; z-index: 2; }
 .pcard { display: flex; align-items: center; gap: 8px; background: rgba(26,19,51,.6); border: 3px solid var(--ink); border-radius: 14px; padding: 3px 14px 3px 4px; text-align: left; }
 .pcard canvas { width: 40px; height: 40px; }
@@ -521,6 +522,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 </div>
 
 <div id="menu" class="screen">
+  <div id="ver"></div>
   <div class="topbar">
     <button id="open-profile" class="pcard stroke"><canvas id="home-mini" width="90" height="90"></canvas><span><b id="home-name">PLAYER</b><small id="home-level">LV 1</small></span></button>
     <div class="coins stroke" id="home-coins"></div>
