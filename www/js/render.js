@@ -20,7 +20,7 @@ export class Renderer {
   constructor(canvas) {
     this.cv = canvas; this.c = canvas.getContext('2d');
     this.fog = document.createElement('canvas'); this.fc = this.fog.getContext('2d');
-    this.fx = []; this.decals = []; this.marks = []; this.arcs = []; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
+    this.fx = []; this.decals = []; this.marks = []; this.arcs = []; this.zoom = 1; this.shakeOn = true; this.mvp = null; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
     this.vis = new Map(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.resize(); this.loadMap();
   }
@@ -138,7 +138,7 @@ export class Renderer {
   }
 
   // ---------- characters ----------
-  trooper(e, g, alpha, mine) {
+  trooper(e, g, alpha, mine, bare = false) {
     const c = this.c, tc = TEAM[e.team], w = WEAPONS[e.slots[e.cur].id];
     c.save(); c.translate(e.x, e.y); c.globalAlpha = alpha;
     c.fillStyle = 'rgba(40,20,70,.28)'; c.beginPath(); c.ellipse(4, 12, 22, 15, 0, 0, 7); c.fill();
@@ -169,8 +169,10 @@ export class Renderer {
     // visor
     c.fillStyle = INK; rr(c, 6, -10, 10, 20, 5); c.fill();
     c.fillStyle = mine ? '#fff36b' : '#eafcff'; rr(c, 9, -7, 4.5, 14, 2.2); c.fill();
+    this.skin(e.skin, alpha);
     if (e.hitT > 0) { c.globalAlpha = alpha * .8; c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 22, 0, 7); c.fill(); c.globalAlpha = alpha; }
     c.restore();
+    if (bare) { c.restore(); return; }
     // overhead info
     const bw = 46, bh = 9, by = -42;
     c.fillStyle = INK; rr(c, -bw / 2 - 3, by - 3, bw + 6, bh + 6, 6); c.fill();
@@ -184,6 +186,51 @@ export class Renderer {
       c.lineWidth = 4; c.strokeStyle = '#ffd23f'; c.beginPath(); c.arc(0, 0, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * e.actT / (e.actNeed || 3)); c.stroke();
     }
     c.restore();
+  }
+  // hats and accessories, drawn in the trooper's rotated frame (facing +x)
+  skin(id, alpha) {
+    const c = this.c;
+    if (!id || id === 'none') return;
+    c.lineWidth = 3.5; c.strokeStyle = INK; c.lineJoin = 'round';
+    if (id === 'cap') {
+      c.fillStyle = '#ff7a1a'; c.beginPath(); c.arc(-3, 0, 14, 0, 7); c.fill(); c.stroke();
+      rr(c, 7, -11, 11, 22, 6); c.fill(); c.stroke();
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(-3, 0, 3.5, 0, 7); c.fill();
+    } else if (id === 'shades') {
+      c.fillStyle = '#16121f'; rr(c, 4, -13, 12, 26, 5); c.fill(); c.stroke();
+      c.fillStyle = '#7ad7ff'; c.fillRect(9, -9, 3, 5); c.fillRect(9, 3, 3, 5);
+    } else if (id === 'bandana') {
+      c.fillStyle = '#e83f6f'; c.beginPath(); c.arc(0, 0, 19, -1.25, 1.25); c.arc(0, 0, 12, 1.25, -1.25, true); c.closePath(); c.fill(); c.stroke();
+      for (const s of [-1, 1]) { c.beginPath(); c.moveTo(-17, s * 3); c.lineTo(-30, s * 10); c.lineTo(-25, s * 2); c.closePath(); c.fill(); c.stroke(); }
+    } else if (id === 'crown') {
+      c.fillStyle = '#ffd23f'; c.beginPath();
+      for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, r = i % 2 ? 9 : 15; c.lineTo(-2 + Math.cos(a) * r, Math.sin(a) * r); }
+      c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#ff4d6a'; c.beginPath(); c.arc(-2, 0, 3.5, 0, 7); c.fill();
+    } else if (id === 'horns') {
+      c.fillStyle = '#fff6dc';
+      for (const s of [-1, 1]) { c.beginPath(); c.moveTo(-4, s * 12); c.quadraticCurveTo(2, s * 30, 12, s * 26); c.lineTo(4, s * 14); c.closePath(); c.fill(); c.stroke(); }
+    } else if (id === 'mohawk') {
+      c.fillStyle = '#3aff9e'; c.beginPath(); c.moveTo(-18, 0);
+      for (let i = 0; i <= 5; i++) { const x = -16 + i * 5.5; c.lineTo(x, -5); c.lineTo(x + 2.75, 0); } c.lineTo(12, 5);
+      for (let i = 5; i >= 0; i--) { const x = -16 + i * 5.5; c.lineTo(x + 2.75, 0); c.lineTo(x, 5); }
+      c.closePath(); c.fill(); c.stroke();
+    } else if (id === 'antenna') {
+      c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.moveTo(-4, 0); c.lineTo(-20, -16); c.stroke();
+      c.fillStyle = '#ff4d6a'; c.beginPath(); c.arc(-21, -17, 5.5, 0, 7); c.fill(); c.lineWidth = 3; c.stroke();
+    } else if (id === 'halo') {
+      c.globalAlpha = alpha * (.75 + .25 * Math.sin(this.t * 4)); c.strokeStyle = '#fff36b'; c.lineWidth = 5;
+      c.beginPath(); c.arc(-2, 0, 13, 0, 7); c.stroke(); c.globalAlpha = alpha;
+    }
+  }
+  // draw a trooper into another canvas (menu skin picker)
+  preview(canvas, skinId, team = 0) {
+    const old = this.c; this.c = canvas.getContext('2d');
+    const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
+    c.translate(canvas.width / 2 - 6, canvas.height / 2); c.scale(canvas.width / 90, canvas.width / 90);
+    const e = { x: 0, y: 0, ang: -.5, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, team, skin: skinId, slots: [{ id: 'lancer' }], cur: 0 };
+    this.trooper(e, { bomb: {} }, 1, true, true);
+    this.c = old;
   }
   star(x, y, r, color) {
     const c = this.c; c.beginPath();
@@ -203,6 +250,8 @@ export class Renderer {
   // ---------- frame ----------
   draw(g, ui, dt) {
     this.t += dt;
+    // zoom (kill cam) works by scaling this.scale for the whole frame
+    const base = this.scale; this.zoom += ((ui.killcam ? 1.3 : 1) - this.zoom) * Math.min(1, dt * 5); this.scale = base * this.zoom;
     const c = this.c, W = this.W, H = this.H, sc = this.scale, v = ui.viewer;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = INK; c.fillRect(0, 0, W, H);
@@ -213,7 +262,8 @@ export class Renderer {
     else if (g.bomb.state === 'planted') { tx = g.bomb.x; ty = g.bomb.y; }
     const k = Math.min(1, dt * 6); this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k;
     this.shake = Math.max(0, this.shake - dt * 30);
-    const ox = W / 2 - this.cam.x * sc + rand(-1, 1) * this.shake, oy = H / 2 - this.cam.y * sc + rand(-1, 1) * this.shake;
+    const shk = this.shakeOn ? this.shake : 0;
+    const ox = W / 2 - this.cam.x * sc + rand(-1, 1) * shk, oy = H / 2 - this.cam.y * sc + rand(-1, 1) * shk;
 
     c.save(); c.translate(ox, oy); c.scale(sc, sc);
     c.drawImage(this.floor, 0, 0);
@@ -353,6 +403,7 @@ export class Renderer {
 
     if (v) this.drawFog(v, ox, oy);
     this.drawHud(g, ui, ox, oy, dt);
+    this.scale = base;
   }
 
   drawFog(v, ox, oy) {
@@ -524,6 +575,21 @@ export class Renderer {
       c.globalAlpha = 1;
     }
 
+    // kill cam: who got you, with what, and how much health they had left
+    if (ui.killcam) {
+      const k = ui.killcam, al = Math.min(1, k.t / .3, (k.max - k.t) / .2);
+      c.globalAlpha = .35 * al; c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+      c.globalAlpha = al;
+      const pw = 300 * u, ph = 64 * u, px = cx - pw / 2, py = H - ph - 18 * u - (ui.safeBottom || 0);
+      c.fillStyle = INK; rr(c, px - 4 * u, py - 4 * u, pw + 8 * u, ph + 8 * u, 16 * u); c.fill();
+      c.fillStyle = TEAM[k.by.team].dark; rr(c, px, py, pw, ph, 13 * u); c.fill();
+      this.txt('ELIMINATED BY', cx, py + 13 * u, 11 * u, '#ffd0d6', 'center', .3);
+      const wn = k.wid === 'frag' ? 'Frag' : k.wid === 'molly' ? 'Molotov' : k.wid === 'charge' ? 'the Charge' : WEAPONS[k.wid] ? WEAPONS[k.wid].name : '';
+      this.txt(k.by.name.toUpperCase(), cx, py + 34 * u, 22 * u, '#fff');
+      this.txt(`${wn}  ·  ${k.hp} HP left`, cx, py + 54 * u, 12 * u, TEAM[k.by.team].light, 'center', .3);
+      c.globalAlpha = 1;
+    }
+
     // touch sticks + fire button
     const fh = ui.fireHome;
     if (fh && ui.touch && p.alive && ui.fire && !ui.fire.on) {
@@ -563,6 +629,18 @@ export class Renderer {
         this.txt(bn.text, 0, 0, size, '#fff', 'center', .2);
         if (bn.sub) this.txt(bn.sub, 0, size * 1.05, 17 * u, '#fff', 'center', .3);
         c.restore();
+        // round MVP card under the round-end banner
+        if (this.mvp && bn.mvp) {
+          const m = this.mvp, y = H * .3 + 98 * u, label = `★ MVP  ${m.name.toUpperCase()}`;
+          c.save(); c.globalAlpha = out * Math.min(1, Math.max(0, (bn.t - .35) / .25));
+          c.font = `${16 * u}px ${FONT}`; const w1 = c.measureText(label).width; c.font = `${11 * u}px ${FONT}`;
+          const w = Math.max(w1, c.measureText(m.line).width) + 34 * u;
+          c.fillStyle = INK; rr(c, cx - w / 2, y - 18 * u, w, 46 * u, 12 * u); c.fill();
+          c.fillStyle = TEAM[m.team].dark; rr(c, cx - w / 2 + 3 * u, y - 15 * u, w - 6 * u, 40 * u, 10 * u); c.fill();
+          this.txt(label, cx, y - 1 * u, 16 * u, '#ffd23f');
+          this.txt(m.line, cx, y + 16 * u, 11 * u, '#fff', 'center', .3);
+          c.restore();
+        }
       }
     }
   }

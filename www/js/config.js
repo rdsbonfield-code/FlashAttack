@@ -54,3 +54,16 @@ export const RULES = {
 };
 
 export const BOT_NAMES = ['Pixel', 'Mango', 'Bolt', 'Nori', 'Zuzu', 'Waffle', 'Tango', 'Echo', 'Biscuit', 'Juno', 'Rook', 'Sprout'];
+
+// Cosmetic hats/accessories drawn on top of a trooper (team colours stay readable)
+export const SKINS = [
+  { id: 'none',    name: 'Classic' },
+  { id: 'cap',     name: 'Cap' },
+  { id: 'shades',  name: 'Shades' },
+  { id: 'bandana', name: 'Bandana' },
+  { id: 'crown',   name: 'Crown' },
+  { id: 'horns',   name: 'Horns' },
+  { id: 'mohawk',  name: 'Mohawk' },
+  { id: 'antenna', name: 'Antenna' },
+  { id: 'halo',    name: 'Halo' },
+];

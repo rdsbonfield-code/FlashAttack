@@ -1,5 +1,5 @@
 // Flash Attack — simulation core (no rendering, no DOM)
-import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
+import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES, SKINS } from './config.js';
 import { MAPS } from './maps.js';
 import { botThink, resetBot } from './ai.js';
 import { DEF_SLOTS, recommendEco, autoTactic, tally } from './strategy.js';
@@ -88,7 +88,7 @@ export class Game {
     this.input = { mx: 0, my: 0, aimAng: 0, fire: false, reload: false, swap: false, throw: null, action: false };
   }
 
-  start(playerAttacks, mapDef) {
+  start(playerAttacks, mapDef, opts = {}) {
     loadMap(mapDef || randomMap()); this.map = currentMap;
     this.atkTeam = playerAttacks ? 0 : 1;
     const names = shuffle(BOT_NAMES.slice());
@@ -102,6 +102,9 @@ export class Game {
         fireT: 0, reloadT: 0, swapT: 0, flash: 0, frag: 0, molly: 0, smoke: 0, kit: false, blindT: 0, blindMax: 1,
         money: RULES.startMoney, kills: 0, deaths: 0, actT: 0, acting: null,
         hitT: 0, recoil: 0, walk: 0, ai: isPlayer ? null : {},
+        // match stats
+        shots: 0, hits: 0, dmg: 0, utilDmg: 0, blinds: 0, clutches: 0, mvps: 0, rk: 0, rdmg: 0,
+        skin: isPlayer ? (opts.skin || 'none') : (Math.random() < .35 ? 'none' : pick(SKINS.slice(1)).id),
       };
       this.ents.push(e);
     }
@@ -123,6 +126,8 @@ export class Game {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = [];
     this.intel = null; this.retake = false; this.claimed = new Set();
+    this.clutch = [null, null]; this.planter = null; this.defuser = null;
+    for (const e of this.ents) { e.rk = 0; e.rdmg = 0; }
     // danger map per team: tiles near where teammates died in the last two rounds cost more to path through
     this.deathLog = this.deathLog.filter(d => d.round >= this.round - 2);
     this.danger = [0, 1].map(team => {
@@ -395,7 +400,7 @@ export class Game {
       if (other && (other.mag > 0 || other.res > 0)) { e.cur = 1 - e.cur; e.swapT = .3; this.emit('swap', { e }); }
       return true;
     }
-    slot.mag--; e.fireT = w.rate; e.recoil = 1;
+    slot.mag--; e.fireT = w.rate; e.recoil = 1; e.shots += w.pellets;
     const spread = w.spread * (1 + e.spray); // holding the trigger blooms; tapping stays accurate
     e.spray = Math.min(RULES.sprayMax, e.spray + w.kick); e.sprayT = 0;
     const ca = Math.cos(e.ang), sa = Math.sin(e.ang);
@@ -467,6 +472,12 @@ export class Game {
     if (!e.alive) return;
     if (e.armor > 0) { const soak = Math.min(e.armor, dmg * .4); e.armor -= soak; dmg -= soak; }
     dmg = Math.round(dmg);
+    if (by && by !== e && by.team !== e.team) {
+      const real = Math.min(dmg, Math.max(0, e.hp));
+      by.dmg += real; by.rdmg += real;
+      if (wid === 'frag' || wid === 'molly') by.utilDmg += real;
+      if (WEAPONS[wid]) by.hits++;
+    }
     e.hp -= dmg; e.hitT = .12;
     const kl = Math.hypot(kx, ky) || 1; e.vx += kx / kl * 60; e.vy += ky / kl * 60;
     if (e.ai && by && by !== e) e.ai.alert = Math.atan2(by.y - e.y, by.x - e.x);
@@ -480,7 +491,12 @@ export class Game {
     e.alive = false; e.hp = 0; e.deaths++; e.acting = null; e.actT = 0;
     this.deathLog.push({ team: e.team, x: e.x, y: e.y, round: this.round }); // bots learn from where they died
     if (e.slots[0]) { this.dropGun(e.slots[0], e.x, e.y); e.slots[0] = null; e.cur = 1; } // the dead drop their main gun
-    if (by && by !== e && by.team !== e.team) { by.kills++; this.pay(by, RULES.killReward); }
+    if (by && by !== e && by.team !== e.team) { by.kills++; by.rk++; this.pay(by, RULES.killReward); }
+    // clutch watch: the moment a team is down to its last player while the other side still has people
+    for (const t of [0, 1]) {
+      const mine = this.alive(t), theirs = this.alive(1 - t);
+      if (mine.length === 1 && theirs.length >= 1 && !this.clutch[t]) this.clutch[t] = { e: mine[0], vs: theirs.length };
+    }
     if (this.bomb.state === 'carried' && this.bomb.carrier === e) {
       this.bomb.state = 'dropped'; this.bomb.x = e.x; this.bomb.y = e.y; this.bomb.carrier = null;
     }
@@ -522,6 +538,7 @@ export class Game {
       if (off > 2.4 && d > 90) dur *= .12;      // turned right away: barely affected
       else if (off > 1.9 && d > 90) dur *= .45;
       if (e.blindT < dur) { e.blindT = dur; e.blindMax = dur; }
+      if (n.owner && e.team !== n.owner.team && dur > 1) n.owner.blinds++;
       hit.push(e);
     }
     this.emit('flash', { x: n.x, y: n.y, hit });
@@ -603,11 +620,11 @@ export class Game {
   canDefuse(e) { return this.bomb.state === 'planted' && this.role(e) === 'def' && Math.hypot(e.x - this.bomb.x, e.y - this.bomb.y) < 52; }
   plant(e) {
     const b = this.bomb; b.state = 'planted'; b.x = e.x; b.y = e.y; b.carrier = null; b.t = RULES.chargeTime; b.site = siteAt(e.x, e.y); b.beep = 0;
-    this.pay(e, RULES.plantReward);
+    this.pay(e, RULES.plantReward); this.planter = e;
     this.timer = RULES.chargeTime;
     this.emit('planted', { e, site: b.site });
   }
-  defuse(e) { this.bomb.state = 'defused'; this.emit('defused', { e }); if (this.phase === 'live') this.endRound(1 - this.atkTeam, 'defused'); }
+  defuse(e) { this.defuser = e; this.bomb.state = 'defused'; this.emit('defused', { e }); if (this.phase === 'live') this.endRound(1 - this.atkTeam, 'defused'); }
   stepBomb(dt) {
     const b = this.bomb;
     if (b.state === 'dropped') {
@@ -638,6 +655,28 @@ export class Game {
     this.phase = 'end'; this.timer = RULES.endTime; this.score[winner]++;
     this.lastWin = { winner, reason };
     this.history.push({ round: this.round, atkTeam: this.atkTeam, site: this.bomb.site || this.plan.site, atkWon: winner === this.atkTeam });
+    // clutch and MVP for the winning side
+    const cl = this.clutch[winner];
+    let clutchBy = null;
+    if (cl && cl.e.alive) { cl.e.clutches++; clutchBy = cl; }
+    let mvp = null, best = -1;
+    for (const e of this.ents) {
+      if (e.team !== winner) continue;
+      const sc = e.rk * 100 + e.rdmg + (e === this.planter && reason === 'exploded' ? 150 : 0) + (e === this.defuser ? 220 : 0) + (clutchBy && clutchBy.e === e ? 250 : 0);
+      if (sc > best) { best = sc; mvp = e; }
+    }
+    let line = '';
+    if (mvp) {
+      mvp.mvps++;
+      const bits = [];
+      if (clutchBy && clutchBy.e === mvp) bits.push(`1v${clutchBy.vs} clutch`);
+      if (mvp === this.defuser) bits.push('defused the charge');
+      else if (mvp === this.planter && reason === 'exploded') bits.push('planted the charge');
+      if (mvp.rk) bits.push(mvp.rk + (mvp.rk === 1 ? ' kill' : ' kills'));
+      if (mvp.rdmg) bits.push(Math.round(mvp.rdmg) + ' dmg');
+      line = bits.join(' · ') || 'kept the team alive';
+    }
+    this.mvp = mvp ? { e: mvp, line } : null;
     const loser = 1 - winner; this.lossStreak[winner] = 0; this.lossStreak[loser]++;
     const lossPay = Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * (this.lossStreak[loser] - 1));
     for (const e of this.ents) this.pay(e, e.team === winner ? RULES.winReward : lossPay);

@@ -90,3 +90,46 @@ export const sfx = {
   win() { [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, .18, .28, i * .11)); },
   lose() { [392, 330, 262, 196].forEach((f, i) => tone('triangle', f, f, .22, .25, i * .14)); },
 };
+
+// ---------- music: a looping 4-bar synth groove for the menu and buy phase; silent during rounds ----------
+const mus = { on: true, want: null, gain: null, timer: null, next: 0, step: 0, stopT: null };
+const midi = m => 440 * Math.pow(2, (m - 69) / 12);
+const CHORDS = [[48, 55, 60, 64], [43, 50, 55, 59], [45, 52, 57, 60], [41, 48, 53, 57]]; // C  G  Am  F
+const STEP = 60 / 112 / 4; // 16th notes at 112 bpm
+function mNote(type, f0, f1, t, dur, vol) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  env(g, t, .006, dur, vol); o.connect(g); g.connect(mus.gain); o.start(t); o.stop(t + dur + .05);
+}
+function mNoise(t, dur, vol, freq, type) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq;
+  env(g, t, .002, dur, vol); s.connect(f); f.connect(g); g.connect(mus.gain); s.start(t, Math.random()); s.stop(t + dur + .05);
+}
+function musicStep(i, t) {
+  const bar = (i >> 4) % 4, s = i % 16, ch = CHORDS[bar];
+  if (s % 4 === 0) mNote('triangle', midi(ch[0] - 12), midi(ch[0] - 12), t, .26, .55);          // bass
+  if (s === 10) mNote('triangle', midi(ch[0] - 5), midi(ch[0] - 5), t, .18, .4);
+  if (s % 2 === 0) { const arp = [1, 2, 3, 2][(s / 2) % 4]; mNote('square', midi(ch[arp] + 12), midi(ch[arp] + 12), t, .09, .07); } // arpeggio
+  if (s === 0 || s === 8) mNote('sine', 150, 42, t, .16, .8);                                      // kick
+  if (s === 4 || s === 12) mNoise(t, .09, .22, 1900, 'bandpass');                                 // snare
+  if (s % 4 === 2) mNoise(t, .03, .12, 8000, 'highpass');                                          // hat
+}
+// level: 'menu' | 'buy' | null (silent)
+export function setMusic(level) {
+  mus.want = level;
+  if (!ac) return;
+  if (!mus.gain) { mus.gain = ac.createGain(); mus.gain.gain.value = 0; mus.gain.connect(ac.destination); }
+  const target = mus.on && level ? (level === 'menu' ? .2 : .1) : 0;
+  mus.gain.gain.setTargetAtTime(target, ac.currentTime, .35);
+  if (target > 0) {
+    if (mus.stopT) { clearTimeout(mus.stopT); mus.stopT = null; }
+    if (!mus.timer) {
+      mus.next = ac.currentTime + .05;
+      mus.timer = setInterval(() => { while (mus.next < ac.currentTime + .3) { musicStep(mus.step++, mus.next); mus.next += STEP; } }, 60);
+    }
+  } else if (mus.timer && !mus.stopT) {
+    mus.stopT = setTimeout(() => { clearInterval(mus.timer); mus.timer = null; mus.stopT = null; }, 1500); // after the fade
+  }
+}
+export function setMusicEnabled(on) { mus.on = on; setMusic(mus.want); }

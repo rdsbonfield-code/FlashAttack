@@ -3,7 +3,9 @@ import { WEAPONS, ITEMS, RULES } from './config.js';
 import { Game, angDiff, rand } from './game.js';
 import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
-import { sfx, unlock, setMuted, muted } from './audio.js';
+import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled } from './audio.js';
+import { S, saveSettings } from './settings.js';
+import { SKINS } from './config.js';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
 const $ = id => document.getElementById(id);
@@ -47,7 +49,8 @@ window.__R = R;
 // distance-based loudness relative to whoever we are watching
 const SURFACE_OF = { dustbowl: 'sand', frostbite: 'snow', ruins: 'grass' };
 function vol(x, y) { const v = viewer || R.cam; return Math.max(0, 1 - Math.hypot(x - v.x, y - v.y) / 1500); }
-const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* unsupported */ } };
+const buzz = ms => { if (!S.vibrate) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* unsupported */ } };
+let killcam = null;
 
 function onEvent(type, d) {
   const g = game, p = g.player;
@@ -94,7 +97,7 @@ function onEvent(type, d) {
       R.decals.push({ x: e.x, y: e.y, r: 26, a: Math.random() * 3, color: tc.dark });
       sfx.kill(Math.max(.3, vol(e.x, e.y)));
       if (d.by === p && e !== p) { R.text(e.x, e.y - 60, '+$' + RULES.killReward, '#8dffb0', 26); buzz(40); }
-      if (e === p) buzz(200);
+      if (e === p) { buzz(200); if (d.by && d.by !== p) killcam = { by: d.by, wid: d.wid, hp: Math.max(0, Math.ceil(d.by.hp)), t: 2.4, max: 2.4 }; }
       break;
     }
     case 'reload': if (d.e === p) sfx.reload(); break;
@@ -143,9 +146,10 @@ function onEvent(type, d) {
       const won = d.winner === p.team;
       const why = { wipe: 'Enemy team eliminated', time: 'Time ran out', defused: 'Charge defused', exploded: 'Charge detonated' }[d.reason];
       R.showBanner(won ? 'ROUND WON!' : 'ROUND LOST', (won ? why : d.reason === 'wipe' ? 'Your team was eliminated' : why) + `  ·  ${g.score[0]} – ${g.score[1]}`, won ? TEAM[0].main : TEAM[1].main, 3.6);
+      R.mvp = g.mvp ? { name: g.mvp.e.isPlayer ? 'You' : g.mvp.e.name, team: g.mvp.e.team, line: g.mvp.line } : null; if (R.banner) R.banner.mvp = true;
       won ? sfx.win() : sfx.lose(); break;
     }
-    case 'matchend': showEnd(); break;
+    case 'matchend': R.banner = null; R.mvp = null; showEnd(); break;
   }
 }
 
@@ -236,15 +240,25 @@ function startMatch(attack) {
   game = new Game(onEvent); window.__game = game;
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
-  game.start(attack);
+  game.start(attack, null, { skin: S.skin }); killcam = null;
   R.loadMap();
 }
 function showEnd() {
   const g = game, won = g.winner === 0;
   $('end-title').textContent = won ? 'VICTORY!' : 'DEFEAT'; $('end-title').style.color = won ? 'var(--gold)' : 'var(--red)';
   $('end-score').innerHTML = `<span style="color:var(--blue)">${g.score[0]}</span> – <span style="color:var(--red)">${g.score[1]}</span>`;
+  // match stats; the best number in each column is highlighted
   const rows = g.ents.slice().sort((a, b) => a.team - b.team || b.kills - a.kills);
-  $('end-table').innerHTML = '<tr><th></th><th>KOs</th><th>Downs</th></tr>' + rows.map(e => `<tr class="t${e.team}${e.isPlayer ? ' me' : ''}"><td>${e.name}</td><td>${e.kills}</td><td>${e.deaths}</td></tr>`).join('');
+  const rounds = Math.max(1, g.round);
+  const cols = [
+    ['K', e => e.kills], ['D', e => e.deaths, true], ['ADR', e => Math.round(e.dmg / rounds)],
+    ['ACC', e => e.shots ? Math.round(e.hits / e.shots * 100) : 0, false, '%'], ['UTIL DMG', e => Math.round(e.utilDmg)],
+    ['FLASHED', e => e.blinds], ['CLUTCH', e => e.clutches], ['MVP', e => e.mvps],
+  ];
+  const best = cols.map(([, f, low]) => { const v = rows.map(f); return low ? Math.min(...v) : Math.max(...v); });
+  $('end-table').innerHTML = '<tr><th></th>' + cols.map(c => `<th>${c[0]}</th>`).join('') + '</tr>' + rows.map(e =>
+    `<tr class="t${e.team}${e.isPlayer ? ' me' : ''}"><td>${e.isPlayer ? 'You' : e.name}</td>` +
+    cols.map(([, f, low, unit], i) => { const v = f(e); return `<td class="${v === best[i] && (v > 0 || low) ? 'best' : ''}">${v}${unit || ''}</td>`; }).join('') + '</tr>').join('');
   $('end').classList.remove('hidden'); $('btns').classList.add('hidden'); openBuy(false); closeVote();
   won ? sfx.win() : sfx.lose();
 }
@@ -254,7 +268,29 @@ $('again').addEventListener('click', () => { $('end').classList.add('hidden'); $
 $('buy-close').addEventListener('click', () => { sfx.click(); openBuy(false); });
 $('buy-undo').addEventListener('click', () => { if (game && game.undoBuy(game.player)) sfx.reload(); else sfx.deny(); refreshBuy(); });
 $('b-buy').addEventListener('click', () => { sfx.click(); openBuy(true); });
-$('b-mute').addEventListener('click', () => { setMuted(!muted); $('b-mute').style.opacity = muted ? .4 : 1; });
+$('b-mute').addEventListener('click', () => { S.sfx = !S.sfx; saveSettings(); applySettings(); });
+
+// ---------- settings ----------
+function applySettings() {
+  setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4;
+  setMusicEnabled(S.music); R.shakeOn = S.shake;
+  for (const b of document.querySelectorAll('.tog')) { const on = !!S[b.dataset.key]; b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
+}
+for (const b of document.querySelectorAll('.tog')) b.addEventListener('click', () => { unlock(); S[b.dataset.key] = !S[b.dataset.key]; saveSettings(); applySettings(); sfx.click(); });
+$('open-settings').addEventListener('click', () => { unlock(); sfx.click(); $('settings').classList.remove('hidden'); });
+$('settings-close').addEventListener('click', () => { sfx.click(); $('settings').classList.add('hidden'); });
+
+// ---------- skin picker ----------
+function showSkin() {
+  const i = Math.max(0, SKINS.findIndex(s => s.id === S.skin));
+  $('skin-name').textContent = SKINS[i].name.toUpperCase();
+  R.preview($('skin-canvas'), SKINS[i].id, 0);
+}
+for (const [id, step] of [['skin-prev', -1], ['skin-next', 1]]) $(id).addEventListener('click', () => {
+  unlock(); sfx.click();
+  const i = Math.max(0, SKINS.findIndex(s => s.id === S.skin));
+  S.skin = SKINS[(i + step + SKINS.length) % SKINS.length].id; saveSettings(); showSkin();
+});
 for (const b of document.querySelectorAll('[data-press]')) {
   const fire = e => { e.preventDefault(); input.pressed[b.dataset.press] = true; };
   b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);
@@ -275,7 +311,15 @@ input.onKey = k => {
     else { const o = voteOptions()[n - 4]; if (o) game.castVote(game.player, 'tac', o.id); }
   }
 };
-window.addEventListener('pointerdown', unlock, { once: false });
+window.addEventListener('pointerdown', () => { unlock(); updateMusic(); }, { once: false });
+applySettings(); showSkin();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(showSkin);
+
+// music: menu and end screen loud, vote/buy phase quieter, silent while a round is being played
+function updateMusic() {
+  const ph = game && game.phase;
+  setMusic(!game || game.over ? 'menu' : ph === 'vote' || ph === 'buy' ? 'buy' : null);
+}
 buildCards();
 
 // ---------- loop ----------
@@ -285,8 +329,9 @@ function frame(now) {
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
   if (game) {
     const p = game.player;
-    viewer = p.alive ? p : game.ents.find(e => e.alive && e.team === p.team) || null;
-    ui.viewer = viewer;
+    if (killcam && (killcam.t -= dt) <= 0) killcam = null;
+    viewer = p.alive ? p : killcam ? killcam.by : game.ents.find(e => e.alive && e.team === p.team) || null;
+    ui.viewer = viewer; ui.killcam = !p.alive && killcam ? killcam : null;
     // nearest visible enemy for aim assist
     let near = null, nd = 760;
     if (p.alive) for (const e of game.ents) {
@@ -312,7 +357,7 @@ function frame(now) {
       uiT = .1;
       // fire crackle from the closest burning patch
       if (game.fires.length) { let best = 0; for (const f of game.fires) best = Math.max(best, vol(f.x, f.y)); if (Math.random() < .8) sfx.crackle(best); }
-      tickVote();
+      tickVote(); updateMusic();
       const act = $('b-act'), can = p.alive && game.phase !== 'vote' && game.phase !== 'buy' && (game.phase === 'live' && game.canPlant(p) ? 'PLANT' : game.phase === 'live' && game.canDefuse(p) ? 'DEFUSE' : p.lootPrompt ? 'TAKE ' + WEAPONS[p.lootPrompt.id].name.toUpperCase() : null);
       act.classList.toggle('hidden', !can); if (can) act.textContent = can; else input.actionHeld = false;
       $('b-buy').classList.toggle('hidden', !(game.phase === 'buy' && !buyOpen));
@@ -322,7 +367,9 @@ function frame(now) {
       if (buyOpen) $('buy-cash').textContent = '$' + p.money;
     }
   }
+  else { menuMusicT -= dt; if (menuMusicT <= 0) { menuMusicT = .5; updateMusic(); } }
   requestAnimationFrame(frame);
 }
+let menuMusicT = 0;
 resize();
 requestAnimationFrame(frame);
