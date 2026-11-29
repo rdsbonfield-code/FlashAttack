@@ -4,7 +4,7 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
-import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen } from './px.js';
+import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -13,6 +13,7 @@ export const TEAM = [
 ];
 const FONT = '"Titan One","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif';
 const WALL_H = 18;
+const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumper: '#c07a3a', triad: '#9b5de5', lancer: '#3aa8ff', hammer: '#ff7a1a', longshot: '#5cf08a' };
 
 function rr(c, x, y, w, h, r) {
   c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
@@ -57,7 +58,7 @@ export class Renderer {
     const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + WALL_H;
     const c = fl.getContext('2d'), rnd = seeded(7);
     c.clearRect(0, 0, w, h);
-    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt);
+    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false);
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), px = x * TILE, py = y * TILE;
       if (pix) { if (t === 'T' || t === 'D') { c.fillStyle = t === 'T' ? 'rgba(255,140,60,.16)' : 'rgba(60,200,190,.18)'; c.fillRect(px, py, TILE, TILE); } continue; }
@@ -126,16 +127,32 @@ export class Renderer {
     }
     // cast shadows
     c.fillStyle = 'rgba(60,30,90,.22)';
-    if (!pix) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const t = tileAt(x, y); if (t === '#' || t === 'c') c.fillRect(x * TILE + 12, y * TILE + 14, TILE, TILE); }
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const t = tileAt(x, y); if (t === '#' || t === 'c') c.fillRect(x * TILE + 12, y * TILE + 14, TILE, TILE); }
     if (pix) {
-      // flat walls in the tiles already; crates are sprites seen from straight above, with a soft shadow
-      c.imageSmoothingEnabled = false;
-      const key = 'crate_' + currentMap.id;
-      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (tileAt(x, y) === 'c') {
-        c.fillStyle = 'rgba(20,10,40,.3)'; rr(c, x * TILE + 8, y * TILE + 12, TILE - 8, TILE - 8, 8); c.fill();
-        c.save(); c.translate(x * TILE + TILE / 2, y * TILE + TILE / 2); item(c, key, TILE - 4); c.restore();
+      // Brawl Stars style blocks: the wall texture as a lit top lifted by WALL_H, a darker front face below it,
+      // and ink outlines on the open edges. Drawn a row at a time later so troopers stand in front of / behind them.
+      const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_H);
+      k.imageSmoothingEnabled = false; k.lineJoin = 'round'; k.lineCap = 'round';
+      const tx = wallTex(currentMap.id), isW = (x, y) => tileAt(x, y) === '#';
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        const t = tileAt(x, y), px = x * TILE, py = y * TILE;
+        if (t === '#') {
+          const T0 = py - WALL_H, B = py + TILE;
+          k.drawImage(tx.img, tx.x, tx.y, tx.s, tx.s, px, T0, TILE, TILE);
+          if (!isW(x, y + 1)) {
+            k.drawImage(tx.img, tx.x, tx.y + tx.s / 2, tx.s, tx.s / 2, px, B - WALL_H, TILE, WALL_H);
+            k.fillStyle = 'rgba(26,14,48,.5)'; k.fillRect(px, B - WALL_H, TILE, WALL_H);
+          }
+          if (!isW(x, y - 1)) { k.fillStyle = 'rgba(255,255,255,.22)'; k.fillRect(px, T0, TILE, 5); }
+          k.strokeStyle = INK; k.lineWidth = 4; k.beginPath();
+          if (!isW(x, y - 1)) { k.moveTo(px, T0); k.lineTo(px + TILE, T0); }
+          if (!isW(x, y + 1)) { k.moveTo(px, B - WALL_H); k.lineTo(px + TILE, B - WALL_H); k.moveTo(px, B); k.lineTo(px + TILE, B); }
+          if (!isW(x - 1, y)) { k.moveTo(px, T0); k.lineTo(px, isW(x, y + 1) ? B - WALL_H : B); }
+          if (!isW(x + 1, y)) { k.moveTo(px + TILE, T0); k.lineTo(px + TILE, isW(x, y + 1) ? B - WALL_H : B); }
+          k.stroke();
+        } else if (t === 'c') this.pxBlock(k, 'crate_' + currentMap.id, px, py, 4, 14, 'rgba(26,14,48,.45)');
       }
-      wl.getContext('2d').clearRect(0, 0, wl.width, wl.height); this.wallsEmpty = true; return;
+      this.wallsEmpty = true; return;
     }
     this.wallsEmpty = false;
 
@@ -170,13 +187,24 @@ export class Renderer {
     }
   }
 
-  drawDynamic(g) {
+  // a raised pixel prop: its sprite as the top, lifted by h, and a darkened slice of it as the front face
+  pxBlock(k, key, px, py, i, h, shade, rot = 0) {
+    const s = TILE - i * 2, r = PX.pack.items[key]; if (!r) return;
+    k.save(); k.imageSmoothingEnabled = false;
+    k.drawImage(PX.img['items.png'], r[0], r[1] + r[3] * .7, r[2], r[3] * .3, px + i, py + i + s - h, s, h);
+    k.fillStyle = shade; k.fillRect(px + i, py + i + s - h, s, h);
+    k.translate(px + TILE / 2, py + TILE / 2 - h); if (rot) k.rotate(rot); k.drawImage(PX.img['items.png'], r[0], r[1], r[2], r[3], -s / 2, -s / 2, s, s);
+    k.restore();
+    k.strokeStyle = INK; k.lineWidth = 4; k.strokeRect(px + i, py + i - h, s, s + h); k.beginPath(); k.moveTo(px + i, py + i + s - h); k.lineTo(px + i + s, py + i + s - h); k.stroke();
+  }
+  drawDynamic(g, row = null, vents = false) {
     const c = this.c, th = currentMap.theme;
     for (const d of this.dyn) {
+      if (row !== null && (d.y !== row || (tileAt(d.x, d.y) === 'v') !== vents)) continue;
       const t = tileAt(d.x, d.y), px = d.x * TILE, py = d.y * TILE;
       if (t === 'p' && this.pxOn) {
         const hp = g.tileHp && g.tileHp.has(d.x + ',' + d.y) ? g.tileHp.get(d.x + ',' + d.y) / RULES.plankHp : 1;
-        c.save(); c.translate(px + TILE / 2, py + TILE / 2); c.imageSmoothingEnabled = false; item(c, 'planks', TILE); c.restore();
+        this.pxBlock(c, 'planks', px, py, 0, 16, 'rgba(40,20,10,.5)');
         if (hp < .99) {
           c.strokeStyle = INK; c.lineWidth = 3; c.beginPath();
           const n = hp < .35 ? 4 : hp < .7 ? 2 : 1;
@@ -206,7 +234,7 @@ export class Renderer {
         const open = t === 'o', vertical = tileAt(d.x, d.y - 1) === 'd' || tileAt(d.x, d.y + 1) === 'd' || tileAt(d.x, d.y - 1) === 'o' || tileAt(d.x, d.y + 1) === 'o';
         c.fillStyle = '#a8692f'; c.strokeStyle = INK; c.lineWidth = 4;
         if (!open && this.pxOn) {
-          c.save(); c.translate(px + TILE / 2, py + TILE / 2); if (vertical) c.rotate(Math.PI / 2); c.imageSmoothingEnabled = false; item(c, 'door', TILE); c.restore();
+          this.pxBlock(c, 'door', px, py, 0, 12, 'rgba(40,20,10,.5)', vertical ? Math.PI / 2 : 0);
         } else if (!open) {
           c.fillRect(px, py - 10, TILE, TILE); c.strokeRect(px + 2, py - 8, TILE - 4, TILE - 4);
           c.fillStyle = '#7a4a24'; c.fillRect(px, py + TILE - 10, TILE, 10);
@@ -302,7 +330,9 @@ export class Renderer {
     else if (thr >= 0 && thr < 1 && hasAnim(e.team, 'throw')) { anim = 'throw'; f = thr * animLen(e.team, 'throw'); }
     else if (moving && spd < RULES.quietSpeed && hasAnim(e.team, 'sneak')) { anim = 'sneak'; f = e.walk * .7; }
     else if (moving) { anim = 'walk'; f = e.walk * .9; }
-    const fr = trooperFrame(e.team, e.ang, anim, f), size = fr.s * S, oy = -10;
+    // held weapons: the gun is part of the armed sprites; planting, throwing and the unarmed fallback use the plain ones
+    const af = (anim === 'idle' || anim === 'walk' || anim === 'sneak') && armedFrame(e.team, wid, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
+    const fr = af || trooperFrame(e.team, e.ang, anim, f), size = fr.s * S, oy = -10;
     c.save(); c.translate(e.x, e.y); c.globalAlpha = alpha; c.imageSmoothingEnabled = false;
     c.fillStyle = 'rgba(40,20,70,.3)'; c.beginPath(); c.ellipse(0, 16, 21, 10, 0, 0, 7); c.fill();
     if (!bare) { c.strokeStyle = TEAM[e.team].main; c.lineWidth = 3; c.globalAlpha = alpha * .85; c.beginPath(); c.ellipse(0, 16, 20, 9.5, 0, 0, 7); c.stroke(); c.globalAlpha = alpha; } // team ring at the feet
@@ -320,11 +350,12 @@ export class Renderer {
       c.drawImage(cv, -gw * .3 - rc, -gh * .55, gw, gh); c.restore();
     };
     const away = fr.dir >= 5 && fr.dir <= 7;
-    if (away) gun();
+    if (af) {} else if (away) gun();
     c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
     if (e.suit && e.suit !== 'none') this.suitOver(fr, e, size, oy, alpha);
+    if (af) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha);
     if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
-    if (!away) gun();
+    if (!af && !away) gun();
     // hats sit on the helmet
     if (e.skin && e.skin !== 'none') { c.save(); c.translate(0, oy - 20); c.rotate(e.ang); c.scale(.72, .72); this.skin(e.skin, alpha); c.restore(); }
     // the charge on your back
@@ -334,7 +365,7 @@ export class Renderer {
     }
     if (bare) { c.restore(); return; }
     if (mine) { c.strokeStyle = '#fff36b'; c.lineWidth = 3; c.globalAlpha = alpha * .9; c.beginPath(); c.ellipse(0, 16, 25, 12.5, 0, 0, 7); c.stroke(); c.globalAlpha = alpha; }
-    this.overhead(e, g, alpha, mine, -58);
+    if (this.ohq) this.ohq.push([e, alpha, mine]); else this.overhead(e, g, alpha, mine, -58);
     c.restore();
   }
   // a trooper went down: play the fall, then leave the body there for the rest of the round
@@ -350,6 +381,15 @@ export class Renderer {
     k.drawImage(fr.mask, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s);
     k.globalCompositeOperation = 'source-in'; k.fillStyle = pats[key]; k.fillRect(0, 0, fr.s, fr.s);
     const c = this.c; c.globalAlpha = alpha * .6; c.drawImage(sc, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha;
+  }
+  // colour the held gun: each weapon's accent colour, or the player's gun skin
+  gunOver(fr, wid, wrap, size, oy, alpha) {
+    const sc = this.gunScratch || (this.gunScratch = document.createElement('canvas')); sc.width = sc.height = fr.s;
+    const k = sc.getContext('2d'), skin = wrap && wrap !== 'none';
+    k.drawImage(fr.gun, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s); k.globalCompositeOperation = 'source-in';
+    if (skin) { const o = this.c; this.c = k; this.wrapFill(wrap, 0, 0, fr.s); this.c = o; k.shadowBlur = 0; } else k.fillStyle = GUN_TINT[wid] || '#8a90a8';
+    k.fillRect(0, 0, fr.s, fr.s);
+    const c = this.c; c.globalAlpha = alpha * (skin ? .78 : .45); c.drawImage(sc, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha;
   }
   thrown(e) { this.thr.set(e, this.t); }
   body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t }); }
@@ -658,6 +698,7 @@ export class Renderer {
     }
 
     if (this.pxOn && this.bodies.length) this.drawBodies(g);
+    const rows = this.pxOn ? new Map() : null;
     // characters (enemies only when the viewer can actually see them)
     for (const e of g.ents) {
       if (!e.alive) { this.vis.delete(e.id); continue; }
@@ -667,7 +708,26 @@ export class Renderer {
         a = Math.max(0, Math.min(1, (this.vis.get(e.id) || 0) + (seen ? dt * 10 : -dt * 5)));
         this.vis.set(e.id, a);
       } else this.vis.set(e.id, 1);
-      if (a > .02) this.trooper(e, g, a, e === g.player);
+      if (a > .02) {
+        if (rows) { const r = Math.floor(e.y / TILE); if (!rows.has(r)) rows.set(r, []); rows.get(r).push([e, a]); }
+        else this.trooper(e, g, a, e === g.player);
+      }
+    }
+    if (rows) {
+      // depth: a row of walls / crates / doors at a time, then whoever stands in that row, so troopers overlap the
+      // blocks behind them and the blocks in front hide only their feet. Names and health bars go on top of it all.
+      const vx0 = Math.max(0, Math.floor(-ox / sc) - 8), vx1 = Math.min(MW * TILE, Math.ceil((W - ox) / sc) + 8);
+      const r0 = Math.max(0, Math.floor(-oy / sc / TILE) - 1), r1 = Math.min(MH - 1, Math.ceil((H - oy) / sc / TILE) + 2);
+      this.ohq = [];
+      for (let r = r0; r <= r1; r++) {
+        c.imageSmoothingEnabled = false;
+        if (vx1 > vx0) c.drawImage(this.walls, vx0, r * TILE, vx1 - vx0, TILE + WALL_H, vx0, r * TILE - WALL_H, vx1 - vx0, TILE + WALL_H);
+        if (this.dyn && this.dyn.length) this.drawDynamic(g, r);
+        const list = rows.get(r); if (list) { list.sort((p, q) => p[0].y - q[0].y); for (const [e, a] of list) this.trooper(e, g, a, e === g.player); }
+        if (this.dyn && this.dyn.length) this.drawDynamic(g, r, true); // vent grates over anyone crawling inside
+      }
+      for (const [e, a, mine] of this.ohq) { c.save(); c.translate(e.x, e.y); c.globalAlpha = a; this.overhead(e, g, a, mine, -58); c.restore(); }
+      this.ohq = null; c.globalAlpha = 1;
     }
 
     // bullets
@@ -702,7 +762,7 @@ export class Renderer {
     }
 
     // planks, doors and vent grates: they change during a round, so they're drawn live
-    if (this.dyn && this.dyn.length) this.drawDynamic(g);
+    if (!this.pxOn && this.dyn && this.dyn.length) this.drawDynamic(g);
     if (!this.wallsEmpty) c.drawImage(this.walls, 0, -WALL_H);
 
     // smoke clouds sit on top of the world: lumpy overlapping puffs that drift a little

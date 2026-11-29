@@ -1,6 +1,6 @@
 // Flash Attack — the Pixel graphics pack (art made with PixelLab): loads www/assets/px and draws with it
 const BASE = 'assets/px/';
-export const PX = { ready: false, pack: null, img: {}, white: {}, mask: {} };
+export const PX = { ready: false, pack: null, img: {}, white: {}, mask: {}, gun: {}, gunMask: {} };
 
 function load(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }); }
 // a white silhouette of an image, for hit flashes
@@ -18,14 +18,34 @@ function teamMask(img, red) {
   }
   k.putImageData(d, 0, 0); return c;
 }
+// armed troopers hold a lime-green key-coloured gun: recolour it to gunmetal, and keep a mask of it for tints and skins
+function keyGun(img) {
+  const mk = () => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; return c; };
+  const out = mk(), mask = mk(), k = out.getContext('2d'), m = mask.getContext('2d');
+  k.drawImage(img, 0, 0); const d = k.getImageData(0, 0, out.width, out.height), md = m.createImageData(out.width, out.height), a = d.data;
+  for (let i = 0; i < a.length; i += 4) {
+    const r = a[i], g = a[i + 1], b = a[i + 2];
+    if (a[i + 3] && g > 80 && g > r * 1.15 && g > b * 1.35) {
+      const v = Math.min(255, (r * .3 + g * .59 + b * .11) * .62);
+      a[i] = v; a[i + 1] = v; a[i + 2] = Math.min(255, v * 1.12 + 10); md.data[i] = md.data[i + 1] = md.data[i + 2] = md.data[i + 3] = 255;
+    }
+  }
+  k.putImageData(d, 0, 0); m.putImageData(md, 0, 0); return [out, mask];
+}
+export const GUN_POSE = { pip: 'pistol', whisper: 'pistol' }; // everything else is held like a rifle
 export async function loadPx() {
   try {
     const pack = await (await fetch(BASE + 'pack.json')).json();
     const files = new Set(['items.png']);
     for (const ch of Object.values(pack.chars)) files.add(ch.file);
     for (const t of Object.values(pack.tiles)) files.add(t.file);
+    for (const team of Object.values(pack.armed || {})) for (const a of Object.values(team)) files.add(a.file);
     await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f); }));
     for (const [team, ch] of Object.entries(pack.chars)) { PX.white[ch.file] = silhouette(PX.img[ch.file]); PX.mask[ch.file] = teamMask(PX.img[ch.file], team === 'red'); }
+    for (const [team, guns] of Object.entries(pack.armed || {})) for (const a of Object.values(guns)) {
+      const [img, mask] = keyGun(PX.img[a.file]); PX.gun[a.file] = img; PX.gunMask[a.file] = mask;
+      PX.white[a.file] = silhouette(img); PX.mask[a.file] = teamMask(img, team === 'red');
+    }
     PX.pack = pack; PX.ready = true;
   } catch (e) { console.warn('pixel pack unavailable, using classic graphics', e); }
   return PX.ready;
@@ -69,11 +89,11 @@ export function trooperFrame(team, ang, anim, f) {
 
 // paint the map's ground, walls and water from the wang tilesets (a dual grid: each drawn tile sits on a
 // corner where four map tiles meet, and picks its picture from which of those four are wall / water)
-export function paintTiles(c, mapId, MW, MH, TILE, tileAt) {
+export function paintTiles(c, mapId, MW, MH, TILE, tileAt, flatWalls = true) {
   const P = PX.pack.tiles, wall = P[mapId + '_wall'], liq = P[mapId + '_liquid']; if (!wall) return false;
   const iw = PX.img[wall.file], il = liq && PX.img[liq.file], s = wall.size;
   c.imageSmoothingEnabled = false;
-  const isWall = (x, y) => x < 0 || y < 0 || x >= MW || y >= MH || tileAt(x, y) === '#';
+  const isWall = (x, y) => flatWalls && (x < 0 || y < 0 || x >= MW || y >= MH || tileAt(x, y) === '#');
   const isLiq = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && tileAt(x, y) === 'w';
   const code = f => (x, y) => (f(x - 1, y - 1) ? 8 : 0) | (f(x, y - 1) ? 4 : 0) | (f(x - 1, y) ? 2 : 0) | (f(x, y) ? 1 : 0);
   const wc = code(isWall), lc = code(isLiq);
@@ -84,4 +104,19 @@ export function paintTiles(c, mapId, MW, MH, TILE, tileAt) {
     const p = set.idx[i]; if (p) c.drawImage(img, p[0], p[1], s, s, dx, dy, TILE, TILE);
   }
   return true;
+}
+
+// the plain wall texture of a map (the all-wall wang tile), for raised wall blocks
+export function wallTex(mapId) {
+  const t = PX.pack && PX.pack.tiles[mapId + '_wall']; if (!t || !t.idx[15]) return null;
+  return { img: PX.img[t.file], x: t.idx[15][0], y: t.idx[15][1], s: t.size };
+}
+
+// an armed trooper frame for this weapon (null when there's no armed art for it, or for this animation)
+export function armedFrame(team, wid, ang, anim, f) {
+  const set = PX.pack && PX.pack.armed && PX.pack.armed[team ? 'red' : 'blue']; if (!set) return null;
+  const a = set[GUN_POSE[wid] || 'rifle'] || set.rifle || set.pistol; if (!a) return null;
+  const m = a.anims[anim]; if (!m || (!m.real && anim !== 'idle')) return null;
+  const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+  return { img: PX.gun[a.file], white: PX.white[a.file], mask: PX.mask[a.file], gun: PX.gunMask[a.file], s: a.size, sx: (Math.floor(f) % m.n) * a.size, sy: (m.row + dir) * a.size, dir };
 }

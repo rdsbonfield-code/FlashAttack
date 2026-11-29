@@ -28,6 +28,27 @@ for team in ('blue', 'red'):
     atlas.save(os.path.join(DST, f'trooper_{team}.png'), optimize=True)
     pack['chars'][team] = {'file': f'trooper_{team}.png', 'size': S, 'anims': meta}
 
+# ---- armed troopers (the gun is part of the pose, drawn in a lime key colour the game recolours)
+pack['armed'] = {}
+ARMED_ANIMS = {'idle': 'breathing_idle', 'walk': 'walking'}
+adir = os.path.join(SRC, 'armed')
+for k in sorted(os.listdir(adir)) if os.path.isdir(adir) else []:
+    base = os.path.join(adir, k, 'Idle')
+    if not os.path.isdir(base): continue
+    rows = []; meta = {}
+    for key, folder in ARMED_ANIMS.items():
+        fb = []
+        for d in DIRS:
+            p = os.path.join(base, 'animations', folder, d); fr = sorted(os.listdir(p)) if os.path.isdir(p) else []
+            fb.append([os.path.join(p, f) for f in fr] or [os.path.join(base, 'rotations', d + '.png')])
+        meta[key] = {'row': len(rows), 'n': max(len(f) for f in fb), 'real': any(os.path.isdir(os.path.join(base, 'animations', folder, d)) for d in DIRS)}
+        rows += fb
+    S = 48; cols = max(len(r) for r in rows); atlas = Image.new('RGBA', (cols * S, len(rows) * S))
+    for y, r in enumerate(rows):
+        for x in range(cols): atlas.paste(Image.open(r[x % len(r)]).convert('RGBA'), (x * S, y * S))
+    atlas.save(os.path.join(DST, f'armed_{k}.png'), optimize=True)
+    team, gun = k.split('_'); pack['armed'].setdefault(team, {})[gun] = {'file': f'armed_{k}.png', 'size': S, 'anims': meta}
+
 # ---- items: trimmed single sprites
 ITEMS = {'gun_pip': 'gun_pip_1', 'gun_whisper': 'gun_whisper_0', 'gun_buzzer': 'gun_buzzer_1', 'gun_thumper': 'gun_thumper_1',
          'gun_triad': 'gun_triad_1', 'gun_lancer': 'gun_lancer_1', 'gun_hammer': 'gun_hammer_1', 'gun_longshot': 'gun_longshot_1',
@@ -35,9 +56,12 @@ ITEMS = {'gun_pip': 'gun_pip_1', 'gun_whisper': 'gun_whisper_0', 'gun_buzzer': '
          'charge': 'charge_0', 'planks': 'planks_0', 'vent': 'vent_0', 'door': 'door_soft0',
          'crate_dustbowl': 'crate_dustbowl_soft0', 'crate_frostbite': 'crate_frostbite_soft0', 'crate_ruins': 'crate_ruins_soft0',
          'crate_docks': 'crate_docks_soft0', 'crate_foundry': 'crate_foundry_soft1'}
+FLIP = {'gun_triad', 'gun_lancer'}
 sheet = []; x = 0
 for k, f in ITEMS.items():
-    im = trim(Image.open(os.path.join(SRC, 'img', f + '.png')).convert('RGBA')); sheet.append((k, im, x)); x += im.width + 2
+    im = trim(Image.open(os.path.join(SRC, 'img', f + '.png')).convert('RGBA'))
+    if k in FLIP: im = im.transpose(Image.FLIP_LEFT_RIGHT)  # generated pointing left; every gun must point right
+    sheet.append((k, im, x)); x += im.width + 2
 H = max(im.height for _, im, _ in sheet); S2 = Image.new('RGBA', (x, H))
 for k, im, x0 in sheet: S2.paste(im, (x0, 0)); pack['items'][k] = [x0, 0, im.width, im.height]
 S2.save(os.path.join(DST, 'items.png'), optimize=True)
