@@ -1,6 +1,6 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
 import { TILE, WEAPONS, RULES } from './config.js';
-import { MW, MH, solid, los, SITES, SPAWNS, angDiff, rand, pick } from './game.js';
+import { MW, MH, currentMap, solid, los, SITES, SPAWNS, angDiff, rand, pick } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
@@ -62,11 +62,11 @@ function walkClear(x0, y0, x1, y1) {
 }
 
 export function resetBot(g, e) {
-  const keepSite = e.ai.site, keepFloat = e.ai.float;
+
   const home = g.role(e) === 'def' ? 1.12 : 1; // guards know their ground
   e.ai = {
     ctrl: { mx: 0, my: 0, aimAng: e.ang, fire: false, reload: false, swap: false, throw: null, action: false, power: 1 },
-    site: keepSite, float: keepFloat, target: null, react: 0, scanT: Math.random() * .1, aimErr: 0, aimErrT: 0,
+    site: null, float: false, rot: false, mid: false, group: null, target: null, react: 0, scanT: Math.random() * .1, aimErr: 0, aimErrT: 0,
     lastSeen: null, lastSeenT: 0, strafe: Math.random() < .5 ? 1 : -1, strafeT: 0, nadeCd: rand(2, 6),
     path: null, pathKey: '', repathT: 0, stuckT: 0, sx: e.x, sy: e.y, holdSpot: null, holdSite: null, sweep: Math.random() * 6,
     alert: null, skill: rand(.75, 1.25) * home, peekDelay: rand(0, 1.5),
@@ -86,6 +86,33 @@ function holdSpotFor(g, e, siteId, choices) {
   return ai.holdSpot;
 }
 
+// Points along the route from one spawn toward a target, cached per map
+const routeCache = new Map();
+function route(key, from, tx, ty, a, b) {
+  const k = currentMap.id + ':' + key;
+  if (!routeCache.has(k)) {
+    const s = from[(from.length / 2) | 0], path = findPath(s.x, s.y, tx, ty);
+    routeCache.set(k, path.slice(Math.floor(path.length * a), Math.max(1, Math.floor(path.length * b))));
+  }
+  return routeCache.get(k);
+}
+// where a fake gathers: a few tiles short of the site on the raiders' way in
+function stageSpots(siteId) {
+  const s = SITES[siteId], tx = Math.floor(s.cx / TILE), ty = Math.floor(s.cy / TILE);
+  const k = currentMap.id + ':stage' + siteId;
+  if (!routeCache.has(k)) {
+    const sp = SPAWNS.atk[(SPAWNS.atk.length / 2) | 0], path = findPath(sp.x, sp.y, tx, ty), end = Math.max(0, path.length - 9);
+    routeCache.set(k, path.slice(Math.max(0, end - 3), end + 1));
+  }
+  return routeCache.get(k);
+}
+// a forward spot in mid, a bit under halfway from the guards' spawn to the raiders'
+function midSpots() {
+  const t = SPAWNS.atk[(SPAWNS.atk.length / 2) | 0];
+  return route('mid', SPAWNS.def, t.x, t.y, .36, .44);
+}
+const nearestSite = e => Object.values(SITES).reduce((a, s) => Math.hypot(e.x - s.cx, e.y - s.cy) < Math.hypot(e.x - a.cx, e.y - a.cy) ? s : a).id;
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
   if (role === 'atk') {
@@ -97,12 +124,27 @@ function pickGoal(g, e) {
     if (b.state === 'planted') { const s = holdSpotFor(g, e, b.site); return { x: s.x, y: s.y, mode: 'hold' }; }
     // follow a human carrier's call if they commit to the other site
     const c = b.carrier;
-    if (c && c.isPlayer) {
+    if (c && c.isPlayer && !g.plan.fakeOn) {
       const other = g.plan.site === 'A' ? 'B' : 'A', so = SITES[other], sp = SITES[g.plan.site];
       if (Math.hypot(c.x - so.cx, c.y - so.cy) + 300 < Math.hypot(c.x - sp.cx, c.y - sp.cy)) g.plan.site = other;
     }
-    if (ai.lurk && b.state !== 'planted' && g.timer > RULES.roundTime - 40) {
-      const s = holdSpotFor(g, e, g.plan.site === 'A' ? 'B' : 'A');
+    const P = g.plan;
+    if (P.fakeOn) {
+      // show up at the fake site, make some noise, then go for the real one
+      const st = stageSpots(P.fake), elapsed = RULES.roundTime - g.timer;
+      if (st.length) {
+        const ctr = st[st.length - 1];
+        if (!P.fakeArrive) {
+          const bots = g.ents.filter(o => o.alive && o.team === e.team && !o.isPlayer);
+          const near = bots.filter(o => Math.hypot(o.x - ctr.x, o.y - ctr.y) < 300).length;
+          if (near && near * 2 >= bots.length) P.fakeArrive = g.time;
+        }
+        if (elapsed > 26 || (P.fakeArrive && g.time - P.fakeArrive > 3.5)) P.fakeOn = false;
+        else { const s = holdSpotFor(g, e, 'fake' + P.fake, st); return { x: s.x, y: s.y, mode: 'hold' }; }
+      } else P.fakeOn = false;
+    }
+    if (P.tac === 'split' && ai.group && ai.group !== P.site && c !== e) {
+      const s = holdSpotFor(g, e, ai.group);
       return { x: s.x, y: s.y, mode: 'hold' };
     }
     const site = SITES[g.plan.site];
@@ -121,11 +163,18 @@ function pickGoal(g, e) {
     if (!g.retake && Math.hypot(e.x - b.x, e.y - b.y) < 740) return { x: e.x, y: e.y, mode: 'stage' };
     return { x: b.x, y: b.y, mode: 'defuse' };
   }
+  const elapsed = RULES.roundTime - g.timer;
+  if (ai.mid && !g.intel && elapsed < 35) {
+    const ms = midSpots();
+    if (ms.length) { const s = holdSpotFor(g, e, 'mid', ms); return { x: s.x, y: s.y, mode: 'hold' }; }
+  }
   if (ai.float && !g.intel) {
     const s = holdSpotFor(g, e, 'float', SPAWNS.def.map(t => ({ x: (t.x + .5) * TILE, y: (t.y + .5) * TILE })));
     return { x: s.x, y: s.y, mode: 'hold' };
   }
-  const siteId = ai.float ? g.intel : (ai.site || 'A');
+  let siteId = ai.site || 'A';
+  if ((ai.float || ai.rot || ai.mid) && g.intel) siteId = g.intel;
+  else if (ai.mid) siteId = nearestSite(e);
   const s = holdSpotFor(g, e, siteId);
   return { x: s.x, y: s.y, mode: 'hold' };
 }

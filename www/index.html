@@ -67,6 +67,23 @@ button { font-family: inherit; color: #fff; border: 0; cursor: pointer; touch-ac
 
 #buy { background: rgba(26,19,51,.86); gap: clamp(6px, 1.6vh, 12px); }
 #buy h2 { margin: 0; font-size: clamp(18px, 5vh, 34px); color: var(--gold); }
+#buy .plan { font-size: clamp(11px, 2.8vh, 16px); color: #d9d0ff; margin-top: -4px; }
+
+#vote { background: rgba(26,19,51,.88); gap: clamp(3px, 1.1vh, 9px); }
+.vhead { display: flex; align-items: center; justify-content: space-between; width: min(760px, 100%); font-size: clamp(14px, 4.4vh, 28px); color: var(--gold); }
+.vhead small { display: block; font-size: .5em; color: #d9d0ff; }
+.vtime { display: inline-flex; width: 1.7em; height: 1.7em; border-radius: 50%; background: var(--red); border: 3px solid var(--ink); align-items: center; justify-content: center; color: #fff; flex: none; }
+.vbar { width: min(760px, 100%); height: 8px; background: rgba(255,255,255,.15); border-radius: 4px; overflow: hidden; border: 2px solid var(--ink); }
+.vbar i { display: block; height: 100%; width: 100%; background: var(--gold); }
+.vlabel { width: min(760px, 100%); font-size: clamp(11px, 2.9vh, 16px); text-align: left; }
+.vlabel small { color: var(--mint); font-size: .85em; margin-left: 8px; }
+#vote .cards { width: min(760px, 100%); }
+#vote .card { position: relative; padding-top: clamp(4px, 1.2vh, 9px); padding-bottom: clamp(5px, 1.6vh, 11px); }
+#vote .card i { font-size: .62em; }
+#vote .card.tac { background: #c2410c; } #vote .card.def { background: #1f6fd1; }
+#vote .card.own { background: var(--gold); color: var(--ink); text-shadow: none; } #vote .card.own i { opacity: 1; }
+.card .pips { display: block; height: .7em; font-size: .6em; letter-spacing: 3px; color: var(--mint); line-height: .7em; margin-top: 3px; }
+.card .tag { position: absolute; top: -10px; right: -6px; background: var(--mint); color: var(--ink); font-size: 10px; padding: 2px 6px; border-radius: 8px; border: 2px solid var(--ink); text-shadow: none; }
 #buy .cash { color: var(--mint); }
 .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(6px, 1.4vh, 12px); width: min(760px, 100%); }
 .card { padding: clamp(5px, 1.4vh, 10px) 6px clamp(8px, 2vh, 14px); border-radius: 14px; border: 4px solid var(--ink); background: #5a43d6; box-shadow: inset 0 -6px 0 rgba(0,0,0,.25), inset 0 3px 0 rgba(255,255,255,.22), 0 4px 0 var(--ink); text-align: center; font-size: clamp(13px, 3.4vh, 20px); line-height: 1.15; }
@@ -106,8 +123,18 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <button id="b-mute">SFX</button>
 </div>
 
+<div id="vote" class="screen hidden">
+  <div class="vhead stroke"><div id="vote-title">ROUND 1<small>RAIDING</small></div><span class="vtime" id="vote-time">5</span></div>
+  <div class="vbar"><i id="vote-bar"></i></div>
+  <div class="vlabel stroke">TEAM BUY <small id="vote-cash"></small></div>
+  <div class="cards" id="vote-eco" style="grid-template-columns: repeat(3, minmax(0, 1fr))"></div>
+  <div class="vlabel stroke" id="vote-tlabel">TACTIC</div>
+  <div class="cards" id="vote-tac"></div>
+</div>
+
 <div id="buy" class="screen hidden">
   <h2 class="stroke">GEAR UP &nbsp;<span class="cash" id="buy-cash">$800</span></h2>
+  <div class="plan stroke" id="buy-plan"></div>
   <div class="cards" id="cards"></div>
   <button class="btn blue stroke" id="buy-close">READY!</button>
 </div>

@@ -2,6 +2,7 @@
 import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
 import { MAPS } from './maps.js';
 import { botThink, resetBot } from './ai.js';
+import { DEF_SLOTS, recommendEco, autoTactic, tally } from './strategy.js';
 
 export let MW = 0, MH = 0, currentMap = null;
 let grid = [];
@@ -77,6 +78,7 @@ export class Game {
     this.atkTeam = 0; this.phase = 'menu'; this.timer = 0; this.time = 0;
     this.bomb = { state: 'none', x: 0, y: 0, t: 0, carrier: null, site: null };
     this.plan = { site: 'A' }; this.intel = null;
+    this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null;
     this.feed = []; this.over = false; this.winner = -1;
     this.input = { mx: 0, my: 0, aimAng: 0, fire: false, reload: false, swap: false, throw: null, action: false };
   }
@@ -132,16 +134,60 @@ export class Game {
     const atk = this.ents.filter(e => this.role(e) === 'atk');
     const carrier = pick(atk);
     this.bomb = { state: 'carried', x: 0, y: 0, t: 0, carrier, site: null };
-    this.plan = { site: Math.random() < .5 ? 'A' : 'B' };
-    const defBots = shuffle(this.ents.filter(e => this.role(e) === 'def' && !e.isPlayer));
-    // one anchor per site, the rest float near spawn and rotate to wherever the attack lands
-    defBots.forEach((e, i) => { e.ai.site = i % 2 ? 'B' : 'A'; e.ai.float = i >= 2; });
-    this.phase = 'buy'; this.timer = RULES.buyTime; // must be open before bots shop
-    for (const e of this.ents) if (!e.isPlayer) { resetBot(this, e); this.botBuy(e); }
-    // one raider bot lurks at the other site to split the guards
-    const lurkers = atk.filter(e => !e.isPlayer && e !== carrier);
-    if (lurkers.length >= 2) pick(lurkers).ai.lurk = true;
+    this.plan = { site: 'A', tac: null };
+    this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null;
+    for (const e of this.ents) if (!e.isPlayer) resetBot(this, e);
+    this.phase = 'vote'; this.timer = RULES.voteTime;
     this.emit('round', { n: this.round });
+  }
+
+  // ---------- team votes ----------
+  // Every human on a team votes on economy and tactic. Bots don't vote: a team with
+  // no humans picks its own plan. Written per voter so more humans can join later.
+  castVote(e, kind, id) {
+    if (this.phase !== 'vote' || (kind !== 'eco' && kind !== 'tac')) return false;
+    const v = this.votes[e.team].get(e.id) || {}; v[kind] = id; this.votes[e.team].set(e.id, v);
+    const voters = this.ents.filter(o => o.isPlayer);
+    if (voters.every(o => { const x = this.votes[o.team].get(o.id); return x && x.eco && x.tac; })) this.timer = Math.min(this.timer, .7);
+    this.emit('vote', { e, kind, id });
+    return true;
+  }
+  voteCounts(team, kind) {
+    const c = {};
+    for (const v of this.votes[team].values()) if (v[kind]) c[v[kind]] = (c[v[kind]] || 0) + 1;
+    return c;
+  }
+  resolveVotes() {
+    this.phase = 'buy'; this.timer = RULES.buyTime; // buying needs the buy phase open
+    for (const team of [0, 1]) {
+      const role = this.role({ team }), humans = this.ents.some(o => o.isPlayer && o.team === team);
+      const rec = recommendEco(this, team), auto = autoTactic(role);
+      const eco = humans ? tally(this.voteCounts(team, 'eco'), rec) : rec;
+      const tac = humans ? tally(this.voteCounts(team, 'tac'), auto) : auto;
+      this.teamPlan[team] = { eco, tac };
+      for (const e of this.ents) if (e.team === team && !e.isPlayer) this.botBuy(e, eco);
+      role === 'atk' ? this.applyAttack(team, tac) : this.applyDefense(team, tac);
+    }
+    this.emit('plan', { plans: this.teamPlan });
+  }
+  applyAttack(team, tac) {
+    const P = this.plan = { tac, site: Math.random() < .5 ? 'A' : 'B', fake: null, fakeOn: false, fakeArrive: 0 };
+    if (tac === 'pushA' || tac === 'pushB') P.site = tac.slice(-1);
+    if (tac === 'fake') { P.fake = P.site === 'A' ? 'B' : 'A'; P.fakeOn = true; }
+    if (tac === 'split') {
+      // alternate bots between the sites; a human counts as part of the charge group
+      const other = P.site === 'A' ? 'B' : 'A', human = this.ents.some(o => o.isPlayer && o.team === team) ? 1 : 0;
+      shuffle(this.ents.filter(e => e.team === team && !e.isPlayer)).forEach((e, i) => { e.ai.group = (i + human) % 2 ? other : P.site; });
+    }
+  }
+  applyDefense(team, tac) {
+    const slots = DEF_SLOTS[tac].slice();
+    if (this.ents.some(o => o.isPlayer && o.team === team)) this.playerSpot = slots.shift();
+    shuffle(this.ents.filter(e => e.team === team && !e.isPlayer)).forEach((e, i) => {
+      const s = slots[i % slots.length], ai = e.ai;
+      ai.site = s[0] === 'A' || s[0] === 'B' ? s[0] : null;
+      ai.rot = s.endsWith('*'); ai.float = s === 'F'; ai.mid = s === 'M';
+    });
   }
 
   // ---------- economy ----------
@@ -165,13 +211,17 @@ export class Game {
     if (e.isPlayer) this.emit('buy', { id });
     return true;
   }
-  botBuy(e) {
+  botBuy(e, eco = 'full') {
+    if (eco === 'eco') return; // saving up
     if (!e.slots[0]) {
       const m = e.money;
-      const opts = m >= 4850 && Math.random() < .2 ? ['longshot'] : m >= 3350 ? ['lancer'] : m >= 1500 ? ['buzzer', 'thumper', 'buzzer'] : [];
+      const smg = ['buzzer', 'thumper', 'buzzer'];
+      const opts = eco === 'partial' ? (m >= 2150 ? smg : [])
+        : m >= 4850 && Math.random() < .2 ? ['longshot'] : m >= 3350 ? ['lancer'] : m >= 1500 ? smg : [];
       if (opts.length) this.buy(e, pick(opts));
     }
     this.buy(e, 'vest');
+    if (eco === 'partial') { if (Math.random() < .4) this.buy(e, 'flash'); return; }
     if (Math.random() < .6) this.buy(e, 'flash');
     if (Math.random() < .4) this.buy(e, 'frag');
     if (Math.random() < .5) this.buy(e, 'kit');
@@ -186,8 +236,9 @@ export class Game {
     for (const f of this.feed) f.t -= dt;
     while (this.feed.length && this.feed[0].t <= 0) this.feed.shift();
 
-    if (this.phase === 'buy') {
+    if (this.phase === 'vote' || this.phase === 'buy') {
       for (const e of this.ents) if (e.isPlayer && e.alive) e.ang = this.input.aimAng;
+      if (this.phase === 'vote') { if (this.timer <= 0) this.resolveVotes(); return; }
       if (this.timer <= 0) { this.phase = 'live'; this.timer = RULES.roundTime; this.emit('go', { carrier: this.bomb.carrier, site: this.plan.site }); }
       return;
     }

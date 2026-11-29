@@ -1,5 +1,6 @@
 // Flash Attack — canvas renderer: chunky cartoon world, fog of war, HUD
 import { TILE, WEAPONS, RULES } from './config.js';
+import { planLabel } from './strategy.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
 
 const INK = '#1a1333';
@@ -344,8 +345,8 @@ export class Renderer {
     this.txt(String(g.score[0]), cx - 108 * u, y0 + 22 * u, 24 * u);
     this.txt(String(g.score[1]), cx + 108 * u, y0 + 22 * u, 24 * u);
     const tm = Math.max(0, Math.ceil(g.timer));
-    const label = g.phase === 'buy' ? 'BUY ' + tm : g.phase === 'end' ? '—' : Math.floor(tm / 60) + ':' + String(tm % 60).padStart(2, '0');
-    this.txt(label, cx, y0 + 22 * u, 20 * u, g.phase === 'buy' ? '#8dffb0' : '#fff');
+    const label = g.phase === 'vote' ? 'VOTE ' + tm : g.phase === 'buy' ? 'BUY ' + tm : g.phase === 'end' ? '—' : Math.floor(tm / 60) + ':' + String(tm % 60).padStart(2, '0');
+    this.txt(label, cx, y0 + 22 * u, 20 * u, g.phase === 'buy' ? '#8dffb0' : g.phase === 'vote' ? '#ffd23f' : '#fff');
     for (let t = 0; t < 2; t++) {
       const es = g.ents.filter(e => e.team === t);
       es.forEach((e, i) => {
@@ -353,7 +354,7 @@ export class Renderer {
         c.beginPath(); c.arc(px, y0 + 22 * u, 5 * u, 0, 7); c.fillStyle = e.alive ? '#fff' : 'rgba(26,19,51,.55)'; c.fill();
       });
     }
-    const roleTxt = (myRole === 'atk' ? 'RAIDERS · plant the charge' : 'GUARDS · protect the sites') + '  ·  ' + currentMap.name.toUpperCase();
+    const roleTxt = (myRole === 'atk' ? 'RAIDERS' : 'GUARDS') + '  ·  ' + planLabel(g, p.team) + '  ·  ' + currentMap.name.toUpperCase();
     this.txt(`ROUND ${g.round}  ·  ${roleTxt}`, cx, y0 + 54 * u, 11 * u, '#fff', 'center', .3);
 
     // minimap

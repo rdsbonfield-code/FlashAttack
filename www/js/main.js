@@ -4,6 +4,7 @@ import { Game, angDiff, rand } from './game.js';
 import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
 import { sfx, unlock, setMuted, muted } from './audio.js';
+import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('game');
@@ -30,16 +31,18 @@ function onEvent(type, d) {
   const g = game, p = g.player;
   switch (type) {
     case 'round': {
-      const role = g.role(p) === 'atk' ? 'You are RAIDING' : 'You are GUARDING';
-      const where = d.n === 1 ? g.map.name + ' · ' : '';
-      R.showBanner('ROUND ' + d.n, where + (sideSwapped ? 'Sides switched! ' : '') + role, '#7257f5', 2.2); sideSwapped = false;
-      R.decals.length = 0; openBuy(true); break;
+      R.decals.length = 0; openBuy(false); openVote(d.n); sideSwapped = false; break;
+    }
+    case 'vote': if (d.e === p) sfx.click(); refreshVote(); break;
+    case 'plan': {
+      closeVote(); sfx.buy();
+      openBuy(true); break;
     }
     case 'swap_sides': sideSwapped = true; break;
     case 'go': {
       openBuy(false); sfx.go();
       const atk = g.role(p) === 'atk';
-      R.showBanner('GO GO GO!', atk ? (d.carrier === p ? `You carry the charge · team pushes ${d.site}` : `Team is pushing ${d.site}`) : 'Hold the sites', '#39b98a', 1.8); break;
+      R.showBanner('GO GO GO!', atk && d.carrier === p ? 'You carry the charge · ' + playerHint(g, p) : playerHint(g, p), '#39b98a', 1.8); break;
     }
     case 'shot': {
       const e = d.e; sfx.shot(d.wid, vol(e.x, e.y) * (e === p ? 1 : .7));
@@ -125,17 +128,61 @@ function refreshBuy() {
     em.textContent = own ? 'OWNED' : (id === 'kit' && game.role(p) !== 'def') ? 'GUARDS ONLY' : (ITEMS[id] && it.max > 1 ? `$${it.price} · ${p[id]}/${it.max}` : '$' + it.price);
   }
 }
+// ---------- team vote ----------
+let voteOpen = false;
+function voteOptions() { return TACTICS[game.role(game.player)]; }
+function buildVoteCards() {
+  const g = game, p = g.player, rec = recommendEco(g, p.team), role = g.role(p);
+  const mk = (box, kind, opt, cls) => {
+    const b = document.createElement('button'); b.className = 'card stroke ' + cls; b.dataset.kind = kind; b.dataset.id = opt.id;
+    b.innerHTML = `${opt.name}<i>${opt.desc}</i><span class="pips"></span>` + (kind === 'eco' && opt.id === rec ? '<span class="tag">SUGGESTED</span>' : '');
+    b.addEventListener('click', () => { unlock(); game.castVote(game.player, kind, opt.id); });
+    box.appendChild(b);
+  };
+  const eco = $('vote-eco'), tac = $('vote-tac'); eco.innerHTML = ''; tac.innerHTML = '';
+  for (const o of ECO) mk(eco, 'eco', o, 'item');
+  const opts = voteOptions();
+  for (const o of opts) mk(tac, 'tac', o, role === 'atk' ? 'tac' : 'def');
+  tac.style.gridTemplateColumns = `repeat(${opts.length}, minmax(0, 1fr))`;
+}
+function refreshVote() {
+  if (!voteOpen || !game) return;
+  const g = game, p = g.player, mine = g.votes[p.team].get(p.id) || {};
+  const counts = { eco: g.voteCounts(p.team, 'eco'), tac: g.voteCounts(p.team, 'tac') };
+  for (const b of document.querySelectorAll('#vote .card')) {
+    const k = b.dataset.kind, id = b.dataset.id;
+    b.classList.toggle('own', mine[k] === id);
+    b.querySelector('.pips').textContent = '●'.repeat(counts[k][id] || 0);
+  }
+}
+function openVote(n) {
+  const g = game, p = g.player, atk = g.role(p) === 'atk';
+  voteOpen = true; buildVoteCards();
+  const swapped = g.round === RULES.swapAfter + 1 ? ' · SIDES SWITCHED' : '';
+  $('vote-title').innerHTML = `ROUND ${n} · ${atk ? 'RAIDERS' : 'GUARDS'}<small>${g.map.name.toUpperCase()}${swapped} · vote for your team's plan</small>`;
+  $('vote-tlabel').textContent = atk ? 'ATTACK PLAN' : 'DEFENCE SETUP';
+  $('vote-cash').textContent = `team avg $${teamCash(g, p.team)}`;
+  $('vote').classList.remove('hidden');
+  refreshVote(); tickVote();
+}
+function closeVote() { voteOpen = false; $('vote').classList.add('hidden'); }
+function tickVote() {
+  if (!voteOpen || !game) return;
+  $('vote-time').textContent = Math.max(0, Math.ceil(game.timer));
+  $('vote-bar').style.width = Math.max(0, game.timer / RULES.voteTime * 100) + '%';
+}
+
 function openBuy(on) {
   buyOpen = on && game && game.phase === 'buy';
   $('buy').classList.toggle('hidden', !buyOpen);
-  if (buyOpen) refreshBuy();
+  if (buyOpen) { refreshBuy(); $('buy-plan').textContent = 'Team plan: ' + planLabel(game, game.player.team) + '  ·  ' + playerHint(game, game.player); }
 }
 
 // ---------- menus ----------
 function startMatch(attack) {
   unlock(); sfx.click();
   game = new Game(onEvent); window.__game = game;
-  R.whiteT = 0;
+  R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
   game.start(attack);
   R.loadMap();
@@ -146,7 +193,7 @@ function showEnd() {
   $('end-score').innerHTML = `<span style="color:var(--blue)">${g.score[0]}</span> – <span style="color:var(--red)">${g.score[1]}</span>`;
   const rows = g.ents.slice().sort((a, b) => a.team - b.team || b.kills - a.kills);
   $('end-table').innerHTML = '<tr><th></th><th>KOs</th><th>Downs</th></tr>' + rows.map(e => `<tr class="t${e.team}${e.isPlayer ? ' me' : ''}"><td>${e.name}</td><td>${e.kills}</td><td>${e.deaths}</td></tr>`).join('');
-  $('end').classList.remove('hidden'); $('btns').classList.add('hidden'); openBuy(false);
+  $('end').classList.remove('hidden'); $('btns').classList.add('hidden'); openBuy(false); closeVote();
   won ? sfx.win() : sfx.lose();
 }
 $('play-atk').addEventListener('click', () => startMatch(true));
@@ -165,7 +212,16 @@ for (const b of document.querySelectorAll('[data-press]')) {
   a.addEventListener('touchstart', set(true), { passive: false }); a.addEventListener('mousedown', set(true));
   for (const ev of ['touchend', 'touchcancel', 'mouseup', 'mouseleave']) a.addEventListener(ev, set(false));
 }
-input.onKey = k => { if (k === 'b' && game && game.phase === 'buy') openBuy(!buyOpen); if (k === 'm') $('b-mute').click(); };
+input.onKey = k => {
+  if (k === 'b' && game && game.phase === 'buy') openBuy(!buyOpen);
+  if (k === 'm') $('b-mute').click();
+  // vote from the keyboard: 1-3 economy, 4 onward tactic
+  if (game && game.phase === 'vote' && /^[1-9]$/.test(k)) {
+    const n = +k;
+    if (n <= 3) game.castVote(game.player, 'eco', ECO[n - 1].id);
+    else { const o = voteOptions()[n - 4]; if (o) game.castVote(game.player, 'tac', o.id); }
+  }
+};
 window.addEventListener('pointerdown', unlock, { once: false });
 buildCards();
 
@@ -193,6 +249,7 @@ function frame(now) {
     uiT -= dt;
     if (uiT <= 0) {
       uiT = .1;
+      tickVote();
       const act = $('b-act'), can = p.alive && game.phase === 'live' && (game.canPlant(p) ? 'PLANT' : game.canDefuse(p) ? 'DEFUSE' : null);
       act.classList.toggle('hidden', !can); if (can) act.textContent = can; else input.actionHeld = false;
       $('b-buy').classList.toggle('hidden', !(game.phase === 'buy' && !buyOpen));
