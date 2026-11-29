@@ -3,7 +3,17 @@
 // Down each side: one box per player with health, armour, weapon, money, kills/deaths and the charge.
 // It only reads a game-shaped object (ents, score, timer, round, phase, atkTeam, bomb), so it works for
 // a replay view or a live Game. Tap a player's box to watch them.
-import { WEAPONS, RULES } from './config.js';
+import { WEAPONS, ITEMS, RULES } from './config.js';
+
+// what a player is carrying is worth: guns (the free pistol doesn't count), armour, grenades, defuse kit
+export function equipValue(e) {
+  let v = 0;
+  for (const sl of e.slots || []) if (sl && WEAPONS[sl.id] && sl.id !== 'pip') v += WEAPONS[sl.id].price;
+  if (e.armor > 0) v += ITEMS.vest.price;
+  for (const n of ['flash', 'frag', 'molly', 'smoke']) v += (e[n] || 0) * ITEMS[n].price;
+  if (e.kit) v += ITEMS.kit.price;
+  return v;
+}
 
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 const money = n => '$' + Math.round(n).toLocaleString('en-US');
@@ -12,9 +22,9 @@ export class SpecHud {
   constructor(root, { R, onPick }) {
     this.root = root; this.R = R; this.onPick = onPick; this.boxes = []; this.n = -1; this.gunKey = [];
     root.innerHTML = `<div class="sp-top">
-        <div class="sp-team t0"><span class="sp-name stroke"></span><span class="sp-side"></span><span class="sp-cash"></span><b class="sp-score stroke"></b></div>
+        <div class="sp-team t0"><span class="sp-name stroke"></span><span class="sp-side"></span><span class="sp-cash"><b></b><small></small></span><b class="sp-score stroke"></b></div>
         <div class="sp-mid"><span class="sp-round"></span><b class="sp-clock stroke"></b><span class="sp-stage"></span></div>
-        <div class="sp-team t1"><b class="sp-score stroke"></b><span class="sp-cash"></span><span class="sp-side"></span><span class="sp-name stroke"></span></div>
+        <div class="sp-team t1"><b class="sp-score stroke"></b><span class="sp-cash"><b></b><small></small></span><span class="sp-side"></span><span class="sp-name stroke"></span></div>
       </div><div class="sp-col left"></div><div class="sp-col right"></div>`;
     root.addEventListener('click', e => { const b = e.target.closest('.sp-p'); if (b && this.onPick) this.onPick(+b.dataset.i); });
   }
@@ -25,7 +35,7 @@ export class SpecHud {
       const d = document.createElement('div'); d.className = `sp-p t${e.team}`; d.dataset.i = i;
       d.innerHTML = `<div class="sp-row"><span class="sp-pn"></span><span class="sp-kd"></span></div>
         <div class="sp-hp"><i></i><b></b></div>
-        <div class="sp-row sp-gear"><canvas width="96" height="40"></canvas><span class="sp-gun"></span><span class="sp-arm"></span><span class="sp-c4">CHARGE</span><span class="sp-cash"></span></div>`;
+        <div class="sp-row sp-gear"><canvas width="96" height="40"></canvas><span class="sp-gun"></span><span class="sp-arm"></span><span class="sp-c4">C4</span><span class="sp-cash"></span></div>`;
       this.root.querySelector('.sp-col.' + (e.team === 0 ? 'left' : 'right')).appendChild(d);
       this.boxes.push(d); this.gunKey.push('');
     });
@@ -38,7 +48,10 @@ export class SpecHud {
       const el = this.root.querySelector('.sp-team.t' + t), mates = g.ents.filter(e => e.team === t);
       el.querySelector('.sp-name').textContent = names[t];
       el.querySelector('.sp-side').textContent = g.cfg && !g.cfg.bomb ? '' : t === atk ? 'RAIDERS' : 'GUARDS';
-      el.querySelector('.sp-cash').textContent = money(mates.reduce((s, e) => s + (e.money || 0), 0));
+      // equipment value of the living players, and the money the whole team still has in the bank
+      const eq = mates.filter(e => e.alive).reduce((s, e) => s + (e.eqv != null ? e.eqv : equipValue(e)), 0);
+      el.querySelector('.sp-cash b').textContent = money(eq) + ' GEAR';
+      el.querySelector('.sp-cash small').textContent = money(mates.reduce((s, e) => s + (e.money || 0), 0)) + ' LEFT';
       el.querySelector('.sp-score').textContent = g.score[t];
     }
     const tm = Math.max(0, Math.ceil(g.timer)), b = g.bomb || {};
@@ -59,7 +72,8 @@ export class SpecHud {
       d.querySelector('.sp-gun').textContent = e.alive ? (WEAPONS[wid] || WEAPONS.pip).name.toUpperCase() : '';
       const key = e.alive ? wid + ':' + ((e.gunSkins && e.gunSkins[wid]) || e.wrap || '') : '';
       if (key !== this.gunKey[i]) { this.gunKey[i] = key; const cv = d.querySelector('canvas'); if (key) this.R.gunPreview(cv, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap); else cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); }
-      d.querySelector('.sp-arm').textContent = e.alive && e.armor > 0 ? '◆' + Math.ceil(e.armor) : '';
+      d.querySelector('.sp-arm').textContent = e.alive && e.armor > 0 ? '◆' : '';
+      d.querySelector('.sp-arm').title = e.alive && e.armor > 0 ? `armour ${Math.ceil(e.armor)}` : '';
       d.querySelector('.sp-c4').style.display = b.state === 'carried' && b.carrier === e ? '' : 'none';
       d.querySelector('.sp-cash').textContent = money(e.money || 0);
     });

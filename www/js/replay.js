@@ -8,6 +8,7 @@
 import { WEAPONS, RULES } from './config.js';
 import { Game, SITES, loadMap, resetTiles, setTile } from './game.js';
 import { MODES } from './modes.js';
+import { equipValue } from './spectator.js';
 import { Director, FreeCam } from './director.js';
 import { MAPS } from './maps.js';
 import { planLabel } from './strategy.js';
@@ -109,7 +110,7 @@ export class Recorder {
       fires.push(this.fireIds.get(f), r10(f.t));
     }
     this.frames.push({
-      t: r100(g.time), ph: PHASES.indexOf(g.phase), r: g.round, tm: r10(g.timer), s: [g.score[0], g.score[1]], at: g.atkTeam, e,
+      t: r100(g.time), ph: PHASES.indexOf(g.phase), r: g.round, tm: r10(g.timer), s: [g.score[0], g.score[1]], at: g.atkTeam, e, eq: g.ents.map(equipValue),
       b: [BOMB.indexOf(b.state), r1(b.x), r1(b.y), r10(b.t || 0), this.idx(b.carrier), b.site || ''],
       bl: g.bullets.flatMap(x => [r1(x.x), r1(x.y), r100(Math.atan2(x.vy, x.vx)), x.team, WEPS.indexOf(x.wid)]),
       n: g.nades.flatMap(x => [NADES.indexOf(x.type), r1(x.x), r1(x.y)]),
@@ -270,6 +271,7 @@ export class ReplayPlayer {
       e.hp = A[o + 3]; e.armor = A[o + 4];
       const fl = A[o + 5]; e.alive = !!(fl & 1); e.acting = fl & 2 ? 'plant' : fl & 4 ? 'defuse' : null;
       e.slots = [null, { id: WEPS[A[o + 6]] || 'pip', mag: A[o + 7], res: A[o + 8] }]; e.cur = 1;
+      e.eqv = f0.eq ? f0.eq[k] : null; // older replays: estimated from what they're holding
       e.money = A[o + 9]; e.blindT = A[o + 10] / 10; e.blindMax = Math.max(1, e.blindT); e.actT = A[o + 11] / 10; e.actNeed = A[o + 12] / 10;
       e.recoil = Math.max(0, e.recoil - dt * 7); e.hitT -= dt;
     });
