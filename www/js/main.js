@@ -4,7 +4,7 @@ import { Game, angDiff, rand, raycast } from './game.js';
 import { TILE } from './config.js';
 import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
-import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled, setSfxVolume, setMusicVolume } from './audio.js';
+import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled, setSfxVolume, setMusicVolume, announce, setAnnouncer } from './audio.js';
 import { S, saveSettings } from './settings.js';
 import { TUTORIAL } from './tutorial.js';
 import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from './cosmetics.js';
@@ -56,13 +56,23 @@ function layoutButtons() {
   const U = R.u, pb = $('b-ping'), ps = Math.round(46 * U);
   const pingTop = 10 * U + ui.safeTop + 36 * Math.min(150 * U / 64, 3.2 * U) + 12 * U;
   Object.assign(pb.style, { width: ps + 'px', height: ps + 'px', top: pingTop + 'px', bottom: 'auto',
-    left: lh ? 'auto' : (10 * U + ui.safeLeft) + 'px', right: lh ? (10 * U + ui.safeRight) + 'px' : 'auto' });
+    left: (lh ? R.W - 10 * U - ui.safeRight - ps : 10 * U + ui.safeLeft) + 'px', right: 'auto' });
   ui.radio = { x: lh ? R.W - 10 * U - ui.safeRight : 10 * U + ui.safeLeft, y: pingTop + ps + 22 * U, right: lh };
   // pause sits in the top bar, between the minimap and the scoreboard
   $('b-pause').style.left = (R.W / 2 - 150 * U - 52) + 'px';
   // left-handed: the knife moves to the right edge under PING, clear of the minimap
   if (lh) Object.assign($('b-knife').style, { left: (R.W - 10 * U - ui.safeRight - size) + 'px', top: (pingTop + ps + 12 * U) + 'px' });
+  // your own layout from the HUD editor: offsets as fractions of the screen, and a size per button
+  for (const id of HUD_IDS) {
+    const o = S.hud && S.hud[id]; if (!o) continue;
+    if (id === 'fire') { ui.fireHome.x += o.x * R.W; ui.fireHome.y += o.y * R.H; ui.fireHome.r *= o.s; continue; }
+    const st = $(id).style, w = parseFloat(st.width), l = parseFloat(st.left), t = parseFloat(st.top), nw = w * o.s;
+    Object.assign(st, { width: nw + 'px', height: nw + 'px', left: (l + w / 2 + o.x * R.W - nw / 2) + 'px', top: (t + w / 2 + o.y * R.H - nw / 2) + 'px', fontSize: `calc(clamp(9px, 2.5vh, 13px) * ${o.s})` });
+  }
+  if (hudEdit) syncHudEdit();
 }
+const HUD_IDS = ['b-frag', 'b-molly', 'b-smoke', 'b-flash', 'b-reload', 'b-swap', 'b-knife', 'b-ping', 'fire'];
+let hudEdit = null;
 
 function resize() {
   R.resize(); input.radius = ({ s: 42, m: 52, l: 64 }[S.stick] || 52) * R.u; ui.stickR = input.radius;
@@ -86,6 +96,7 @@ function onEvent(type, d) {
   if (tut && TUTORIAL[tut.i] && TUTORIAL[tut.i].on) TUTORIAL[tut.i].on(type, d, g, tut.data);
   switch (type) {
     case 'round': {
+      if (!g.tutorial && d.n > 1 && !g.cfg.respawn) setTimeout(() => announce('Round ' + d.n), 400);
       R.decals.length = 0; openBuy(false); if (!g.tutorial && g.cfg.vote) openVote(d.n); sideSwapped = false; break;
     }
     case 'vote': if (d.e === p) sfx.click(); refreshVote(); break;
@@ -94,7 +105,7 @@ function onEvent(type, d) {
     }
     case 'swap_sides': sideSwapped = true; break;
     case 'go': {
-      openBuy(false); sfx.go();
+      openBuy(false); sfx.go(); announce(g.cfg.respawn ? 'Fight!' : g.mode === 'retake' ? 'Retake!' : 'Go go go!', { urgent: true });
       const atk = g.role(p) === 'atk';
       if (g.mode !== 'classic' && g.mode !== 'wingman') {
         const sub = g.mode === 'retake' ? (atk ? `Charge is down at ${g.bomb.site} · hold it for ${RULES.chargeTime}s` : `Charge is down at ${g.bomb.site} · retake and defuse`) : g.mode === 'duel' ? `${g.duelGun ? WEAPONS[g.duelGun].name : ''} each · find them first` : MODES[g.mode].desc;
@@ -128,6 +139,8 @@ function onEvent(type, d) {
     }
     case 'kill': {
       const e = d.e, tc = TEAM[e.team];
+      if (d.by === p && e !== p && !g.cfg.respawn) { const n = p.rk; if (n >= 2) announce(['', '', 'Double kill', 'Triple kill', 'Ace!'][Math.min(4, n)] || 'Ace!', { urgent: n >= 4 }); }
+      if (!g.cfg.respawn) { const mine = g.alive(p.team); if (e.team === p.team && mine.length === 1 && mine[0] === p && g.alive(1 - p.team).length) announce('Last one standing', { urgent: true }); }
       R.burst(e.x, e.y, 16, tc.main, 320, 9, .55); R.burst(e.x, e.y, 8, '#fff', 260, 6, .4);
       R.ring(e.x, e.y, 70, tc.light, .35, 12);
       if (d.by && d.by.fx && d.by.fx !== 'pop' && d.by !== e) R.killFx(d.by.fx, e.x, e.y);
@@ -188,7 +201,7 @@ function onEvent(type, d) {
       const v = vol(d.x, d.y); R.shake = Math.max(R.shake, (d.big ? 30 : 16) * v); sfx.boom(Math.max(.2, v), d.big);
       break;
     }
-    case 'planted': R.showBanner('CHARGE PLANTED', `Site ${d.site} · ${RULES.chargeTime}s on the clock`, '#ff4d6a', 2.2); sfx.planted(); break;
+    case 'planted': announce('Charge planted', { urgent: true }); R.showBanner('CHARGE PLANTED', `Site ${d.site} · ${RULES.chargeTime}s on the clock`, '#ff4d6a', 2.2); sfx.planted(); break;
     case 'beep': sfx.beep(Math.max(.15, vol(d.x, d.y))); break;
     case 'defused': sfx.defused(); break;
     case 'actstart': if (d.acting === 'defuse') sfx.defuseStart(Math.max(0, 1 - Math.hypot(d.e.x - (viewer || R.cam).x, d.e.y - (viewer || R.cam).y) / 900)); break;
@@ -204,6 +217,9 @@ function onEvent(type, d) {
       const bonus = d.plantBonus && g.role(p) === 'atk' ? `  ·  +$${RULES.plantTeamBonus} plant bonus` : '';
       R.showBanner(won ? 'ROUND WON!' : 'ROUND LOST', (won ? why : d.reason === 'wipe' ? 'Your team was eliminated' : why) + `  ·  ${g.score[0]} – ${g.score[1]}` + bonus, won ? TEAM[0].main : TEAM[1].main, 3.6);
       R.mvp = g.mvp ? { name: g.mvp.e.isPlayer ? 'You' : g.mvp.e.name, team: g.mvp.e.team, line: g.mvp.line } : null; if (R.banner) R.banner.mvp = true;
+      { const mp = Math.max(...g.score) === g.cfg.winScore - 1 && g.score[0] !== g.score[1] ? 'Match point. ' : '';
+        announce(d.reason === 'defused' ? 'Charge defused. ' + (won ? 'Round won' : 'Round lost') : d.reason === 'exploded' ? (won ? 'Target destroyed' : 'Charge detonated') : (won ? 'Round won' : 'Round lost'), { urgent: true });
+        if (mp && !(g.score[0] >= g.cfg.winScore || g.score[1] >= g.cfg.winScore)) setTimeout(() => announce('Match point'), 1600); }
       won ? sfx.win() : sfx.lose(); break;
     }
     case 'matchend': R.banner = null; R.mvp = null; showEnd(); break;
@@ -351,7 +367,7 @@ function goMenu() {
   if (game) { /* leave the map loaded; a new match reloads its own */ }
   game = null;
 }
-function showTrainingButton() { const b = $('play-tut'); b.classList.toggle('new', !S.tutorialDone); b.textContent = S.tutorialDone ? 'TRAINING' : 'START TRAINING'; }
+function showTrainingButton() { const b = $('play-tut'); b.classList.toggle('new', !S.tutorialDone); b.textContent = 'TRAINING'; }
 $('play-tut').addEventListener('click', startTraining);
 $('tut-skip').addEventListener('click', () => { sfx.click(); goMenu(); });
 
@@ -374,7 +390,7 @@ function showEnd() {
   $('end-title').textContent = won ? 'VICTORY!' : 'DEFEAT'; $('end-title').style.color = won ? 'var(--gold)' : 'var(--red)';
   $('end-score').innerHTML = `<span style="color:var(--blue)">${g.score[0]}</span> – <span style="color:var(--red)">${g.score[1]}</span>`;
   $('btns').classList.add('hidden'); openBuy(false); closeVote();
-  won ? sfx.win() : sfx.lose();
+  won ? sfx.win() : sfx.lose(); announce(won ? 'Victory!' : 'Defeat', { urgent: true });
   // the recording: full replay + highlight clips, then the match summary for history
   const id = Date.now().toString(36);
   const res = recorder ? recorder.finish() : { replay: null, clips: [], rounds: [], duration: 0 };
@@ -501,14 +517,14 @@ $('b-mute').addEventListener('click', () => { S.sfx = !S.sfx; saveSettings(); se
 const SIZE_NAMES = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' };
 function applySettings() {
   setSfxVolume(S.sfxVol / 100); setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4;
-  setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake;
+  setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake; setAnnouncer(S.announcer !== false);
   input.aimAssist = S.aimAssist; input.leftHanded = S.leftHanded;
   for (const b of document.querySelectorAll('.tog')) { const on = !!S[b.dataset.key]; b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
-  for (const b of document.querySelectorAll('.cyc')) b.querySelector('b').textContent = b.dataset.key === 'fps' ? `${S.fps} FPS` : SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';
+  for (const b of document.querySelectorAll('.cyc[data-key]')) b.querySelector('b').textContent = b.dataset.key === 'fps' ? `${S.fps} FPS` : SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';
   for (const r of document.querySelectorAll('.slide input')) { r.value = S[r.dataset.key]; r.nextElementSibling.textContent = S[r.dataset.key] ? S[r.dataset.key] + '%' : 'OFF'; }
   resize();
 }
-for (const b of document.querySelectorAll('.cyc')) b.addEventListener('click', () => {
+for (const b of document.querySelectorAll('.cyc[data-key]')) b.addEventListener('click', () => {
   unlock(); const o = b.dataset.opts ? b.dataset.opts.split(',').map(Number) : ['s', 'm', 'l'];
   S[b.dataset.key] = o[(o.indexOf(S[b.dataset.key]) + 1) % o.length]; saveSettings(); applySettings(); sfx.click();
 });
@@ -882,6 +898,86 @@ setTimeout(() => {
   if (se) { addCoins(se.coins); showPromo({ title: `SEASON ${se.season} OVER`, old: null, now: null, sub: `Best tier: ${se.tier} · +${se.coins} coins<br>Season ${RK.season} starts now · 5 placement games` }); }
   checkAwards(); refreshHome();
 }, 700);
+
+// ---------- HUD layout editor ----------
+function hudRect(id) { return id === 'fire' ? $('he-fire').getBoundingClientRect() : $(id).getBoundingClientRect(); }
+function syncHudEdit() {
+  const f = ui.fireHome, fe = $('he-fire');
+  Object.assign(fe.style, { left: (f.x - f.r) + 'px', top: (f.y - f.r) + 'px', width: f.r * 2 + 'px', height: f.r * 2 + 'px' });
+  for (const id of HUD_IDS) (id === 'fire' ? fe : $(id)).classList.toggle('he-sel', hudEdit && hudEdit.sel === id);
+  if (hudEdit && hudEdit.sel) { $('he-size').value = Math.round(((S.hud[hudEdit.sel] || {}).s || 1) * 100); $('he-label').textContent = (hudEdit.sel === 'fire' ? 'FIRE' : $(hudEdit.sel).textContent.replace(/\d+$/, '').trim()) + ' selected · drag to move'; }
+}
+function openHudEdit() {
+  if (!S.hud) S.hud = {};
+  hudEdit = { sel: null, drag: null, fromGame: !!game };
+  document.body.classList.add('hudedit'); $('btns').classList.remove('hidden');
+  $('settings').classList.add('hidden'); $('hud-edit').classList.remove('hidden');
+  $('he-label').textContent = 'Drag a button to move it · pick one to resize';
+  layoutButtons(); syncHudEdit();
+}
+function closeHudEdit() {
+  document.body.classList.remove('hudedit'); $('hud-edit').classList.add('hidden');
+  if (!hudEdit.fromGame) $('btns').classList.add('hidden');
+  hudEdit = null; saveSettings(); layoutButtons(); $('settings').classList.remove('hidden');
+}
+$('open-hudedit').addEventListener('click', () => { unlock(); sfx.click(); openHudEdit(); });
+$('he-done').addEventListener('click', () => { sfx.click(); closeHudEdit(); });
+$('he-reset').addEventListener('click', () => { sfx.click(); S.hud = {}; hudEdit.sel = null; layoutButtons(); syncHudEdit(); });
+$('he-size').addEventListener('input', () => {
+  if (!hudEdit || !hudEdit.sel) return;
+  const o = S.hud[hudEdit.sel] || (S.hud[hudEdit.sel] = { x: 0, y: 0, s: 1 }); o.s = +$('he-size').value / 100; layoutButtons();
+});
+$('hud-edit').addEventListener('pointerdown', e => {
+  if (e.target.closest('.he-bar')) return;
+  let hit = null; for (const id of HUD_IDS) { const r = hudRect(id); if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) hit = id; }
+  hudEdit.sel = hit; syncHudEdit(); if (!hit) return;
+  const o = S.hud[hit] || (S.hud[hit] = { x: 0, y: 0, s: 1 });
+  hudEdit.drag = { id: hit, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y }; $('hud-edit').setPointerCapture(e.pointerId); sfx.click();
+});
+$('hud-edit').addEventListener('pointermove', e => {
+  const d = hudEdit && hudEdit.drag; if (!d) return;
+  const o = S.hud[d.id]; o.x = d.ox + (e.clientX - d.sx) / R.W; o.y = d.oy + (e.clientY - d.sy) / R.H; layoutButtons();
+});
+for (const ev of ['pointerup', 'pointercancel']) $('hud-edit').addEventListener(ev, () => { if (hudEdit) hudEdit.drag = null; });
+
+// ---------- heatmaps ----------
+let htMap = null, htKind = 'both';
+function renderHeat() {
+  const played = MAPS.filter(m => P.heat && P.heat[m.id]);
+  if (!htMap || !MAPS.find(m => m.id === htMap)) htMap = (played[0] || MAPS[0]).id;
+  $('ht-maps').innerHTML = MAPS.map(m => `<button class="tab stroke${m.id === htMap ? ' on' : ''}" data-m="${m.id}">${m.name.toUpperCase()}</button>`).join('');
+  for (const b of $('ht-kind').children) b.classList.toggle('on', b.dataset.k === htKind);
+  const def = MAPS.find(m => m.id === htMap), cv = $('ht-canvas'), c = cv.getContext('2d'), rows = def.rows, th = def.theme;
+  const s = Math.min(cv.width / rows[0].length, cv.height / rows.length), ox = (cv.width - rows[0].length * s) / 2, oy = (cv.height - rows.length * s) / 2;
+  c.fillStyle = '#1a1333'; c.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[0].length; x++) {
+    const t = rows[y][x];
+    c.fillStyle = t === '#' ? th.wallFace : t === 'c' || t === 'p' ? th.crateDark : t === 'w' ? th.water : (t === 'A' || t === 'B') ? th.site : th.floor[(x + y) % 2];
+    c.fillRect(ox + x * s, oy + y * s, s + .5, s + .5);
+  }
+  c.fillStyle = 'rgba(20,15,40,.45)'; c.fillRect(ox, oy, rows[0].length * s, rows.length * s);
+  const h = (P.heat && P.heat[htMap]) || { k: {}, d: {} };
+  const blobs = (data, rgb) => {
+    const max = Math.max(1, ...Object.values(data));
+    c.globalCompositeOperation = 'lighter';
+    for (const [k, n] of Object.entries(data)) {
+      const [x, y] = k.split(',').map(Number), cx = ox + (x + .5) * s, cy = oy + (y + .5) * s, r = s * (1.6 + 1.4 * n / max);
+      const gr = c.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, `rgba(${rgb},${.35 + .55 * n / max})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+      c.fillStyle = gr; c.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+    c.globalCompositeOperation = 'source-over';
+  };
+  if (htKind !== 'd') blobs(h.k, '92,240,138');
+  if (htKind !== 'k') blobs(h.d, '255,77,106');
+  for (const st of ['A', 'B']) { let sx = 0, sy = 0, n = 0; rows.forEach((r, y) => [...r].forEach((t, x) => { if (t === st) { sx += x; sy += y; n++; } })); if (n) { c.font = `${s * 4}px "Titan One", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = s * .8; c.strokeStyle = '#1a1333'; c.strokeText(st, ox + (sx / n + .5) * s, oy + (sy / n + .5) * s); c.fillStyle = '#fff6dc'; c.fillText(st, ox + (sx / n + .5) * s, oy + (sy / n + .5) * s); } }
+  const kills = Object.values(h.k).reduce((a, b) => a + b, 0), deaths = Object.values(h.d).reduce((a, b) => a + b, 0);
+  const hot = Object.entries(h.d).sort((a, b) => b[1] - a[1])[0];
+  $('ht-note').innerHTML = `<span style="color:#5cf08a">■</span> where you got kills (${kills})<br><span style="color:#ff4d6a">■</span> where you died (${deaths})` + (hot && hot[1] >= 3 ? `<br><br>You die a lot in one spot (${hot[1]} times) — try a different angle or throw a flash first.` : '') + (!kills && !deaths ? '<br><br>Play a match on this map to start filling it in.' : '');
+}
+$('ht-maps').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; sfx.click(); htMap = b.dataset.m; renderHeat(); });
+for (const b of $('ht-kind').children) b.addEventListener('click', () => { sfx.click(); htKind = b.dataset.k; renderHeat(); });
+$('pf-heat').addEventListener('click', () => { sfx.click(); renderHeat(); $('heat').classList.remove('hidden'); });
+$('ht-back').addEventListener('click', () => { sfx.click(); $('heat').classList.add('hidden'); });
 
 // ---------- weekend cup ----------
 let cupPick = [];

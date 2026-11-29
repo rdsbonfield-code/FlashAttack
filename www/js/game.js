@@ -108,7 +108,7 @@ export class Game {
     this.plan = { site: 'A' }; this.intel = null;
     this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null;
     this.feed = []; this.over = false; this.winner = -1;
-    this.radio = []; this.radioQ = []; this.radioT = [0, 0]; this.tileHp = new Map(); this.doors = new Map();
+    this.radio = []; this.radioQ = []; this.radioT = [0, 0]; this.tileHp = new Map(); this.doors = new Map(); this.heat = { k: [], d: [] };
     this.read = { atk: [], def: [], kills: [], site: null, hold: null }; // what the bots have learned about the human's habits
     this.input = { mx: 0, my: 0, aimAng: 0, fire: false, reload: false, swap: false, throw: null, action: false };
   }
@@ -741,6 +741,7 @@ export class Game {
     if (this.bomb.state === 'carried' && this.bomb.carrier === e) {
       this.bomb.state = 'dropped'; this.bomb.x = e.x; this.bomb.y = e.y; this.bomb.carrier = null;
     }
+    if (this.player && !this.tutorial) { if (by === this.player && e !== by) this.heat.k.push([Math.floor(by.x / TILE), Math.floor(by.y / TILE)]); if (e === this.player) this.heat.d.push([Math.floor(e.x / TILE), Math.floor(e.y / TILE)]); }
     if (by && by !== e && by.team !== e.team) {
       if (by.isPlayer) { this.read.kills.push({ x: by.x, y: by.y, team: e.team, round: this.round }); if (this.read.kills.length > 12) this.read.kills.shift(); }
       if (e.ai) this.say(e, by.alive && by.hp < 100 ? 'dead' : 'deadFull', { at: where(this, e.team, by.x, by.y), hp: Math.ceil(by.hp) }, { force: true });

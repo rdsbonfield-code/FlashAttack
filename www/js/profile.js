@@ -7,7 +7,7 @@ const EMPTY = () => ({
   matches: 0, wins: 0, losses: 0, quits: 0, roundsWon: 0, roundsLost: 0,
   kills: 0, deaths: 0, shots: 0, hits: 0, dmg: 0, utilDmg: 0, blinds: 0, crits: 0,
   clutches: 0, mvps: 0, plants: 0, defuses: 0, ninjas: 0, fakes: 0, backstabs: 0,
-  bestKills: 0, xp: 0, wkills: {}, maps: {}, history: [], ach: {}, badge: null,
+  bestKills: 0, xp: 0, wkills: {}, maps: {}, history: [], ach: {}, badge: null, heat: {},
 });
 
 export let P = EMPTY();
@@ -37,6 +37,12 @@ export function recordMatch(g, summary = null) {
   for (const [w, n] of Object.entries(e.wkills || {})) P.wkills[w] = (P.wkills[w] || 0) + n;
   const m = P.maps[g.map.id] || (P.maps[g.map.id] = { name: g.map.name, played: 0, won: 0 });
   m.played++; if (won) m.won++;
+  // heatmaps: where you get kills and where you die on each map (tile counts)
+  if (g.heat) {
+    const h = P.heat[g.map.id] || (P.heat[g.map.id] = { k: {}, d: {} });
+    for (const [x, y] of g.heat.k) h.k[x + ',' + y] = (h.k[x + ',' + y] || 0) + 1;
+    for (const [x, y] of g.heat.d) h.d[x + ',' + y] = (h.d[x + ',' + y] || 0) + 1;
+  }
   P.history.unshift({ id: summary && summary.id, date: Date.now(), map: g.map.name, won, score: `${rw}–${rl}`, k: e.kills, d: e.deaths, mvps: e.mvps, diff: g.difficulty, summary });
   const dropped = P.history.slice(20); P.history = P.history.slice(0, 20);
   P.xp += xp;

@@ -54,16 +54,25 @@ export const sfx = {
     o.type = 'sine'; o.frequency.setValueAtTime(120 * r, t); o.frequency.exponentialRampToValueAtTime(50, t + .07);
     env(og, t, .003, .07, .3 * vol); o.connect(og); og.connect(out); o.start(t); o.stop(t + .12);
   },
+  // every gun has its own layered voice: a crack (filtered noise), a body (pitched sweep), a low thump for
+  // the big ones and a short echo tail; a little random pitch per shot keeps sprays from sounding robotic
   shot(wid, vol = 1) {
     if (vol < .03) return;
-    if (wid === 'whisper') { noise(.06, .14 * vol, 2400, 1.2, 'bandpass'); tone('sine', 380, 220, .05, .05 * vol); }
-    else if (wid === 'triad') { tone('sawtooth', 380, 90, .08, .15 * vol); noise(.08, .28 * vol, 2800); }
-    else if (wid === 'hammer') { tone('square', 260, 70, .09, .17 * vol); noise(.09, .34 * vol, 1700); }
-    else if (wid === 'pip') { tone('square', 620, 160, .09, .16 * vol); noise(.07, .22 * vol, 3200); }
-    else if (wid === 'buzzer') { tone('sawtooth', 480, 140, .06, .12 * vol); noise(.05, .2 * vol, 4200); }
-    else if (wid === 'thumper') { tone('square', 200, 50, .2, .25 * vol); noise(.22, .5 * vol, 1400); }
-    else if (wid === 'lancer') { tone('sawtooth', 340, 80, .1, .18 * vol); noise(.1, .32 * vol, 2600); }
-    else { tone('square', 260, 40, .35, .3 * vol); noise(.4, .55 * vol, 1800); tone('sine', 1800, 300, .3, .08 * vol); }
+    const j = .94 + Math.random() * .12, far = 1 - Math.min(1, vol); // distant shots lose their top end
+    const crack = (dur, v, f, q = .8, type = 'lowpass', d = 0) => noise(dur, v * vol, f * j * (1 - far * .55), q, type, d);
+    const body = (type, f0, f1, dur, v, d = 0) => tone(type, f0 * j, f1 * j, dur, v * vol, d);
+    switch (wid) {
+      case 'whisper': crack(.05, .16, 2600, 1.4, 'bandpass'); body('sine', 420, 240, .05, .06); crack(.03, .05, 6000, 2, 'highpass', .01); break;
+      case 'pip': crack(.06, .24, 3400); body('square', 700, 180, .07, .14); crack(.12, .06, 1500, .7, 'lowpass', .05); break;
+      case 'buzzer': crack(.045, .22, 4600, 1.1); body('sawtooth', 560, 200, .045, .1); crack(.05, .05, 2000, .7, 'lowpass', .03); break;
+      case 'thumper': crack(.25, .55, 1300); body('square', 180, 45, .22, .26); body('sine', 90, 40, .25, .3); crack(.3, .14, 700, .7, 'lowpass', .1); break;
+      case 'triad': crack(.07, .3, 3000, 1); body('sawtooth', 420, 110, .07, .15); crack(.1, .06, 1200, .7, 'lowpass', .05); break;
+      case 'lancer': crack(.09, .36, 2700); body('sawtooth', 360, 85, .09, .17); body('sine', 120, 50, .1, .14); crack(.16, .08, 1100, .7, 'lowpass', .06); break;
+      case 'hammer': crack(.09, .36, 1800); body('square', 240, 65, .09, .18); body('sine', 100, 45, .1, .2); break;
+      default: // longshot: a sharp crack, a deep boom and a long rolling echo
+        crack(.06, .5, 5200, 1.2, 'bandpass'); body('square', 280, 38, .35, .3); body('sine', 70, 30, .5, .32);
+        crack(.45, .3, 1500, .7, 'lowpass', .04); crack(.6, .1, 700, .7, 'lowpass', .28); body('sine', 1900, 320, .28, .07);
+    }
   },
   slash(vol = 1) { noise(.12, .3 * vol, 3500, 1.5, 'bandpass'); },
   stab(vol = 1) { noise(.05, .35 * vol, 1200, 1, 'lowpass'); tone('triangle', 300, 120, .1, .25 * vol); },
@@ -129,6 +138,20 @@ function musicStep(i, t) {
   if (s % 4 === 2) mNoise(t, .03, .12, 8000, 'highpass');                                          // hat
 }
 // level: 'menu' | 'buy' | null (silent)
+// Announcer: the device's own text-to-speech (silently does nothing where there isn't one)
+let voiceOn = true, lastSay = 0;
+export function setAnnouncer(on) { voiceOn = on; }
+export function announce(text, { rate = 1.08, pitch = .75, urgent = false } = {}) {
+  if (!voiceOn || muted || !('speechSynthesis' in window)) return;
+  const now = performance.now(); if (!urgent && now - lastSay < 900) return; lastSay = now;
+  try {
+    const u = new SpeechSynthesisUtterance(text); u.rate = rate; u.pitch = pitch; u.volume = Math.min(1, sfxVol * 1.1);
+    const en = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)); const pick = en.find(v => /male|daniel|alex|fred|google uk english male/i.test(v.name)) || en[0];
+    if (pick) u.voice = pick;
+    if (urgent) speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (e) { /* no speech on this device */ }
+}
 export function setMusic(level) {
   mus.want = level;
   if (!ac) return;

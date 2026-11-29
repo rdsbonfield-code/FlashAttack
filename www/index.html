@@ -210,6 +210,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 .playrow { flex-wrap: nowrap !important; }
 .playrow .playbtn { padding-left: clamp(10px, 3vw, 40px) !important; padding-right: clamp(10px, 3vw, 40px) !important; font-size: clamp(18px, min(7vh, 4.4vw), 40px); white-space: nowrap; }
 .home-side .row.mini { flex-wrap: nowrap; }
+.home-left .row.mini { flex-wrap: nowrap; gap: 6px !important; } .home-left .row.mini .mbtn { font-size: clamp(10px, min(3vh, 1.9vw), 15px); padding: 6px 10px 8px; white-space: nowrap; }
 .home-side { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .home-side .home-right canvas { width: clamp(110px, 38vh, 200px); height: clamp(110px, 38vh, 200px); }
 #cup { background: linear-gradient(160deg, #3a2a8c, #1a1333); justify-content: flex-start; gap: 6px; padding: calc(8px + var(--sat)) calc(12px + var(--sar)) 8px calc(12px + var(--sal)); z-index: 12; }
@@ -258,6 +259,17 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 .pr-sub { font-size: clamp(14px, 4vh, 20px); color: #fff; text-align: center; }
 @keyframes prIn { from { opacity: 0; transform: scale(.85); } }
 @keyframes prPop { 0% { transform: scale(0) rotate(-30deg); filter: brightness(3); } 60% { transform: scale(1.25) rotate(6deg); filter: brightness(1.6); } 100% { transform: scale(1) rotate(0); filter: none; } }
+#hud-edit { position: fixed; inset: 0; z-index: 30; background: repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, transparent 1px 40px), repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 1px, transparent 1px 40px), rgba(20,15,40,.55); touch-action: none; }
+.he-bar { position: absolute; top: calc(8px + var(--sat)); left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: rgba(26,19,51,.9); border: 3px solid var(--ink); border-radius: 14px; padding: 6px 12px; font-size: 13px; white-space: nowrap; z-index: 2; }
+.he-bar input { width: 110px; accent-color: var(--gold); vertical-align: middle; }
+#he-fire { position: absolute; border-radius: 50%; background: rgba(255,77,106,.6); border: 4px solid var(--ink); display: flex; align-items: center; justify-content: center; font-size: 14px; pointer-events: none; }
+body.hudedit #btns { display: block !important; z-index: 31; } body.hudedit #btns > * { pointer-events: none !important; } body.hudedit #btns .rb { display: flex !important; } body.hudedit #btns .he-sel, #he-fire.he-sel { box-shadow: 0 0 0 5px #fff36b, 0 0 20px 6px rgba(255,243,107,.7); }
+body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #b-buy { visibility: hidden; }
+#heat { background: linear-gradient(160deg, #3a2a8c, #1a1333); justify-content: flex-start; gap: 6px; padding: calc(8px + var(--sat)) calc(12px + var(--sar)) 8px calc(12px + var(--sal)); z-index: 14; }
+.ht-body { flex: 1; min-height: 0; width: 100%; display: flex; gap: 10px; align-items: center; }
+#ht-canvas { flex: 1; min-width: 0; max-height: 100%; object-fit: contain; border: 4px solid var(--ink); border-radius: 12px; background: #1a1333; }
+.ht-side { width: 230px; display: flex; flex-direction: column; gap: 8px; } .ht-note { font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; color: #d9d0ff; line-height: 1.35; }
+#pf-heat { background: #c2264a; } #ht-kind .tab { font-size: 12px; padding-left: 8px; padding-right: 8px; }
 /* buy screen: teammates */
 .bmates { display: flex; gap: 6px; align-items: center; width: min(760px, 100%); }
 .bm-l { font-size: 13px; color: #d9d0ff; }
@@ -546,7 +558,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
       <div class="pf-bar"><i id="pf-bar"></i></div>
       <div class="pf-xp" id="pf-xp"></div>
     </div>
-    <div class="pf-btns"><button class="btn blue stroke" id="pf-back">BACK</button><button class="pf-reset stroke" id="pf-reset">RESET STATS</button></div>
+    <div class="pf-btns"><button class="btn blue stroke" id="pf-back">BACK</button><button class="mbtn stroke" id="pf-heat">HEATMAPS</button><button class="pf-reset stroke" id="pf-reset">RESET STATS</button></div>
   </div>
   <div class="pf-tiles" id="pf-tiles"></div>
   <div class="pf-panels">
@@ -588,6 +600,19 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 </div>
 <div id="toasts"></div>
 
+<div id="hud-edit" class="hidden">
+  <div class="he-bar"><span class="stroke" id="he-label">Drag a button to move it · pick one to resize</span>
+    <label class="stroke">SIZE <input type="range" id="he-size" min="60" max="160" step="5"></label>
+    <button class="mbtn stroke" id="he-reset">RESET</button><button class="mbtn stroke" id="he-done">DONE</button></div>
+  <div id="he-fire" class="stroke">FIRE</div>
+</div>
+
+<div id="heat" class="screen hidden">
+  <div class="sh-top"><h2 class="stroke">HEATMAPS</h2><div class="tabs" id="ht-maps"></div><button class="btn blue stroke sbtn" id="ht-back">BACK</button></div>
+  <div class="ht-body"><canvas id="ht-canvas" width="768" height="432"></canvas>
+    <div class="ht-side"><div class="tabs" id="ht-kind"><button class="tab stroke on" data-k="both">BOTH</button><button class="tab stroke" data-k="k">KILLS</button><button class="tab stroke" data-k="d">DEATHS</button></div><div class="ht-note" id="ht-note"></div></div></div>
+</div>
+
 <div id="missions" class="screen hidden">
   <div class="sh-top"><h2 class="stroke">MISSIONS</h2><div class="tabs" id="ms-tabs"><button class="tab stroke on" data-t="missions">MISSIONS</button><button class="tab stroke" data-t="mastery">WEAPON MASTERY</button></div><button class="btn blue stroke sbtn" id="ms-back">BACK</button></div>
   <div class="ms-body" id="ms-body"></div>
@@ -626,6 +651,8 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
     <button class="cyc stroke" data-key="stick">STICK SIZE<b></b></button>
     <button class="cyc stroke" data-key="fps" data-opts="30,60,120">FRAME RATE<b></b></button>
     <button class="tog stroke" data-key="showFps">SHOW FPS<b></b></button>
+    <button class="tog stroke" data-key="announcer">ANNOUNCER<b></b></button>
+    <button class="cyc stroke" id="open-hudedit">EDIT HUD LAYOUT<b>▸</b></button>
   </div>
   <div class="kb">Keyboard: WASD + mouse · Shift sneak · R reload · Q swap · F flash · G frag · H molotov · C smoke · V knife · Z ping · E plant / defuse · B buy · Esc pause</div>
   <button class="btn blue stroke" id="settings-close">DONE</button>
