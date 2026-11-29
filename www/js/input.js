@@ -38,7 +38,7 @@ export class Input {
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('keydown', e => {
       const k = e.key.toLowerCase(); if (this.keys[k]) return; this.keys[k] = true;
-      if (k === 'r') this.pressed.reload = true; if (k === 'q') this.pressed.swap = true;
+      if (k === 'r') this.pressed.reload = true; if (k === 'e') this.actionPress = true; if (k === 'q') this.pressed.swap = true;
       if (k === 'f') this.pressed.flash = true; if (k === 'g') this.pressed.frag = true; if (k === 'h') this.pressed.molly = true; if (k === 'c') this.pressed.smoke = true;
       if (this.onKey) this.onKey(k);
     });
@@ -117,7 +117,8 @@ export class Input {
     this.pendingTap = Math.max(0, this.pendingTap - dt);
     if (this.nadeThrow && (this.nadeThrow.t -= dt) <= 0) this.nadeThrow = null;
 
-    const c = { mx: 0, my: 0, aimAng: player.ang, fire: false, tap: false, reload: this.pressed.reload, swap: this.pressed.swap, throw: null, throwAng: null, power: 1, action: this.actionHeld || !!this.keys['e'] };
+    const c = { mx: 0, my: 0, aimAng: player.ang, fire: false, tap: false, reload: this.pressed.reload, swap: this.pressed.swap, throw: null, throwAng: null, power: 1, action: this.actionHeld || !!this.keys['e'] || !!this.actionPress };
+    this.actionPress = false;
     const kbNade = this.pressed.flash ? 'flash' : this.pressed.frag ? 'frag' : this.pressed.molly ? 'molly' : this.pressed.smoke ? 'smoke' : null;
     this.pressed.reload = this.pressed.swap = this.pressed.flash = this.pressed.frag = this.pressed.molly = this.pressed.smoke = false;
     const k = this.keys;

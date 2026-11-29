@@ -247,6 +247,18 @@ export class Renderer {
       c.globalAlpha = 1;
     }
 
+    // guns lying on the floor, gently pulsing so they're easy to spot
+    for (const d of g.drops) {
+      const w = WEAPONS[d.id], pulse = .5 + .5 * Math.sin(this.t * 4 + d.ang * 3);
+      c.save(); c.translate(d.x, d.y); c.rotate(d.ang);
+      c.globalAlpha = .35 + .3 * pulse; c.fillStyle = '#fff36b'; rr(c, -w.len / 2 - 8, -10, w.len + 16, 20, 10); c.fill();
+      c.globalAlpha = 1; c.lineWidth = 4; c.strokeStyle = INK; c.fillStyle = '#39344f';
+      rr(c, -w.len / 2, -5, w.len, 10, 3); c.fill(); c.stroke();
+      c.fillStyle = '#d9d0ff'; c.fillRect(-w.len / 2 + 5, -2, Math.min(12, w.len * .4), 3);
+      c.restore();
+      if (g.player.alive && Math.hypot(d.x - g.player.x, d.y - g.player.y) < 200) this.txt(w.name.toUpperCase(), d.x, d.y - 24, 13, '#fff36b', 'center', .3);
+    }
+
     const b = g.bomb;
     if (b.state === 'dropped') { this.charge(b.x, b.y + Math.sin(this.t * 4) * 3, 0, false); }
     if (b.state === 'planted' || b.state === 'defused') this.charge(b.x, b.y, b.pulse || 0, b.state === 'planted');
@@ -282,9 +294,13 @@ export class Renderer {
     // aim previews (under the walls so they tuck behind them)
     const pv = g.player;
     if (pv && pv.alive && ui.aimLine) {
+      // aim cone: as wide as the gun's current spread, so you can see spraying open it up
       const a = ui.aimLine, dx = Math.cos(a.ang), dy = Math.sin(a.ang), len = raycast(pv.x, pv.y, dx, dy, a.len);
+      const sp = Math.max(.012, a.spread || 0);
       c.save(); c.translate(pv.x, pv.y); c.rotate(a.ang);
-      c.globalAlpha = a.firing ? .32 : .2; c.fillStyle = '#fff'; rr(c, 26, -9, Math.max(0, len - 26), 18, 9); c.fill();
+      c.globalAlpha = a.firing ? .2 : .13; c.fillStyle = '#fff';
+      c.beginPath(); c.moveTo(26, 0); c.lineTo(len, -Math.tan(sp) * len); c.lineTo(len, Math.tan(sp) * len); c.closePath(); c.fill();
+      c.globalAlpha = a.firing ? .45 : .3; c.fillRect(26, -1.5, Math.max(0, len - 26), 3);
       c.restore(); c.globalAlpha = 1;
     }
     if (pv && pv.alive && ui.nadeAim) {
@@ -462,8 +478,9 @@ export class Renderer {
       if (e.armor > 0) { c.fillStyle = INK; rr(c, bx - 4 * u, by + 22 * u, bw + 8 * u, 9 * u, 4 * u); c.fill(); c.fillStyle = '#9fdcff'; rr(c, bx, by + 24 * u, bw * e.armor / 50, 5 * u, 2.5 * u); c.fill(); }
       const w = WEAPONS[e.slots[e.cur].id], sl = e.slots[e.cur];
       this.txt('$' + p.money, bx - 14 * u, by + 9 * u, 18 * u, '#8dffb0', 'right');
-      const am = e.reloadT > 0 ? 'RELOAD' : sl.mag + '/' + w.mag;
-      this.txt(am, bx + bw + 14 * u, by + 9 * u, 18 * u, sl.mag <= w.mag * .25 ? '#ffb020' : '#fff', 'left');
+      const empty = sl.mag === 0 && sl.res === 0;
+      const am = e.reloadT > 0 ? 'RELOAD' : empty ? 'EMPTY' : sl.mag + ' / ' + sl.res;
+      this.txt(am, bx + bw + 14 * u, by + 9 * u, 18 * u, empty ? '#ff4d6a' : sl.mag <= w.mag * .25 ? '#ffb020' : '#fff', 'left');
       this.txt(w.name.toUpperCase(), bx + bw + 14 * u, by - 10 * u, 10 * u, '#d9d0ff', 'left', .3);
       if (e.reloadT > 0) { c.fillStyle = '#ffd23f'; rr(c, bx, by - 9 * u, bw * (1 - e.reloadT / w.reload), 4 * u, 2 * u); c.fill(); }
       if (e.acting) {

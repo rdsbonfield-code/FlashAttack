@@ -70,10 +70,14 @@ export const siteAt = (x, y) => { const c = tileAt(Math.floor(x / TILE), Math.fl
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
+export const newSlot = id => ({ id, mag: WEAPONS[id].mag, res: WEAPONS[id].res });
+// refill the magazine from spare ammo
+export function topUp(sl) { const take = Math.min(WEAPONS[sl.id].mag - sl.mag, sl.res); sl.mag += take; sl.res -= take; }
+
 export class Game {
   constructor(emit) {
     this.emit = emit || (() => {});
-    this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = [];
+    this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = []; this.drops = [];
     this.score = [0, 0]; this.round = 0; this.lossStreak = [0, 0];
     this.atkTeam = 0; this.phase = 'menu'; this.timer = 0; this.time = 0;
     this.bomb = { state: 'none', x: 0, y: 0, t: 0, carrier: null, site: null };
@@ -93,7 +97,7 @@ export class Game {
       const e = {
         id: id++, team, isPlayer, name: isPlayer ? 'You' : names.pop(), r: 20,
         x: 0, y: 0, vx: 0, vy: 0, ang: 0, hp: 100, armor: 0, alive: true,
-        slots: [null, { id: 'pip', mag: WEAPONS.pip.mag }], cur: 1,
+        slots: [null, newSlot('pip')], cur: 1, spray: 0, sprayT: 0,
         fireT: 0, reloadT: 0, swapT: 0, flash: 0, frag: 0, molly: 0, smoke: 0, kit: false, blindT: 0, blindMax: 1,
         money: RULES.startMoney, kills: 0, deaths: 0, actT: 0, acting: null,
         hitT: 0, recoil: 0, walk: 0, ai: isPlayer ? null : {},
@@ -109,14 +113,14 @@ export class Game {
   alive(team) { return this.ents.filter(e => e.alive && e.team === team); }
 
   resetGear(e, full) {
-    e.slots = [null, { id: 'pip', mag: WEAPONS.pip.mag }]; e.cur = 1;
+    e.slots = [null, newSlot('pip')]; e.cur = 1;
     e.armor = 0; e.flash = 0; e.frag = 0; e.molly = 0; e.smoke = 0; e.kit = false;
     if (full) e.money = RULES.startMoney;
   }
 
   newRound() {
     this.round++;
-    this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = [];
+    this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = [];
     this.intel = null; this.retake = false; this.claimed = new Set();
     for (const e of this.ents) e.buyLog = [];
     for (const role of ['atk', 'def']) {
@@ -128,7 +132,8 @@ export class Game {
         e.x = (s.x + .5) * TILE; e.y = (s.y + .5) * TILE; e.vx = e.vy = 0;
         e.ang = role === 'atk' ? 0 : Math.PI;
         e.hp = 100; e.alive = true; e.blindT = 0; e.actT = 0; e.acting = null; e.reloadT = 0; e.fireT = 0;
-        for (const sl of e.slots) if (sl) sl.mag = WEAPONS[sl.id].mag;
+        for (const sl of e.slots) if (sl) topUp(sl); // survivors reload from their spare ammo
+        e.spray = 0;
         if (e.slots[0]) e.cur = 0;
       }
     }
@@ -198,6 +203,7 @@ export class Game {
     if (e.money < price) return false;
     if (w) return !(e.slots[0] && e.slots[0].id === id) && id !== 'pip';
     if (id === 'vest') return e.armor < 50;
+    if (id === 'ammo') return e.slots.some(sl => sl && sl.res < WEAPONS[sl.id].res);
     if (id === 'kit') return !e.kit && this.role(e) === 'def';
     return e[id] < it.max;
   }
@@ -205,9 +211,10 @@ export class Game {
     if (!this.canBuy(e, id)) return false;
     const w = WEAPONS[id];
     // remember everything this purchase changes so it can be undone during the buy phase
-    (e.buyLog || (e.buyLog = [])).push({ id, money: e.money, slot0: e.slots[0] && { ...e.slots[0] }, cur: e.cur, armor: e.armor, kit: e.kit, flash: e.flash, frag: e.frag, molly: e.molly, smoke: e.smoke });
+    (e.buyLog || (e.buyLog = [])).push({ id, money: e.money, slot0: e.slots[0] && { ...e.slots[0] }, slot1: { ...e.slots[1] }, cur: e.cur, armor: e.armor, kit: e.kit, flash: e.flash, frag: e.frag, molly: e.molly, smoke: e.smoke });
     e.money -= (w || ITEMS[id]).price;
-    if (w) { e.slots[0] = { id, mag: w.mag }; e.cur = 0; e.reloadT = 0; }
+    if (w) { e.slots[0] = newSlot(id); e.cur = 0; e.reloadT = 0; }
+    else if (id === 'ammo') { for (const sl of e.slots) if (sl) sl.res = WEAPONS[sl.id].res; }
     else if (id === 'vest') e.armor = 50;
     else if (id === 'kit') e.kit = true;
     else e[id]++;
@@ -224,6 +231,7 @@ export class Game {
       if (opts.length) this.buy(e, pick(opts));
     }
     this.buy(e, 'vest');
+    if (e.slots.some(sl => sl && sl.res < WEAPONS[sl.id].res / 2)) this.buy(e, 'ammo');
     if (eco === 'partial') { if (Math.random() < .4) this.buy(e, 'flash'); return; }
     if (Math.random() < .6) this.buy(e, 'flash');
     if (Math.random() < .4) this.buy(e, 'frag');
@@ -235,7 +243,7 @@ export class Game {
   undoBuy(e) {
     if (!this.canUndo(e)) return null;
     const s = e.buyLog.pop();
-    e.money = s.money; e.slots[0] = s.slot0; e.cur = s.slot0 ? s.cur : 1;
+    e.money = s.money; e.slots[0] = s.slot0; e.slots[1] = s.slot1; e.cur = s.slot0 ? s.cur : 1;
     e.armor = s.armor; e.kit = s.kit; e.flash = s.flash; e.frag = s.frag; e.molly = s.molly; e.smoke = s.smoke; e.reloadT = 0;
     if (e.isPlayer) this.emit('undo', { id: s.id });
     return s.id;
@@ -275,9 +283,28 @@ export class Game {
 
   stepEnt(e, c, dt) {
     e.fireT -= dt; e.swapT -= dt; e.hitT -= dt; e.recoil = Math.max(0, e.recoil - dt * 7);
+    e.sprayT += dt; if (e.sprayT > RULES.sprayDelay) e.spray = Math.max(0, e.spray - RULES.sprayRecover * dt);
     if (e.blindT > 0) e.blindT -= dt;
     e.ang = c.aimAng;
     const w = this.weapon(e), slot = e.slots[e.cur];
+
+    // guns on the floor: walk over one with no main gun to grab it; bots swap up to anything pricier;
+    // you swap with the action button (E)
+    e.lootPrompt = null;
+    if (this.drops.length && this.phase !== 'vote' && this.phase !== 'buy') {
+      let near = null, nd = 46;
+      for (const d of this.drops) { const dd = Math.hypot(d.x - e.x, d.y - e.y); if (dd < nd) { nd = dd; near = d; } }
+      if (near) {
+        const cur = e.slots[0];
+        if (!cur) this.takeGun(e, near);
+        else if (!e.isPlayer) { if (WEAPONS[near.id].price > WEAPONS[cur.id].price) this.takeGun(e, near); }
+        else {
+          e.lootPrompt = near;
+          if (c.action && !e.prevAction && !this.canPlant(e) && !this.canDefuse(e)) this.takeGun(e, near);
+        }
+      }
+    }
+    e.prevAction = !!c.action;
 
     // plant / defuse
     let acting = null;
@@ -312,7 +339,7 @@ export class Game {
     if (acting) return;
 
     // reload / swap
-    if (e.reloadT > 0) { e.reloadT -= dt; if (e.reloadT <= 0) { slot.mag = w.mag; this.emit('reloaded', { e }); } }
+    if (e.reloadT > 0) { e.reloadT -= dt; if (e.reloadT <= 0) { topUp(slot); this.emit('reloaded', { e }); } }
     if (c.reload && e.reloadT <= 0 && slot.mag < w.mag) this.startReload(e);
     if (c.swap && e.swapT <= 0 && e.slots[0]) { e.cur = 1 - e.cur; e.reloadT = 0; e.swapT = .3; e.fireT = Math.max(e.fireT, .25); this.emit('swap', { e }); }
     if (c.throw && e[c.throw] > 0 && e.swapT <= 0) {
@@ -324,18 +351,41 @@ export class Game {
     else if (c.tap && this.fire(e)) c.tapDone = true; // a tap is exactly one shot
   }
 
-  startReload(e) { const w = this.weapon(e); e.reloadT = w.reload; this.emit('reload', { e }); }
+  dropGun(slot, x, y) {
+    this.drops.push({ ...slot, x: x + rand(-10, 10), y: y + rand(-10, 10), ang: rand(0, Math.PI * 2) });
+  }
+  takeGun(e, d) {
+    this.drops.splice(this.drops.indexOf(d), 1);
+    if (e.slots[0]) this.dropGun(e.slots[0], e.x, e.y);
+    e.slots[0] = { id: d.id, mag: d.mag, res: d.res }; e.cur = 0; e.reloadT = 0; e.swapT = .35; e.spray = 0; e.lootPrompt = null;
+    this.emit('pickup_gun', { e, id: d.id });
+  }
+
+  startReload(e) {
+    const w = this.weapon(e), slot = e.slots[e.cur];
+    if (slot.res <= 0 || slot.mag >= w.mag) return false;
+    e.reloadT = w.reload; this.emit('reload', { e }); return true;
+  }
 
   fire(e) {
     if (e.fireT > 0 || e.reloadT > 0 || e.swapT > 0) return false;
     const slot = e.slots[e.cur], w = WEAPONS[slot.id];
-    if (slot.mag <= 0) { this.startReload(e); return true; }
+    if (slot.mag <= 0) {
+      if (this.startReload(e)) return true;
+      // completely empty: click, then switch to the other gun if it has anything left
+      e.fireT = .35; this.emit('dry', { e });
+      const other = e.slots[1 - e.cur];
+      if (other && (other.mag > 0 || other.res > 0)) { e.cur = 1 - e.cur; e.swapT = .3; this.emit('swap', { e }); }
+      return true;
+    }
     slot.mag--; e.fireT = w.rate; e.recoil = 1;
+    const spread = w.spread * (1 + e.spray); // holding the trigger blooms; tapping stays accurate
+    e.spray = Math.min(RULES.sprayMax, e.spray + w.kick); e.sprayT = 0;
     const ca = Math.cos(e.ang), sa = Math.sin(e.ang);
     let mx = e.x + ca * (22 + w.len), my = e.y + sa * (22 + w.len);
     if (!los(e.x, e.y, mx, my)) { mx = e.x; my = e.y; }
     for (let i = 0; i < w.pellets; i++) {
-      const a = e.ang + (Math.random() - .5) * 2 * w.spread, s = w.speed * (w.pellets > 1 ? rand(.85, 1.1) : 1);
+      const a = e.ang + (Math.random() - .5) * 2 * spread, s = w.speed * (w.pellets > 1 ? rand(.85, 1.1) : 1);
       this.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * s, vy: Math.sin(a) * s, team: e.team, owner: e, dmg: w.dmg, life: w.range / s, wid: slot.id });
     }
     this.emit('shot', { e, wid: slot.id, x: mx, y: my });
@@ -411,6 +461,7 @@ export class Game {
 
   kill(e, by, wid) {
     e.alive = false; e.hp = 0; e.deaths++; e.acting = null; e.actT = 0;
+    if (e.slots[0]) { this.dropGun(e.slots[0], e.x, e.y); e.slots[0] = null; e.cur = 1; } // the dead drop their main gun
     if (by && by !== e && by.team !== e.team) { by.kills++; this.pay(by, RULES.killReward); }
     if (this.bomb.state === 'carried' && this.bomb.carrier === e) {
       this.bomb.state = 'dropped'; this.bomb.x = e.x; this.bomb.y = e.y; this.bomb.carrier = null;

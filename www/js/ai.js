@@ -158,8 +158,22 @@ function midSpots() {
 }
 const nearestSite = e => Object.values(SITES).reduce((a, s) => Math.hypot(e.x - s.cx, e.y - s.cy) < Math.hypot(e.x - a.cx, e.y - a.cy) ? s : a).id;
 
+// a better gun lying nearby that's worth a short detour
+function lootFor(g, e) {
+  if (!g.drops.length) return null;
+  const mine = e.slots[0] ? WEAPONS[e.slots[0].id].price : 0;
+  let best = null, bd = 480;
+  for (const d of g.drops) { const dd = Math.hypot(d.x - e.x, d.y - e.y); if (dd < bd && WEAPONS[d.id].price > mine) { bd = dd; best = d; } }
+  return best;
+}
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
+  // grab a better gun first, unless carrying the charge or racing a planted one
+  if (!ai.target && b.carrier !== e && !(b.state === 'planted' && (role === 'def' || b.t < 15))) {
+    const loot = lootFor(g, e);
+    if (loot) return { x: loot.x, y: loot.y, mode: 'loot' };
+  }
   if (role === 'atk') {
     if (b.state === 'dropped') {
       let best = null, bd = 1e9;
@@ -333,7 +347,8 @@ function think(g, e, dt) {
     const want = Math.atan2(dy + t.vy * lead, dx + t.vx * lead) + ai.aimErr;
     turnTo(e, c, want, 8.5, dt);
     ai.react -= dt;
-    if (ai.react <= 0 && Math.abs(angDiff(want, c.aimAng)) < .14 && d < w.range * 1.05) c.fire = true;
+    // burst at range: let the spray settle instead of holding the trigger
+    if (ai.react <= 0 && Math.abs(angDiff(want, c.aimAng)) < .14 && d < w.range * 1.05 && (d < 300 || e.spray < 1.1)) c.fire = true;
     // anchored bots hold their angle; everyone else strafes
     if (ai.anchor && slot.mag > 0 && e.hp > 35) { ai.path = null; return c; }
     ai.strafeT -= dt;

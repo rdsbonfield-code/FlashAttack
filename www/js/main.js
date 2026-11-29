@@ -98,6 +98,8 @@ function onEvent(type, d) {
       break;
     }
     case 'reload': if (d.e === p) sfx.reload(); break;
+    case 'dry': if (d.e === p) sfx.deny(); break;
+    case 'pickup_gun': if (d.e === p) { sfx.reload(); R.text(p.x, p.y - 60, WEAPONS[d.id].name.toUpperCase(), '#fff36b', 22); } break;
     case 'buy': sfx.buy(); break;
     case 'throw': if (vol(d.e.x, d.e.y) > .3) sfx.throw(); break;
     case 'bounce': sfx.bounce(vol(d.x, d.y)); break;
@@ -170,11 +172,12 @@ function refreshBuy() {
   $('buy-undo').innerHTML = last ? '↶ UNDO ' + (WEAPONS[last.id] || ITEMS[last.id]).name.toUpperCase() : '↶ UNDO';
   for (const b of $('cards').children) {
     const id = b.dataset.id, it = WEAPONS[id] || ITEMS[id];
-    const own = WEAPONS[id] ? (p.slots[0] && p.slots[0].id === id) : id === 'vest' ? p.armor >= 50 : id === 'kit' ? p.kit : p[id] >= it.max;
+    const own = WEAPONS[id] ? (p.slots[0] && p.slots[0].id === id) : id === 'vest' ? p.armor >= 50 : id === 'kit' ? p.kit
+      : id === 'ammo' ? p.slots.every(sl => !sl || sl.res >= WEAPONS[sl.id].res) : p[id] >= it.max;
     b.classList.toggle('own', !!own);
     b.classList.toggle('poor', !own && (p.money < it.price || (id === 'kit' && game.role(p) !== 'def')));
     const em = b.querySelector('em');
-    em.textContent = own ? 'OWNED' : (id === 'kit' && game.role(p) !== 'def') ? 'GUARDS ONLY' : (ITEMS[id] && it.max > 1 ? `$${it.price} · ${p[id]}/${it.max}` : '$' + it.price);
+    em.textContent = own ? (id === 'ammo' ? 'FULL' : 'OWNED') : (id === 'kit' && game.role(p) !== 'def') ? 'GUARDS ONLY' : (ITEMS[id] && it.max > 1 ? `$${it.price} · ${p[id]}/${it.max}` : '$' + it.price);
   }
 }
 // ---------- team vote ----------
@@ -258,7 +261,7 @@ for (const b of document.querySelectorAll('[data-press]')) {
 }
 {
   const a = $('b-act');
-  const set = on => e => { e.preventDefault(); input.actionHeld = on; a.classList.toggle('down', on); };
+  const set = on => e => { e.preventDefault(); input.actionHeld = on; if (on) input.actionPress = true; a.classList.toggle('down', on); }; // actionPress: a quick tap still registers
   a.addEventListener('touchstart', set(true), { passive: false }); a.addEventListener('mousedown', set(true));
   for (const ev of ['touchend', 'touchcancel', 'mouseup', 'mouseleave']) a.addEventListener(ev, set(false));
 }
@@ -296,7 +299,7 @@ function frame(now) {
     game.input = c;
     // aim + throw previews for touch play
     ui.touch = input.touchMode || coarse;
-    ui.aimLine = p.alive && input.aim.on && input.aim.moved >= .3 ? { ang: c.aimAng, len: WEAPONS[p.slots[p.cur].id].range, firing: c.fire } : null;
+    ui.aimLine = p.alive && input.aim.on && input.aim.moved >= .3 ? { ang: c.aimAng, len: WEAPONS[p.slots[p.cur].id].range, firing: c.fire, spread: WEAPONS[p.slots[p.cur].id].spread * (1 + p.spray) } : null;
     const np = p.alive ? input.nadePreview(p) : null;
     ui.nadeAim = np && p[np.type] > 0 ? np : null;
     ui.nadeStick = input.nade ? { ox: input.nade.cx, oy: input.nade.cy, dx: input.nade.dx, dy: input.nade.dy } : null;
@@ -310,7 +313,7 @@ function frame(now) {
       // fire crackle from the closest burning patch
       if (game.fires.length) { let best = 0; for (const f of game.fires) best = Math.max(best, vol(f.x, f.y)); if (Math.random() < .8) sfx.crackle(best); }
       tickVote();
-      const act = $('b-act'), can = p.alive && game.phase === 'live' && (game.canPlant(p) ? 'PLANT' : game.canDefuse(p) ? 'DEFUSE' : null);
+      const act = $('b-act'), can = p.alive && game.phase !== 'vote' && game.phase !== 'buy' && (game.phase === 'live' && game.canPlant(p) ? 'PLANT' : game.phase === 'live' && game.canDefuse(p) ? 'DEFUSE' : p.lootPrompt ? 'TAKE ' + WEAPONS[p.lootPrompt.id].name.toUpperCase() : null);
       act.classList.toggle('hidden', !can); if (can) act.textContent = can; else input.actionHeld = false;
       $('b-buy').classList.toggle('hidden', !(game.phase === 'buy' && !buyOpen));
       if (game.phase !== 'buy' && buyOpen) openBuy(false);
