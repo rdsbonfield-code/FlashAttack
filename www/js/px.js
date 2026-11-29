@@ -1,12 +1,22 @@
 // Flash Attack — the Pixel graphics pack (art made with PixelLab): loads www/assets/px and draws with it
 const BASE = 'assets/px/';
-export const PX = { ready: false, pack: null, img: {}, white: {} };
+export const PX = { ready: false, pack: null, img: {}, white: {}, mask: {} };
 
 function load(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }); }
 // a white silhouette of an image, for hit flashes
 function silhouette(img) {
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const k = c.getContext('2d');
   k.drawImage(img, 0, 0); k.globalCompositeOperation = 'source-in'; k.fillStyle = '#fff'; k.fillRect(0, 0, c.width, c.height); return c;
+}
+// the team-coloured armour pixels of a trooper atlas, so suits can be painted onto just those
+function teamMask(img, red) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const k = c.getContext('2d');
+  k.drawImage(img, 0, 0); const d = k.getImageData(0, 0, c.width, c.height), a = d.data;
+  for (let i = 0; i < a.length; i += 4) {
+    const r = a[i], g = a[i + 1], b = a[i + 2], on = a[i + 3] > 0 && (red ? r > 120 && g < r * .5 && b < r * .6 : b > 110 && r < b * .62 && g < b * .95);
+    a[i] = a[i + 1] = a[i + 2] = 255; a[i + 3] = on ? 255 : 0;
+  }
+  k.putImageData(d, 0, 0); return c;
 }
 export async function loadPx() {
   try {
@@ -15,7 +25,7 @@ export async function loadPx() {
     for (const ch of Object.values(pack.chars)) files.add(ch.file);
     for (const t of Object.values(pack.tiles)) files.add(t.file);
     await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f); }));
-    for (const ch of Object.values(pack.chars)) PX.white[ch.file] = silhouette(PX.img[ch.file]);
+    for (const [team, ch] of Object.entries(pack.chars)) { PX.white[ch.file] = silhouette(PX.img[ch.file]); PX.mask[ch.file] = teamMask(PX.img[ch.file], team === 'red'); }
     PX.pack = pack; PX.ready = true;
   } catch (e) { console.warn('pixel pack unavailable, using classic graphics', e); }
   return PX.ready;
@@ -48,11 +58,13 @@ export function gunCanvas(key, wrap, wrapFill) {
   wrapped.set(id, cv); return cv;
 }
 
+export function hasAnim(team, anim) { const a = PX.pack && PX.pack.chars[team ? 'red' : 'blue'].anims[anim]; return !!(a && a.real); }
+export function animLen(team, anim) { const a = PX.pack.chars[team ? 'red' : 'blue'].anims[anim]; return a ? a.n : 1; }
 // trooper frame lookup: 8 directions from the aim angle, animation by state
 export function trooperFrame(team, ang, anim, f) {
   const ch = PX.pack.chars[team ? 'red' : 'blue'], a = ch.anims[anim] && ch.anims[anim].real ? ch.anims[anim] : ch.anims.idle;
   const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
-  return { img: PX.img[ch.file], white: PX.white[ch.file], s: ch.size, sx: (Math.floor(f) % a.n) * ch.size, sy: (a.row + dir) * ch.size, dir };
+  return { img: PX.img[ch.file], white: PX.white[ch.file], mask: PX.mask[ch.file], s: ch.size, sx: (Math.floor(f) % a.n) * ch.size, sy: (a.row + dir) * ch.size, dir };
 }
 
 // paint the map's ground, walls and water from the wang tilesets (a dual grid: each drawn tile sits on a

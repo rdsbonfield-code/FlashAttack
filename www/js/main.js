@@ -111,7 +111,7 @@ function onEvent(type, d) {
   switch (type) {
     case 'round': {
       if (!g.tutorial && d.n > 1 && !g.cfg.respawn) setTimeout(() => announce('Round ' + d.n), 400);
-      R.decals.length = 0; openBuy(false); if (!g.tutorial && g.cfg.vote) openVote(d.n); sideSwapped = false; break;
+      R.decals.length = 0; R.bodies.length = 0; openBuy(false); if (!g.tutorial && g.cfg.vote) openVote(d.n); sideSwapped = false; break;
     }
     case 'vote': if (d.e === p) sfx.click(); refreshVote(); break;
     case 'plan': {
@@ -160,6 +160,7 @@ function onEvent(type, d) {
       R.ring(e.x, e.y, 70, tc.light, .35, 12);
       if (d.by && d.by.fx && d.by.fx !== 'pop' && d.by !== e) R.killFx(d.by.fx, e.x, e.y);
       R.decals.push({ x: e.x, y: e.y, r: 26, a: Math.random() * 3, color: tc.dark });
+      R.body(e);
       sfx.kill(Math.max(.3, vol(e.x, e.y)));
       if (d.by === p && e !== p) { R.text(e.x, e.y - 60, '+$' + RULES.killReward, '#8dffb0', 26); buzz(40); }
       if (e === p) { buzz(200); if (d.by && d.by !== p) killcam = { by: d.by, wid: d.wid, hp: Math.max(0, Math.ceil(d.by.hp)), t: 2.4, max: 2.4 }; }
@@ -182,7 +183,7 @@ function onEvent(type, d) {
     case 'dry': if (d.e === p) sfx.deny(); break;
     case 'pickup_gun': if (d.e === p) { sfx.reload(); R.text(p.x, p.y - 60, WEAPONS[d.id].name.toUpperCase(), '#fff36b', 22); } break;
     case 'buy': sfx.buy(); break;
-    case 'throw': if (vol(d.e.x, d.e.y) > .3) sfx.throw(); break;
+    case 'throw': R.thrown(d.e); if (vol(d.e.x, d.e.y) > .3) sfx.throw(); break;
     case 'bounce': sfx.bounce(vol(d.x, d.y)); break;
     case 'step': {
       // footsteps carry through walls but fade quickly; enemies are loudest so you can hear them coming
@@ -254,9 +255,9 @@ function buildCards() {
   };
   for (const [id, w] of Object.entries(WEAPONS)) {
     if (id === 'pip') continue;
-    mk(id, '', `${w.name}<i>${w.kind}</i><div class="stats">${STAT(w).map(v => `<u><s style="width:${Math.round(v * 100)}%"></s></u>`).join('')}</div><em>$${w.price}</em>`);
+    mk(id, '', `<canvas class="gi" width="80" height="28" data-g="gun_${id}"></canvas>${w.name}<i>${w.kind}</i><div class="stats">${STAT(w).map(v => `<u><s style="width:${Math.round(v * 100)}%"></s></u>`).join('')}</div><em>$${w.price}</em>`);
   }
-  for (const [id, it] of Object.entries(ITEMS)) mk(id, 'item', `${it.name}<i>${it.desc}</i><em>$${it.price}</em>`);
+  for (const [id, it] of Object.entries(ITEMS)) mk(id, 'item', `${{ frag: 1, flash: 1, molly: 1, smoke: 1 }[id] ? `<canvas class="gi" width="80" height="28" data-g="nade_${id}"></canvas>` : ''}${it.name}<i>${it.desc}</i><em>$${it.price}</em>`);
 }
 $('buy-mates').addEventListener('click', e => {
   const b = e.target.closest('.bm'); if (!b || !game) return;
@@ -279,6 +280,7 @@ function refreshBuy() {
     return `<button class="bm${gun ? "" : " need"}${gid && o.needsGun ? " can" : ""}" data-id="${o.id}"><b>${esc(o.name)}</b><small>$${o.money} · ${gun || (gid ? 'BUY ' + WEAPONS[gid].name.toUpperCase() + ' $' + WEAPONS[gid].price : 'NO GUN')}</small></button>`;
   }).join('');
   if (last && last.gift) $('buy-undo').innerHTML = `↶ UNDO ${WEAPONS[last.id].name.toUpperCase()} FOR ${esc(last.gift.mate.name.toUpperCase())}`;
+  for (const cv of $('cards').querySelectorAll('canvas.gi')) R.icon(cv, cv.dataset.g);
   for (const b of $('cards').children) {
     const id = b.dataset.id, it = WEAPONS[id] || ITEMS[id];
     const own = WEAPONS[id] ? (WEAPONS[id].sidearm ? p.slots[1].id === id : p.slots[0] && p.slots[0].id === id) : id === 'vest' ? p.armor >= 50 : id === 'kit' ? p.kit

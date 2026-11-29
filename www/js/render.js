@@ -4,7 +4,7 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
-import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles } from './px.js';
+import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -24,7 +24,7 @@ export class Renderer {
     this.cv = canvas; this.c = canvas.getContext('2d');
     this.fog = document.createElement('canvas'); this.fc = this.fog.getContext('2d');
     this.fx = []; this.decals = []; this.marks = []; this.arcs = []; this.zoom = 1; this.shakeOn = true; this.mvp = null; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
-    this.vis = new Map(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
+    this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.resize(); this.loadMap();
     this.pxWanted = true; this.pxOn = false;
     loadPx().then(ok => { if (ok) this.setPixel(this.pxWanted); });
@@ -48,7 +48,7 @@ export class Renderer {
     this.buildMap(); this.buildMini();
     this.dyn = []; for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const o = currentMap.rows[y][x]; if (o === 'p' || o === 'd' || o === 'v') this.dyn.push({ x, y, o }); }
     this.cam.x = MW * TILE / 2; this.cam.y = MH * TILE / 2;
-    this.fx.length = 0; this.decals.length = 0; this.vis.clear();
+    this.fx.length = 0; this.decals.length = 0; this.vis.clear(); this.bodies = [];
   }
   buildMap() {
     const w = MW * TILE, h = MH * TILE, th = currentMap.theme;
@@ -296,21 +296,33 @@ export class Renderer {
   // pixel-art trooper: an 8-direction animated sprite, with the gun as its own sprite turned to the exact aim
   pxTrooper(e, g, alpha, mine, bare) {
     const c = this.c, wid = e.slots[e.cur].id, w = WEAPONS[wid], S = 2.3; // 1 art pixel = 2.3 world units
-    const moving = Math.hypot(e.vx, e.vy) > 30, crouch = !!e.acting;
-    const anim = crouch ? 'crouch' : moving ? 'walk' : 'idle', f = crouch ? Math.min(3, (e.actT || 0) * 4) : moving ? e.walk * .9 : this.t * 5 + (e.id || 0);
+    const spd = Math.hypot(e.vx, e.vy), moving = spd > 30, crouch = !!e.acting, thr = this.thr.has(e) ? (this.t - this.thr.get(e)) / .45 : 9;
+    let anim = 'idle', f = this.t * 5 + (e.id || 0);
+    if (crouch) { anim = 'crouch'; f = Math.min(3, (e.actT || 0) * 4); }
+    else if (thr >= 0 && thr < 1 && hasAnim(e.team, 'throw')) { anim = 'throw'; f = thr * animLen(e.team, 'throw'); }
+    else if (moving && spd < RULES.quietSpeed && hasAnim(e.team, 'sneak')) { anim = 'sneak'; f = e.walk * .7; }
+    else if (moving) { anim = 'walk'; f = e.walk * .9; }
     const fr = trooperFrame(e.team, e.ang, anim, f), size = fr.s * S, oy = -10;
     c.save(); c.translate(e.x, e.y); c.globalAlpha = alpha; c.imageSmoothingEnabled = false;
     c.fillStyle = 'rgba(40,20,70,.3)'; c.beginPath(); c.ellipse(0, 16, 21, 10, 0, 0, 7); c.fill();
+    if (!bare) { c.strokeStyle = TEAM[e.team].main; c.lineWidth = 3; c.globalAlpha = alpha * .85; c.beginPath(); c.ellipse(0, 16, 20, 9.5, 0, 0, 7); c.stroke(); c.globalAlpha = alpha; } // team ring at the feet
     // the gun: side-view sprite rotated to the aim, flipped when aiming left, behind the body when aiming away
-    const key = 'gun_' + wid, [gw0] = itemSize(key), glen = Math.max(32, (w.len || 30) * 1.05 + 18), gk = glen / gw0;
+    // the gun is held in the hands: it pivots at its grip on a hand point that follows the body's facing,
+    // and turns at most ~23 degrees off that facing so it never floats away from the sprite
+    const key = 'gun_' + wid, GS = 1.3, fa = fr.dir * Math.PI / 4;
+    let da = e.ang - fa; da = Math.atan2(Math.sin(da), Math.cos(da));
+    const ga = fa + Math.max(-.4, Math.min(.4, da)), hx = Math.cos(fa) * 13, hy = oy + 21 + Math.sin(fa) * 7;
     const gun = () => {
+      if (anim === 'throw') return; // that hand is busy with the grenade
       const cv = gunCanvas(key, (e.gunSkins && e.gunSkins[wid]) || e.wrap, (k, id, x, y, len) => { const o = this.c; this.c = k; this.wrapFill(id, x, y, len); this.c = o; });
-      c.save(); c.translate(0, 4); c.rotate(e.ang); if (Math.cos(e.ang) < 0) c.scale(1, -1);
-      const rc = (e.recoil || 0) * 6; c.drawImage(cv, 4 - rc, -cv.height * gk * .55, cv.width * gk, cv.height * gk); c.restore();
+      const gw = cv.width * GS, gh = cv.height * GS, rc = (e.recoil || 0) * 5;
+      c.save(); c.translate(hx, hy); c.rotate(ga); if (Math.cos(ga) < 0) c.scale(1, -1);
+      c.drawImage(cv, -gw * .3 - rc, -gh * .55, gw, gh); c.restore();
     };
-    const away = Math.sin(e.ang) < -.35;
+    const away = fr.dir >= 5 && fr.dir <= 7;
     if (away) gun();
     c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
+    if (e.suit && e.suit !== 'none') this.suitOver(fr, e, size, oy, alpha);
     if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
     if (!away) gun();
     // hats sit on the helmet
@@ -321,9 +333,38 @@ export class Renderer {
       c.fillStyle = Math.sin(this.t * 10) > 0 ? '#ff3b3b' : '#7a1d1d'; c.beginPath(); c.arc(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 4, 3.5, 0, 7); c.fill();
     }
     if (bare) { c.restore(); return; }
-    if (mine) { c.strokeStyle = '#fff36b'; c.lineWidth = 3; c.globalAlpha = alpha * .8; c.beginPath(); c.ellipse(0, 16, 24, 12, 0, 0, 7); c.stroke(); c.globalAlpha = alpha; }
+    if (mine) { c.strokeStyle = '#fff36b'; c.lineWidth = 3; c.globalAlpha = alpha * .9; c.beginPath(); c.ellipse(0, 16, 25, 12.5, 0, 0, 7); c.stroke(); c.globalAlpha = alpha; }
     this.overhead(e, g, alpha, mine, -58);
     c.restore();
+  }
+  // a trooper went down: play the fall, then leave the body there for the rest of the round
+  // a suit painted onto the armour of a pixel trooper (only the team-coloured pixels, so sides stay readable)
+  suitOver(fr, e, size, oy, alpha) {
+    const sc = this.suitScratch || (this.suitScratch = document.createElement('canvas')); sc.width = sc.height = fr.s;
+    const k = sc.getContext('2d'), pats = this.suitPats || (this.suitPats = {}), key = e.suit + e.team;
+    if (!pats[key]) {
+      const t = document.createElement('canvas'); t.width = t.height = 12; const o = this.c; this.c = t.getContext('2d');
+      this.c.translate(6, 6); this.c.scale(.5, .5); this.c.fillStyle = TEAM[e.team].main; this.c.fillRect(-14, -14, 28, 28); this.suit(e.suit, TEAM[e.team], 3); this.c = o;
+      pats[key] = k.createPattern(t, 'repeat');
+    }
+    k.drawImage(fr.mask, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s);
+    k.globalCompositeOperation = 'source-in'; k.fillStyle = pats[key]; k.fillRect(0, 0, fr.s, fr.s);
+    const c = this.c; c.globalAlpha = alpha * .6; c.drawImage(sc, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha;
+  }
+  thrown(e) { this.thr.set(e, this.t); }
+  body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t }); }
+  drawBodies(g) {
+    const c = this.c; c.imageSmoothingEnabled = false;
+    this.bodies = this.bodies.filter(b => !b.e.alive);
+    for (const b of this.bodies) {
+      if (b.e.alive) continue;
+      const S = 2.3, real = hasAnim(b.team, 'death'), n = real ? animLen(b.team, 'death') : 1, f = Math.min(n - 1, (this.t - b.t0) * 12);
+      const fr = trooperFrame(b.team, b.ang, real ? 'death' : 'idle', f), size = fr.s * S;
+      c.save(); c.translate(b.x, b.y); c.globalAlpha = .9;
+      if (!real) { c.rotate(Math.PI / 2); c.globalAlpha = .6; }
+      c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 - 10, size, size);
+      c.restore();
+    }
   }
   // name, health and armour above a trooper, plus flash stars and the plant / defuse ring
   overhead(e, g, alpha, mine, by) {
@@ -479,6 +520,13 @@ export class Renderer {
         for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28, s = rnd(220, 320); this.add({ x: cx, y: cy, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: col, size: 5, life: .7, drag: 3 }); } }
     }
   }
+  // a small pixel-art icon (buy menu); hidden in classic graphics
+  icon(cv, key) {
+    const on = this.pxOn && PX.pack.items[key]; cv.style.display = on ? '' : 'none';
+    if (!on || cv.dataset.done) return; cv.dataset.done = 1;
+    const k = cv.getContext('2d'), [w, h] = itemSize(key), s = Math.min(cv.width / w, cv.height / h);
+    k.imageSmoothingEnabled = false; k.translate(cv.width / 2, cv.height / 2); item(k, key, w * s);
+  }
   // a big close-up of one gun in a given skin (shop / collection cards for gun skins)
   gunPreview(canvas, wid, style) {
     const old = this.c; this.c = canvas.getContext('2d');
@@ -609,6 +657,7 @@ export class Renderer {
       c.restore();
     }
 
+    if (this.pxOn && this.bodies.length) this.drawBodies(g);
     // characters (enemies only when the viewer can actually see them)
     for (const e of g.ents) {
       if (!e.alive) { this.vis.delete(e.id); continue; }

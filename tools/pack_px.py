@@ -5,7 +5,7 @@ from PIL import Image
 SRC = sys.argv[1]; DST = os.path.join(os.path.dirname(__file__), '..', 'www', 'assets', 'px'); os.makedirs(DST, exist_ok=True)
 pack = {'chars': {}, 'items': {}, 'tiles': {}}
 DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']  # index = angle / 45deg
-ANIMS = {'idle': 'breathing_idle', 'walk': 'walking', 'crouch': 'crouching'}
+ANIMS = {'idle': 'breathing_idle', 'walk': 'walking', 'crouch': 'crouching', 'death': 'falling_backward', 'sneak': 'walking_while_crouched', 'throw': 'throw_object'}
 
 def trim(im):
     bb = im.getbbox(); return im.crop(bb) if bb else im
