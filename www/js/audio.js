@@ -26,7 +26,32 @@ function noise(dur, vol = .3, freq = 2000, q = .7, type = 'lowpass', delay = 0) 
 }
 
 // vol: 0..1 distance falloff supplied by caller
+// Surfaces: [band centre Hz, filter Q, length s, extra crunch]
+const SURFACE = { sand: [900, 1.1, .075, 0], snow: [2400, .9, .09, 1], grass: [1200, .7, .06, 0] };
+
 export const sfx = {
+  // one footstep; vol 0..1 by distance, pan -1..1 left/right of the listener
+  step(vol = 1, pan = 0, surface = 'sand', foot = false) {
+    if (!ac || vol < .03) return;
+    const t = ac.currentTime, [f0, q, len, crunch] = SURFACE[surface] || SURFACE.sand;
+    const out = ac.createGain(); out.gain.value = 1;
+    let tail = out;
+    if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); out.connect(p); tail = p; }
+    tail.connect(master);
+    const burst = (delay, freq, amp, dur) => {
+      const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+      env(g, t + delay, .003, dur, amp); s.connect(f); f.connect(g); g.connect(out);
+      s.start(t + delay, Math.random()); s.stop(t + delay + dur + .05);
+    };
+    const r = (foot ? 1.07 : .94) * (.92 + Math.random() * .16);
+    burst(0, f0 * r, .55 * vol, len);
+    if (crunch) burst(.025, f0 * 1.6 * r, .3 * vol, len * .7);
+    // low heel thump
+    const o = ac.createOscillator(), og = ac.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(120 * r, t); o.frequency.exponentialRampToValueAtTime(50, t + .07);
+    env(og, t, .003, .07, .3 * vol); o.connect(og); og.connect(out); o.start(t); o.stop(t + .12);
+  },
   shot(wid, vol = 1) {
     if (vol < .03) return;
     if (wid === 'pip') { tone('square', 620, 160, .09, .16 * vol); noise(.07, .22 * vol, 3200); }

@@ -7,6 +7,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - 5-second team vote at the start of every round: **economy** (eco / partial / full buy) and **tactic** — raiders pick Push A, Push B, Split or Fake; guards pick Even split, Stack A, Stack B, All A, All B or Mid lurk. Bots on your team follow the result; the enemy bots choose their own plan. Votes are tallied per player (ties broken at random), so more human players could be plugged in later — there is no online multiplayer yet. Keyboard: 1–3 economy, 4+ tactic
 - Round economy with a buy phase (with undo): SMG, shotgun, rifle, sniper, vest, flashbangs, frags, molotovs, defuse kit
 - Line-of-sight fog of war — you only see enemies you actually have eyes on
+- Footsteps you can hear through walls, panned left/right and different on each map's surface; push the move stick only part-way (or hold Shift) to sneak silently — guards can't hear sneaking raiders either
 - Flashbangs that white out your screen (look away to soften them) and blind bots too
 - Molotovs ($400) that set the floor alight for 6 seconds (~36 damage a second, stopped by walls and water, no team damage); bots route around fire and wait for it to burn out
 - Bots that path-find, push sites, plant, rotate, defuse, strafe and throw grenades
@@ -17,7 +18,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 
 | | Touch | Keyboard / mouse |
 |---|---|---|
-| Move | left thumb | WASD |
+| Move | left thumb (push part-way to sneak silently) | WASD (hold Shift to sneak) |
 | Fire | right half: **drag** a direction to aim and fire continuously at the gun's rate · **tap** for one shot the way you're facing · press and hold without dragging to keep firing that way | mouse aims, hold left button |
 | Flash / frag / molotov | **tap** the button to throw the way you're facing at a set power · **press, drag and release** to throw in that direction (drag further = throw further, with a landing preview) | F / G / H (thrown toward the cursor) |
 | Reload / swap | buttons | R / Q |

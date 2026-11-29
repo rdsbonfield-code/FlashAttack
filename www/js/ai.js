@@ -315,7 +315,7 @@ function think(g, e, dt) {
   // footsteps: guards hear raiders running near a site and rotate early
   if (g.role(e) === 'def' && !g.intel && g.bomb.state !== 'planted') {
     for (const o of g.ents) {
-      if (!o.alive || o.team === e.team || Math.hypot(o.vx, o.vy) < 150) continue;
+      if (!o.alive || o.team === e.team || Math.hypot(o.vx, o.vy) <= RULES.quietSpeed) continue; // sneaking raiders can't be heard
       for (const st of Object.values(SITES)) if (Math.hypot(o.x - st.cx, o.y - st.cy) < 620 && los(o.x, o.y, st.cx, st.cy)) { g.intel = st.id; break; }
       if (g.intel) break;
     }

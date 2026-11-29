@@ -37,6 +37,8 @@ export const RULES = {
   lossMax: 3100,
   plantReward: 300,
   speed: 235,
+  quietSpeed: 150,  // moving slower than this (half-pushed stick / Shift) makes no footsteps
+  stride: 72,       // distance between footsteps
   fireTime: 6,      // seconds a molotov burns
   fireDps: 36,      // damage per second while standing in it
   fireRadius: 118,

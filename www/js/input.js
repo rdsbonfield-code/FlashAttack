@@ -123,6 +123,7 @@ export class Input {
     const k = this.keys;
     c.mx = (k['d'] || k['arrowright'] ? 1 : 0) - (k['a'] || k['arrowleft'] ? 1 : 0) + this.move.dx;
     c.my = (k['s'] || k['arrowdown'] ? 1 : 0) - (k['w'] || k['arrowup'] ? 1 : 0) + this.move.dy;
+    if (k['shift']) { c.mx *= .5; c.my *= .5; } // walk quietly
 
     // where you "face" when you're not aiming: the way you're walking (or last aimed, when standing still)
     const facing = () => {

@@ -299,7 +299,13 @@ export class Game {
     e.vx += (mx * sp - e.vx) * k; e.vy += (my * sp - e.vy) * k;
     e.x += e.vx * dt; e.y += e.vy * dt;
     this.collide(e);
-    e.walk += Math.hypot(e.vx, e.vy) * dt * .045;
+    const spd = Math.hypot(e.vx, e.vy);
+    e.walk += spd * dt * .045;
+    // footsteps: only when running; creeping is silent
+    if (spd > RULES.quietSpeed) {
+      e.stride = (e.stride || 0) + spd * dt;
+      if (e.stride > RULES.stride) { e.stride -= RULES.stride; e.foot = !e.foot; this.emit('step', { e, foot: e.foot }); }
+    } else e.stride = RULES.stride * .6; // the first step after sneaking comes quickly
 
     if (acting) return;
 

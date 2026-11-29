@@ -43,6 +43,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { R.
 window.__R = R;
 
 // distance-based loudness relative to whoever we are watching
+const SURFACE_OF = { dustbowl: 'sand', frostbite: 'snow', ruins: 'grass' };
 function vol(x, y) { const v = viewer || R.cam; return Math.max(0, 1 - Math.hypot(x - v.x, y - v.y) / 1500); }
 const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* unsupported */ } };
 
@@ -92,6 +93,15 @@ function onEvent(type, d) {
     case 'buy': sfx.buy(); break;
     case 'throw': if (vol(d.e.x, d.e.y) > .3) sfx.throw(); break;
     case 'bounce': sfx.bounce(vol(d.x, d.y)); break;
+    case 'step': {
+      // footsteps carry through walls but fade quickly; enemies are loudest so you can hear them coming
+      const e = d.e, v = viewer || R.cam, dx = e.x - v.x, dist = Math.hypot(dx, e.y - v.y);
+      if (dist > 1100) break;
+      let loud = Math.pow(1 - dist / 1100, 1.4);
+      if (e === viewer) loud *= .4; else if (viewer && e.team === viewer.team) loud *= .6;
+      sfx.step(loud, dx / 700, SURFACE_OF[g.map.id] || 'sand', d.foot);
+      break;
+    }
     case 'flash': {
       R.ring(d.x, d.y, 260, '#fff', .45, 26); R.burst(d.x, d.y, 18, '#fff', 520, 8, .45);
       R.add({ x: d.x, y: d.y, size: 60, grow: 3, color: 'rgba(255,255,255,.8)', life: .25 });
