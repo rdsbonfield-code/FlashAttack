@@ -1,4 +1,5 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
+import { random } from './rng.js';
 import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
 import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
@@ -70,9 +71,9 @@ export function resetBot(g, e) {
   const diff = e.botSkill ? e.botSkill : g.player && e.team !== g.player.team ? (DIFFICULTY[g.difficulty] || DIFFICULTY.normal).skill : 1;
   e.ai = {
     ctrl: { mx: 0, my: 0, aimAng: e.ang, fire: false, reload: false, swap: false, throw: null, action: false, power: 1 },
-    site: null, float: false, rot: false, mid: false, group: null, target: null, react: 0, scanT: Math.random() * .1, aimErr: 0, aimErrT: 0,
-    lastSeen: null, lastSeenT: 0, strafe: Math.random() < .5 ? 1 : -1, strafeT: 0, nadeCd: rand(2, 6),
-    path: null, pathKey: '', repathT: 0, stuckT: 0, sx: e.x, sy: e.y, holdSpot: null, holdSite: null, sweep: Math.random() * 6,
+    site: null, float: false, rot: false, mid: false, group: null, target: null, react: 0, scanT: random() * .1, aimErr: 0, aimErrT: 0,
+    lastSeen: null, lastSeenT: 0, strafe: random() < .5 ? 1 : -1, strafeT: 0, nadeCd: rand(2, 6),
+    path: null, pathKey: '', repathT: 0, stuckT: 0, sx: e.x, sy: e.y, holdSpot: null, holdSite: null, sweep: random() * 6,
     alert: null, skill: (e.botSkill ? rand(.9, 1.1) : rand(.75, 1.25)) * home * diff, peekDelay: rand(0, 1.5),
   };
 }
@@ -119,7 +120,7 @@ function claimSpot(g, choices, ranked, team) {
   let free = choices.filter(c => !g.claimed.has(c.x + ',' + c.y) && !unsafe(c));
   if (!free.length) free = choices.filter(c => !g.claimed.has(c.x + ',' + c.y));
   const pool = free.length ? free : choices;
-  const s = ranked ? pool[Math.floor(Math.pow(Math.random(), 1.6) * Math.min(pool.length, 6))] : pick(pool);
+  const s = ranked ? pool[Math.floor(Math.pow(random(), 1.6) * Math.min(pool.length, 6))] : pick(pool);
   g.claimed.add(s.x + ',' + s.y);
   return s;
 }
@@ -134,7 +135,7 @@ function holdSpotFor(g, e, siteId, choices, ranked = false) {
     ai.holdSpot = pool ? claimSpot(g, pool, ranked || !choices, e.team) : claimSpot(g, coverSpots(siteId, g.role(e)), true, e.team);
     const sp = SPAWNS[g.role(e) === 'atk' ? 'def' : 'atk'], t = sp[(sp.length / 2) | 0];
     const path = findPath(Math.floor(ai.holdSpot.x / TILE), Math.floor(ai.holdSpot.y / TILE), t.x, t.y);
-    ai.watch = path.length ? path[Math.min(path.length - 1, 5 + ((Math.random() * 4) | 0))] : null;
+    ai.watch = path.length ? path[Math.min(path.length - 1, 5 + ((random() * 4) | 0))] : null;
     // pre-aim where the human has killed this team from before
     const hs = ai.holdSpot, learnt = g.read && g.read.kills.filter(k => k.team === e.team && Math.hypot(k.x - hs.x, k.y - hs.y) < 900 && Math.hypot(k.x - hs.x, k.y - hs.y) > 120 && los(hs.x, hs.y, k.x, k.y));
     if (learnt && learnt.length) { const k = learnt[learnt.length - 1]; ai.watch = { x: k.x, y: k.y }; ai.preaim = true; }
@@ -212,7 +213,7 @@ function pickGoal(g, e) {
   if (!g.cfg.bomb) {
     if (ai.lastSeen && ai.lastSeenT > -4) return { x: ai.lastSeen.x, y: ai.lastSeen.y, mode: 'hunt' };
     if (!ai.roam || Math.hypot(ai.roam.x - e.x, ai.roam.y - e.y) < 90 || g.time > ai.roamT) {
-      const foes = g.ents.filter(o => o.alive && o.team !== e.team), foe = foes.length && Math.random() < .55 ? pick(foes) : null;
+      const foes = g.ents.filter(o => o.alive && o.team !== e.team), foe = foes.length && random() < .55 ? pick(foes) : null;
       let best = pick(g.roamPts);
       if (foe) for (let i = 0; i < 10; i++) { const p = pick(g.roamPts); if (Math.hypot(p.x - foe.x, p.y - foe.y) < Math.hypot(best.x - foe.x, best.y - foe.y)) best = p; }
       ai.roam = best; ai.roamT = g.time + 12;
@@ -367,7 +368,7 @@ function think(g, e, dt) {
     ai.target = null; ai.sweep += dt;
     c.mx = Math.cos(ai.sweep * 3 + e.id) * .5; c.my = Math.sin(ai.sweep * 2.3 + e.id) * .5;
     c.aimAng = e.ang + Math.sin(ai.sweep * 6 + e.id) * .06;
-    c.fire = ai.lastSeenT > 1.5 && Math.random() < .3;
+    c.fire = ai.lastSeenT > 1.5 && random() < .3;
     return c;
   }
 
@@ -443,9 +444,9 @@ function think(g, e, dt) {
     c.mx = nx * fwd - ny * ai.strafe * .75; c.my = ny * fwd + nx * ai.strafe * .75;
     if (ai.nadeCd <= 0 && d > 260 && d < 640) {
       ai.nadeCd = rand(5, 9);
-      if (e.flash > 0 && Math.random() < (e.persona === 'support' ? .75 : .35)) { c.throw = 'flash'; c.power = Math.min(1, d / 460); }
-      else if (e.frag > 0 && Math.random() < .3) { c.throw = 'frag'; c.power = Math.min(1, d / 440); }
-      else if (e.molly > 0 && Math.random() < .35) { c.throw = 'molly'; c.power = Math.min(1, d / 394); }
+      if (e.flash > 0 && random() < (e.persona === 'support' ? .75 : .35)) { c.throw = 'flash'; c.power = Math.min(1, d / 460); }
+      else if (e.frag > 0 && random() < .3) { c.throw = 'frag'; c.power = Math.min(1, d / 440); }
+      else if (e.molly > 0 && random() < .35) { c.throw = 'molly'; c.power = Math.min(1, d / 394); }
     }
     if (slot.mag === 0 && e.cur === 0 && d < 380 && e.slots[1].mag > 0) c.swap = true;
     ai.path = null;

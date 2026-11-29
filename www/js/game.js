@@ -1,4 +1,5 @@
 // Flash Attack — simulation core (no rendering, no DOM)
+import { random, getRng, setRng, newSeed } from './rng.js';
 import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
 import { MAPS } from './maps.js';
 import { botThink, resetBot } from './ai.js';
@@ -32,8 +33,8 @@ export function resetTiles() {
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const o = currentMap.rows[y][x]; if (o === 'p' || o === 'd') grid[y][x] = o; }
 }
 export function setTile(x, y, c) { if (x >= 0 && y >= 0 && x < MW && y < MH) grid[y][x] = c; }
-export const rand = (a, b) => a + Math.random() * (b - a);
-export const pick = arr => arr[(Math.random() * arr.length) | 0];
+export const rand = (a, b) => a + random() * (b - a);
+export const pick = arr => arr[(random() * arr.length) | 0];
 export const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
 // Distance along a ray until it hits an opaque tile (grid DDA).
@@ -91,15 +92,35 @@ export function randomMap() {
 loadMap(MAPS[0]);
 export const siteAt = (x, y) => { const c = tileAt(Math.floor(x / TILE), Math.floor(y / TILE)); return (c === 'A' || c === 'B') && SITES[c] ? c : null; };
 
-function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// commands travel as short arrays: [mx, my, aim, flags, throwType, throwAng, power]
+const CMD_FLAGS = ['fire', 'tap', 'reload', 'swap', 'action', 'knife'];
+const NADE_T = [null, 'flash', 'frag', 'molly', 'smoke'];
+const q = (v, k) => Math.round((v || 0) * k);
+export function packCmd(c) {
+  let f = 0; CMD_FLAGS.forEach((k, i) => { if (c[k]) f |= 1 << i; });
+  const out = [q(c.mx, 1000), q(c.my, 1000), q(c.aimAng, 10000), f];
+  if (c.throw) out.push(NADE_T.indexOf(c.throw), q(c.throwAng ?? c.aimAng, 10000), q(c.power ?? 1, 1000));
+  return out;
+}
+export function unpackCmd(a) {
+  const c = { mx: a[0] / 1000, my: a[1] / 1000, aimAng: a[2] / 10000, throw: null, power: 1 };
+  CMD_FLAGS.forEach((k, i) => { c[k] = !!(a[3] & (1 << i)); });
+  if (a.length > 4) { c.throw = NADE_T[a[4]]; c.throwAng = a[5] / 10000; c.power = a[6] / 1000; }
+  return c;
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 export const newSlot = id => ({ id, mag: WEAPONS[id].mag, res: WEAPONS[id].res });
 // refill the magazine from spare ammo
 export function topUp(sl) { const take = Math.min(WEAPONS[sl.id].mag - sl.mag, sl.res); sl.mag += take; sl.res -= take; }
 
 export class Game {
-  constructor(emit) {
+  constructor(emit, { seed } = {}) {
     this.emit = emit || (() => {});
+    // networking groundwork: a seed for the random stream, a tick counter, per-tick commands for each player and
+    // a log of everything players did, so a match can be re-simulated exactly from (seed, log)
+    this.seed = seed != null ? seed >>> 0 : newSeed(); this.rng = this.seed || 1;
+    this.tick = 0; this.cmds = new Map(); this.lastCmd = new Map(); this.log = [];
     this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0]; this.orders = [null, null]; this.orderFx = null;
     this.score = [0, 0]; this.round = 0; this.lossStreak = [0, 0];
     this.deathLog = []; this.history = []; this.danger = null;
@@ -110,15 +131,88 @@ export class Game {
     this.feed = []; this.over = false; this.winner = -1;
     this.radio = []; this.radioQ = []; this.radioT = [0, 0]; this.tileHp = new Map(); this.doors = new Map(); this.heat = { k: [], d: [] };
     this.read = { atk: [], def: [], kills: [], site: null, hold: null }; // what the bots have learned about the human's habits
-    this.input = { mx: 0, my: 0, aimAng: 0, fire: false, reload: false, swap: false, throw: null, action: false };
+  }
+
+  // ---------- commands (what a player wants to do this tick) ----------
+  // Movement, aim and buttons arrive as one small serialisable command per tick per player. A local player,
+  // a remote one over the network and a bot all produce the same shape. One-shot fields (tap, reload, swap,
+  // throw, knife) apply once; a player who sends nothing keeps their last held movement and aim.
+  submit(e, cmd) {
+    if (!e) return;
+    // the game always runs on the command as it would arrive over the network (rounded), so a re-run of the
+    // log matches exactly; src lets the sender learn that a tap or throw went through
+    const packed = packCmd(cmd), c = unpackCmd(packed); c.src = cmd;
+    this.cmds.set(e.id, c);
+    // only changes need sending: a held command with no one-shot buttons is what the game assumes anyway
+    const last = this.sent || (this.sent = new Map()), prev = last.get(e.id);
+    const oneShot = (packed[3] & ~(1 | 16)) || packed.length > 4; // anything but fire/action
+    if (oneShot || !prev || prev.length !== packed.length || prev.some((v, i) => v !== packed[i])) this.log.push([this.tick, 'c', e.id, packed]);
+    last.set(e.id, oneShot ? null : packed);
+  }
+  cmdFor(e) {
+    const c = this.cmds.get(e.id);
+    if (c) { this.lastCmd.set(e.id, c); return c; }
+    const l = this.lastCmd.get(e.id);
+    return l ? { mx: l.mx, my: l.my, aimAng: l.aimAng, fire: l.fire, action: l.action, power: l.power } : { mx: 0, my: 0, aimAng: e.ang };
+  }
+  // the old single-player entry point still works: setting game.input submits a command for the local player
+  set input(c) { this.submit(this.player, c); }
+  get input() { return (this.player && (this.cmds.get(this.player.id) || this.lastCmd.get(this.player.id))) || { mx: 0, my: 0, aimAng: this.player ? this.player.ang : 0 }; }
+
+  // ---------- actions (everything else a player does: buying, votes, pings, orders...) ----------
+  // One entry point, logged with the tick, so a server can receive them from clients and replay them.
+  act(e, kind, ...a) {
+    if (!e) return false;
+    const prev = getRng(); setRng(this.rng);
+    let r = false;
+    try {
+      switch (kind) {
+        case 'buy': r = this.buy(e, a[0]); break;
+        case 'undo': r = this.undoBuy(e); break;
+        case 'vote': r = this.castVote(e, a[0], a[1]); break;
+        case 'gift': r = this.buyFor(e, this.ents[a[0]], a[1]); break;
+        case 'drop': r = this.dropMain(e); break;
+        case 'ping': r = this.ping(e, a[0], a[1]); break;
+        case 'order': r = this.order(e, a[0]); break;
+      }
+    } finally { this.rng = getRng(); setRng(prev); }
+    if (r) this.log.push([this.tick, 'a', e.id, kind, ...a]);
+    return r;
+  }
+  // re-run a logged match: same seed and options, then feed the log back tick by tick
+  static replayLog(emit, seed, start, log, ticks, dt = 1 / 60) {
+    const g = new Game(emit, { seed });
+    g.start(...start);
+    let i = 0;
+    for (let t = 0; t < ticks && !g.over; t++) {
+      while (i < log.length && log[i][0] === g.tick) {
+        const [, k, id, ...rest] = log[i++]; const e = g.ents[id];
+        if (k === 'c') g.submit(e, unpackCmd(rest[0])); else g.act(e, ...rest);
+      }
+      g.update(dt);
+    }
+    g.log.length = 0;
+    return g;
+  }
+  // a short fingerprint of the whole match state, to check two simulations agree
+  stateHash() {
+    let h = 2166136261;
+    const mix = v => { h ^= (typeof v === 'number' ? Math.round(v * 100) : String(v).length + String(v).charCodeAt(0)) | 0; h = Math.imul(h, 16777619); };
+    for (const e of this.ents) { mix(e.x); mix(e.y); mix(e.hp); mix(e.money); mix(e.kills); mix(e.alive ? 1 : 0); mix(e.slots[0] ? e.slots[0].id : '-'); }
+    mix(this.score[0]); mix(this.score[1]); mix(this.round); mix(this.timer); mix(this.bomb.state); mix(this.rng);
+    return (h >>> 0).toString(16);
   }
 
   start(playerAttacks, mapDef, opts = {}) {
+    const prev = getRng(); setRng(this.rng);
+    try { this.startInner(playerAttacks, mapDef, opts); } finally { this.rng = getRng(); setRng(prev); }
+  }
+  startInner(playerAttacks, mapDef, opts = {}) {
     this.difficulty = opts.difficulty || 'normal'; this.tutorial = !!opts.tutorial; this.ranked = !!opts.ranked;
     this.teamNames = opts.teamNames || null; this.banter = opts.banter !== false; this.rival = new Map();
     this.mode = opts.mode || 'classic'; this.cfg = { ...MODES[this.mode], ...(opts.cfg || {}) }; this.cup = opts.cup || null;
     loadMap(mapDef || randomMap()); this.map = currentMap;
-    if (this.cfg.oneSite) { const keep = Math.random() < .5 ? 'A' : 'B'; for (const k of Object.keys(SITES)) if (k !== keep) delete SITES[k]; } // wingman: one site only
+    if (this.cfg.oneSite) { const keep = random() < .5 ? 'A' : 'B'; for (const k of Object.keys(SITES)) if (k !== keep) delete SITES[k]; } // wingman: one site only
     this.roamPts = roamPoints(solid, tileAt, MW, MH);
     this.atkTeam = playerAttacks ? 0 : 1;
     const names = shuffle(BOT_NAMES.slice());
@@ -202,7 +296,7 @@ export class Game {
     this.bomb = { state: 'carried', x: 0, y: 0, t: 0, carrier, site: null };
     this.plan = { site: SITES.A ? 'A' : 'B', tac: null };
     this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null;
-    for (const e of this.ents) if (!e.isPlayer) resetBot(this, e);
+    for (const e of this.ents) if (!e.isPlayer || e.selfDrive) resetBot(this, e);
     this.phase = 'vote'; this.timer = RULES.voteTime;
     this.modeRound();
     this.emit('round', { n: this.round });
@@ -249,7 +343,7 @@ export class Game {
     this.emit('plan', { plans: this.teamPlan });
   }
   applyAttack(team, tac) {
-    const P = this.plan = { tac, site: SITES.B && (Math.random() < .5 || !SITES.A) ? 'B' : 'A', fake: null, fakeOn: false, fakeArrive: 0 };
+    const P = this.plan = { tac, site: SITES.B && (random() < .5 || !SITES.A) ? 'B' : 'A', fake: null, fakeOn: false, fakeArrive: 0 };
     if (tac === 'pushA' || tac === 'pushB') P.site = tac.slice(-1);
     if (tac === 'fake') { P.fake = P.site === 'A' ? 'B' : 'A'; P.fakeOn = true; }
     if (tac === 'split') {
@@ -276,7 +370,7 @@ export class Game {
     const b = this.bomb, P = this.plan;
     if (b.carrier && b.carrier.ai) this.say(b.carrier, 'carrier', {}, { delay: .6 });
     if (this.round === 1 && this.banter) for (const t of [0, 1]) { const m = this.mate({ team: t }); if (m) this.say(m, 'glhf', { all: true }, { delay: .8 + t * 1.6, force: true }); }
-    if (this.ot && this.otRounds === 1 && this.banter) { const m = this.mate({ team: Math.random() < .5 ? 0 : 1 }); if (m) this.say(m, 'overtime', { all: true }, { delay: 1, force: true }); }
+    if (this.ot && this.otRounds === 1 && this.banter) { const m = this.mate({ team: random() < .5 ? 0 : 1 }); if (m) this.say(m, 'overtime', { all: true }, { delay: 1, force: true }); }
     for (const e of this.ents) {
       if (!e.ai || !e.alive) continue;
       if (e.persona === 'lurker' && this.role(e) === 'atk' && !e.ai.group) this.say(e, 'lurk', { site: P.site === 'A' ? 'B' : 'A' }, { delay: 2.2 });
@@ -298,7 +392,7 @@ export class Game {
     const role = this.role({ team }), list = (role === 'def' ? this.read.atk : this.read.def).slice(-3);
     const c = {}; for (const s of list) c[s] = (c[s] || 0) + 1;
     const site = Object.keys(c).find(s => c[s] >= 2);
-    if (!site || Math.random() > .75) return tac;
+    if (!site || random() > .75) return tac;
     this.readBy = { team, site };
     const mate = this.mate(human);
     if (role === 'def') { if (mate) this.say(mate, 'read', { site }, { delay: 1.2, force: true }); return 'stack' + site; }
@@ -315,7 +409,7 @@ export class Game {
       if (rich) for (const id of ['lancer', 'triad', 'buzzer']) if (rich.money >= WEAPONS[id].price && this.buyFor(rich, human, id, true)) { this.say(rich, 'gave', { gun: WEAPONS[id].name }, { force: true, delay: .4 }); break; }
     }
     // broke bots ask the human for a drop
-    if (human) for (const b of bots) if (!b.slots[0] && human.money >= 3200) { b.needsGun = true; this.say(b, 'needGun', { m: b.money }, { force: true, delay: 1 + Math.random() }); }
+    if (human) for (const b of bots) if (!b.slots[0] && human.money >= 3200) { b.needsGun = true; this.say(b, 'needGun', { m: b.money }, { force: true, delay: 1 + random() }); }
   }
   // buy a gun for a teammate (they get it straight away); undoable by the buyer during the buy phase
   buyFor(buyer, mate, id, free = false) {
@@ -375,21 +469,21 @@ export class Game {
     if (!e.slots[0]) {
       const m = e.money;
       const smg = ['buzzer', 'thumper', 'buzzer'];
-      const r = Math.random();
+      const r = random();
       const opts = eco === 'partial' ? (m >= 2150 ? smg : [])
         : e.persona === 'sniper' && m >= 4700 && r < .8 ? ['longshot'] : e.persona === 'entry' && m >= 3350 ? ['lancer', 'triad', 'lancer']
         : m >= 4850 && r < .2 ? ['longshot'] : m >= 4350 && r < .3 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
       if (opts.length) this.buy(e, pick(opts));
     }
     this.buy(e, 'vest');
-    if (eco === 'partial') { if (Math.random() < .4) this.buy(e, 'flash'); return; }
+    if (eco === 'partial') { if (random() < .4) this.buy(e, 'flash'); return; }
     if (e.persona === 'support') { for (const it of ['flash', 'smoke', 'flash', 'molly']) this.buy(e, it); }
     if (e.persona === 'anchor') { this.buy(e, 'kit'); this.buy(e, 'molly'); }
-    if (Math.random() < .6) this.buy(e, 'flash');
-    if (Math.random() < .4) this.buy(e, 'frag');
-    if (Math.random() < .35) this.buy(e, 'molly');
-    if (Math.random() < .45) this.buy(e, 'smoke');
-    if (Math.random() < .5) this.buy(e, 'kit');
+    if (random() < .6) this.buy(e, 'flash');
+    if (random() < .4) this.buy(e, 'frag');
+    if (random() < .35) this.buy(e, 'molly');
+    if (random() < .45) this.buy(e, 'smoke');
+    if (random() < .5) this.buy(e, 'kit');
   }
   canUndo(e) { return this.phase === 'buy' && e.alive && !!(e.buyLog && e.buyLog.length); }
   undoBuy(e) {
@@ -405,6 +499,11 @@ export class Game {
 
   // ---------- main update ----------
   update(dt) {
+    const prev = getRng(); setRng(this.rng);
+    for (const e of this.ents) { e.px = e.x; e.py = e.y; }
+    try { this.updateInner(dt); } finally { this.rng = getRng(); setRng(prev); this.cmds.clear(); this.tick++; }
+  }
+  updateInner(dt) {
     this.time += dt;
     if (this.phase === 'menu' || this.over) return;
     this.timer -= dt;
@@ -413,7 +512,7 @@ export class Game {
     while (this.feed.length && this.feed[0].t <= 0) this.feed.shift();
 
     if (this.phase === 'vote' || this.phase === 'buy') {
-      for (const e of this.ents) if (e.isPlayer && e.alive) e.ang = this.input.aimAng;
+      for (const e of this.ents) if (e.isPlayer && e.alive) e.ang = this.cmdFor(e).aimAng;
       if (this.phase === 'vote') { if (this.timer <= 0) this.resolveVotes(); return; }
       if (this.timer <= 0) { this.phase = 'live'; this.timer = this.cfg.bomb === 'planted' ? RULES.chargeTime : this.cfg.roundTime; this.roundStartTalk(); this.emit('go', { carrier: this.bomb.carrier, site: this.plan.site }); }
       return;
@@ -422,7 +521,7 @@ export class Game {
     if (this.cfg.respawn) for (const e of this.ents) if (!e.alive && e.respawnAt != null && this.time >= e.respawnAt) this.respawn(e);
     for (const e of this.ents) {
       if (!e.alive) continue;
-      const c = e.isPlayer ? this.input : e.dummy ? { mx: 0, my: 0, aimAng: e.ang } : botThink(this, e, dt);
+      const c = e.ai && !e.isPlayer ? botThink(this, e, dt) : e.dummy ? { mx: 0, my: 0, aimAng: e.ang } : e.selfDrive ? ((e.ai && e.ai.ctrl) || resetBot(this, e), botThink(this, e, dt)) : this.cmdFor(e);
       this.stepEnt(e, c, dt);
     }
     this.separate();
@@ -514,7 +613,7 @@ export class Game {
     if (c.reload && e.reloadT <= 0 && slot.mag < w.mag) this.startReload(e);
     if (c.swap && e.swapT <= 0 && e.slots[0]) { e.cur = 1 - e.cur; e.reloadT = 0; e.swapT = .3; e.fireT = Math.max(e.fireT, .25); this.emit('swap', { e }); }
     if (c.throw && e[c.throw] > 0 && e.swapT <= 0) {
-      e[c.throw]--; e.swapT = .5; c.throwDone = true;
+      e[c.throw]--; e.swapT = .5; c.throwDone = true; if (c.src) c.src.throwDone = true;
       const a = c.throwAng ?? e.ang; e.ang = a;
       this.throwNade(e, c.throw, c.power || 1, a);
     }
@@ -526,7 +625,7 @@ export class Game {
     e.knifeT = (e.knifeT || 0) - dt;
     if (c.knife) this.stab(e);
     if (c.fire) this.fire(e);
-    else if (c.tap && this.fire(e)) c.tapDone = true; // a tap is exactly one shot
+    else if (c.tap && this.fire(e)) { c.tapDone = true; if (c.src) c.src.tapDone = true; } // a tap is exactly one shot
   }
 
   // a training target: a revived enemy that stands still and never shoots
@@ -580,7 +679,7 @@ export class Game {
     let mx = e.x + ca * (22 + w.len), my = e.y + sa * (22 + w.len);
     if (!los(e.x, e.y, mx, my)) { mx = e.x; my = e.y; }
     for (let i = 0; i < w.pellets; i++) {
-      const a = e.ang + (Math.random() - .5) * 2 * spread, s = w.speed * (w.pellets > 1 ? rand(.85, 1.1) : 1);
+      const a = e.ang + (random() - .5) * 2 * spread, s = w.speed * (w.pellets > 1 ? rand(.85, 1.1) : 1);
       this.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * s, vy: Math.sin(a) * s, team: e.team, owner: e, dmg: w.dmg, life: w.range / s, wid: slot.id });
     }
     this.emit('shot', { e, wid: slot.id, x: mx, y: my, silent: !!w.silent });
@@ -748,8 +847,8 @@ export class Game {
     if (by && by !== e && by.team !== e.team) {
       if (by.isPlayer) { this.read.kills.push({ x: by.x, y: by.y, team: e.team, round: this.round }); if (this.read.kills.length > 12) this.read.kills.shift(); }
       if (e.ai) this.say(e, by.alive && by.hp < 100 ? 'dead' : 'deadFull', { at: where(this, e.team, by.x, by.y), hp: Math.ceil(by.hp) }, { force: true });
-      if (by.isPlayer && Math.random() < .45) { const m = this.mate(by); if (m) this.say(m, 'mateKill', {}, { delay: .5 }); }
-      else if (by.ai && Math.random() < .3) this.say(by, 'ownKill');
+      if (by.isPlayer && random() < .45) { const m = this.mate(by); if (m) this.say(m, 'mateKill', {}, { delay: .5 }); }
+      else if (by.ai && random() < .3) this.say(by, 'ownKill');
     }
     if (by && by !== e && by.team !== e.team && !this.tutorial) this.banterKill(e, by);
     for (const t of [0, 1]) { const cl = this.clutch[t]; if (cl && cl.e.ai && !cl.said && cl.vs >= 2) { cl.said = true; this.say(cl.e, 'clutch', {}, { delay: .8 }); } }
@@ -808,7 +907,7 @@ export class Game {
       if (Math.hypot(px - n.x, py - n.y) > R + TILE * .35 || !los(n.x, n.y, px, py)) continue;
       cells.add(x + ',' + y); list.push({ x, y });
     }
-    const f = { x: n.x, y: n.y, t: RULES.fireTime, max: RULES.fireTime, owner: n.owner, cells, list, tick: 0, seed: Math.random() * 100 };
+    const f = { x: n.x, y: n.y, t: RULES.fireTime, max: RULES.fireTime, owner: n.owner, cells, list, tick: 0, seed: random() * 100 };
     if (list.length && !this.smokeAt(n.x, n.y, 0)) this.fires.push(f);
     else f.fizzled = true;
     for (const e of this.ents) if (e.ai) e.ai.repathT = 0; // bots re-route around it
@@ -872,7 +971,7 @@ export class Game {
     this.phase = 'buy'; this.timer = 3; // a short freeze while everyone gets ready (no shop)
     if (!C.bomb) this.bomb = { state: 'none', x: 0, y: 0, t: 0, carrier: null, site: null };
     this.teamPlan = [{ eco: 'full', tac: 'pushA' }, { eco: 'full', tac: 'split' }];
-    if (C.loadout === 'same') this.duelGun = ['pip', 'whisper', 'lancer', 'triad', 'buzzer', 'thumper', 'longshot', 'hammer'][(Math.random() * 8) | 0];
+    if (C.loadout === 'same') this.duelGun = ['pip', 'whisper', 'lancer', 'triad', 'buzzer', 'thumper', 'longshot', 'hammer'][(random() * 8) | 0];
     for (const e of this.ents) giveLoadout(this, e, C.arms ? 'arms' : C.loadout);
     if (C.respawn || C.loadout === 'same') {
       // spread everyone over the map instead of the two spawns
@@ -967,13 +1066,13 @@ export class Game {
       const n = inc(by, e);
       if (n >= 3 && n % 2 === 1) this.say(by, 'rival3', { all: true, name: nm, n }, { delay: .6, force: true }); // 3rd, 5th, 7th...
       else if (n === 2) this.say(by, 'rival2', { all: true, name: nm }, { delay: .6 });
-      else if (Math.random() < .55) this.say(by, 'taunt', { all: true }, { delay: .6 });
-      if (Math.random() < .35) { const m = this.mate(human); if (m) this.say(m, 'mateDown', {}, { delay: 1.4 }); }
+      else if (random() < .55) this.say(by, 'taunt', { all: true }, { delay: .6 });
+      if (random() < .35) { const m = this.mate(human); if (m) this.say(m, 'mateDown', {}, { delay: 1.4 }); }
     } else if (by === human && e.ai) {
       const n = inc(by, e), revenge = (this.rival.get(key(e, human)) || 0) > 0 && n === this.rival.get(key(e, human));
-      if (n >= 3 && Math.random() < .7) this.say(e, 'stalk', { all: true, name: nm }, { delay: .7, force: true });
-      else if (revenge && Math.random() < .6) this.say(e, 'even', { all: true }, { delay: .7 });
-      else if (Math.random() < .3) this.say(e, 'salty', { all: true }, { delay: .7, force: true });
+      if (n >= 3 && random() < .7) this.say(e, 'stalk', { all: true, name: nm }, { delay: .7, force: true });
+      else if (revenge && random() < .6) this.say(e, 'even', { all: true }, { delay: .7 });
+      else if (random() < .3) this.say(e, 'salty', { all: true }, { delay: .7, force: true });
     }
   }
   mate(e, fn = () => true) { const l = this.ents.filter(o => o !== e && o.alive && o.ai && o.team === e.team && fn(o)); return l.length ? pick(l) : null; }
@@ -1009,7 +1108,7 @@ export class Game {
 
   // ---------- smoke ----------
   popSmoke(n) {
-    const s = { x: n.x, y: n.y, r: RULES.smokeRadius, t: RULES.smokeTime, max: RULES.smokeTime, seed: Math.random() * 100, owner: n.owner };
+    const s = { x: n.x, y: n.y, r: RULES.smokeRadius, t: RULES.smokeTime, max: RULES.smokeTime, seed: random() * 100, owner: n.owner };
     this.smokes.push(s);
     // smoke puts out fire it lands on
     const before = this.fires.length;
@@ -1077,7 +1176,7 @@ export class Game {
     // sometimes one guard bot goes for a sneaky solo defuse instead of waiting for the team
     const guards = this.ents.filter(o => o.alive && o.ai && o.team !== e.team);
     for (const o of guards) { o.ai.ninja = false; o.ai.ninjaGo = false; }
-    if (guards.length && Math.random() < .35) guards[(Math.random() * guards.length) | 0].ai.ninja = true;
+    if (guards.length && random() < .35) guards[(random() * guards.length) | 0].ai.ninja = true;
     this.timer = RULES.chargeTime;
     const pm = e.ai ? e : this.mate(e); if (pm) this.say(pm, 'planted', { site: b.site }, { force: true, delay: .3 });
     this.emit('planted', { e, site: b.site });
@@ -1163,13 +1262,13 @@ export class Game {
       if (this.role(this.player) === 'atk') { const s = this.bomb.site || this.read.site; if (s) this.read.atk.push(s); }
       else if (this.read.hold) this.read.def.push(this.read.hold);
     }
-    { const w = this.mate({ team: winner }); if (w && Math.random() < .35) this.say(w, 'win', {}, { delay: 1 }); }
+    { const w = this.mate({ team: winner }); if (w && random() < .35) this.say(w, 'win', {}, { delay: 1 }); }
     if (this.banter && !this.tutorial) {
       const human = this.ents.find(o => o.isPlayer), cl = this.clutch[winner];
       if (human && winner !== human.team) {
         if (cl && cl.e.ai && cl.e.alive && cl.vs >= 2) this.say(cl.e, 'clutchAll', { all: true, n: cl.vs }, { delay: 1.2, force: true });
         else if (this.alive(winner).length === this.ents.filter(o => o.team === winner).length) { const w = this.mate({ team: winner }); if (w) this.say(w, 'flawless', { all: true }, { delay: 1.2 }); }
-      } else if (human && Math.random() < .4) { const l = this.ents.find(o => o.ai && o.team !== human.team); if (l) this.say(l, 'ntAll', { all: true }, { delay: 1.5, force: true }); }
+      } else if (human && random() < .4) { const l = this.ents.find(o => o.ai && o.team !== human.team); if (l) this.say(l, 'ntAll', { all: true }, { delay: 1.5, force: true }); }
     }
     this.emit('roundend', { winner, reason, plantBonus });
   }

@@ -39,7 +39,8 @@ function announce(text, opts = {}) {
 const canvas = $('game');
 const R = new Renderer(canvas);
 const input = new Input(canvas);
-let game = null, viewer = null, buyOpen = false, sideSwapped = false;
+let game = null, viewer = null, buyOpen = false, sideSwapped = false, tickAcc = 0, carry = null;
+const TICK = 1 / 60;
 const ui = { viewer: null, sticks: [input.move, input.aim], fire: input.aim, safeTop: 0, safeLeft: 0, safeRight: 0, safeBottom: 0, fireHome: null, aimLine: null, nadeAim: null, nadeStick: null, touch: false };
 input.bindNade($('b-flash'), 'flash');
 input.bindNade($('b-frag'), 'frag');
@@ -248,7 +249,7 @@ function buildCards() {
   const box = $('cards'); box.innerHTML = '';
   const mk = (id, cls, html) => {
     const b = document.createElement('button'); b.className = 'card stroke ' + cls; b.dataset.id = id; b.innerHTML = html;
-    b.addEventListener('click', () => { if (!game.buy(game.player, id)) sfx.deny(); refreshBuy(); });
+    b.addEventListener('click', () => { if (!game.act(game.player, 'buy', id)) sfx.deny(); refreshBuy(); });
     box.appendChild(b);
   };
   for (const [id, w] of Object.entries(WEAPONS)) {
@@ -262,7 +263,7 @@ $('buy-mates').addEventListener('click', e => {
   const p = game.player, o = game.ents[+b.dataset.id];
   if (!o || o.slots[0]) return;
   const id = ['lancer', 'triad', 'buzzer', 'thumper'].find(id => p.money >= WEAPONS[id].price);
-  if (id && game.buyFor(p, o, id)) { sfx.buy(); refreshBuy(); } else sfx.deny();
+  if (id && game.act(p, 'gift', game.ents.indexOf(o), id)) { sfx.buy(); refreshBuy(); } else sfx.deny();
 });
 function refreshBuy() {
   if (!game) return; const p = game.player;
@@ -296,7 +297,7 @@ function buildVoteCards() {
   const mk = (box, kind, opt, cls) => {
     const b = document.createElement('button'); b.className = 'card stroke ' + cls; b.dataset.kind = kind; b.dataset.id = opt.id;
     b.innerHTML = `${opt.name}<i>${opt.desc}</i><span class="pips"></span>` + (kind === 'eco' && opt.id === rec ? '<span class="tag">SUGGESTED</span>' : '');
-    b.addEventListener('click', () => { unlock(); game.castVote(game.player, kind, opt.id); });
+    b.addEventListener('click', () => { unlock(); game.act(game.player, 'vote', kind, opt.id); });
     box.appendChild(b);
   };
   const eco = $('vote-eco'), tac = $('vote-tac'); eco.innerHTML = ''; tac.innerHTML = '';
@@ -564,7 +565,7 @@ $('rv-fog').addEventListener('click', () => { if (replayer) { replayer.noFog = !
   bar.addEventListener('pointerup', () => { drag = false; });
 }
 $('buy-close').addEventListener('click', () => { sfx.click(); openBuy(false); });
-$('buy-undo').addEventListener('click', () => { if (game && game.undoBuy(game.player)) sfx.reload(); else sfx.deny(); refreshBuy(); });
+$('buy-undo').addEventListener('click', () => { if (game && game.act(game.player, 'undo')) sfx.reload(); else sfx.deny(); refreshBuy(); });
 $('b-buy').addEventListener('click', () => { sfx.click(); openBuy(true); });
 $('b-mute').addEventListener('click', () => { S.sfx = !S.sfx; saveSettings(); setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4; });
 
@@ -619,11 +620,11 @@ function pingAhead() {
   const g = game; if (!g || !g.player.alive || g.phase === 'vote' || g.phase === 'buy') return;
   const p = g.player, dx = Math.cos(p.ang), dy = Math.sin(p.ang);
   const d = Math.max(40, raycast(p.x, p.y, dx, dy, 650) - 20);
-  g.ping(p, p.x + dx * d, p.y + dy * d);
+  g.act(p, 'ping', Math.round(p.x + dx * d), Math.round(p.y + dy * d));
 }
 // order buttons: one tap sends GO / WAIT / ON ME / SAVE to your team
 for (const b of $('b-orders').children) {
-  const fire = e => { e.preventDefault(); e.stopPropagation(); if (game && game.order(game.player, b.dataset.o)) { sfx.ping('site'); b.classList.add('tap'); setTimeout(() => b.classList.remove('tap'), 150); } else sfx.deny(); };
+  const fire = e => { e.preventDefault(); e.stopPropagation(); if (game && game.act(game.player, 'order', b.dataset.o)) { sfx.ping('site'); b.classList.add('tap'); setTimeout(() => b.classList.remove('tap'), 150); } else sfx.deny(); };
   b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);
 }
 // PING: tap to mark the spot ahead; hold to open the command wheel and push your thumb at GO / WAIT / ON ME / SAVE
@@ -636,7 +637,7 @@ function pwShow() {
   w.classList.remove('hidden'); pw.open = true;
 }
 function pwEnd() { clearTimeout(pw.timer); pw.on = false; pw.open = false; pw.sel = null; $('pwheel').classList.add('hidden'); for (const o of document.querySelectorAll('.pw')) o.classList.remove('on'); $('b-ping').classList.remove('down'); }
-function pwFire(type) { if (game && game.order(game.player, type)) sfx.ping('site'); pw.done = true; pwEnd(); }
+function pwFire(type) { if (game && game.act(game.player, 'order', type)) sfx.ping('site'); pw.done = true; pwEnd(); }
 function pwStart(x, y, id) {
   const g = game; if (!g || !g.player.alive || g.phase === 'vote' || g.phase === 'buy') return;
   Object.assign(pw, { on: true, id, x, y, t0: performance.now(), done: false, sel: null });
@@ -672,7 +673,7 @@ function pwUp() {
 input.minimapTap = (x, y) => {
   const m = R.miniRect, g = game;
   if (!m || !g || x < m.x || y < m.y || x > m.x + m.w || y > m.y + m.h) return false;
-  if (g.player.alive && g.phase !== 'vote' && g.phase !== 'buy') g.ping(g.player, (x - m.x) / m.ms * TILE, (y - m.y) / m.ms * TILE);
+  if (g.player.alive && g.phase !== 'vote' && g.phase !== 'buy') g.act(g.player, 'ping', Math.round((x - m.x) / m.ms * TILE), Math.round((y - m.y) / m.ms * TILE));
   return true;
 };
 
@@ -1184,23 +1185,23 @@ for (const b of document.querySelectorAll('[data-press]')) {
 // hold SWAP to drop your main gun for a teammate
 {
   const sb = $('b-swap'); let t = 0;
-  const down = () => { clearTimeout(t); t = setTimeout(() => { if (game && game.dropMain(game.player)) { sb.classList.remove('down'); R.text(game.player.x, game.player.y - 60, 'GUN DROPPED', '#fff36b', 20); } }, 550); };
+  const down = () => { clearTimeout(t); t = setTimeout(() => { if (game && game.act(game.player, 'drop')) { sb.classList.remove('down'); R.text(game.player.x, game.player.y - 60, 'GUN DROPPED', '#fff36b', 20); } }, 550); };
   const up = () => clearTimeout(t);
   sb.addEventListener('touchstart', down, { passive: true }); sb.addEventListener('mousedown', down);
   for (const ev of ['touchend', 'touchcancel', 'mouseup', 'mouseleave']) sb.addEventListener(ev, up);
 }
 input.onKey = k => {
-  if (k === 'x' && game) game.dropMain(game.player);
+  if (k === 'x' && game) game.act(game.player, 'drop');
   if (k === 'b' && game && game.phase === 'buy') openBuy(!buyOpen);
   if (k === 'm') $('b-mute').click();
   if ((k === 'escape' || k === 'p') && game && !game.over) setPaused(!paused);
   if (k === 'z') pingAhead();
-  if (game && game.player && { t: 1, y: 1, u: 1, j: 1 }[k]) game.order(game.player, { t: 'go', y: 'wait', u: 'onme', j: 'save' }[k]);
+  if (game && game.player && { t: 1, y: 1, u: 1, j: 1 }[k]) game.act(game.player, 'order', { t: 'go', y: 'wait', u: 'onme', j: 'save' }[k]);
   // vote from the keyboard: 1-3 economy, 4 onward tactic
   if (game && game.phase === 'vote' && /^[1-9]$/.test(k)) {
     const n = +k;
-    if (n <= 4) game.castVote(game.player, 'eco', ECO[n - 1].id);
-    else { const o = voteOptions()[n - 5]; if (o) game.castVote(game.player, 'tac', o.id); }
+    if (n <= 4) game.act(game.player, 'vote', 'eco', ECO[n - 1].id);
+    else { const o = voteOptions()[n - 5]; if (o) game.act(game.player, 'vote', 'tac', o.id); }
   }
 };
 window.addEventListener('pointerdown', () => { unlock(); updateMusic(); }, { once: false });
@@ -1262,7 +1263,7 @@ function frame(now) {
     const scr = { x: R.W / 2 + (p.x - R.cam.x) * R.scale, y: R.H / 2 + (p.y - R.cam.y) * R.scale, scale: R.scale };
     const c = input.frame(p, scr, dt, near);
     if (buyOpen) { c.fire = false; c.tap = false; c.throw = null; }
-    game.input = c;
+    // (the command is submitted per tick below)
     // aim + throw previews for touch play
     ui.touch = input.touchMode || coarse;
     ui.aimLine = p.alive && input.aim.on && input.aim.moved >= .3 ? { ang: c.aimAng, len: WEAPONS[p.slots[p.cur].id].range, firing: c.fire, spread: WEAPONS[p.slots[p.cur].id].spread * (1 + p.spray) } : null;
@@ -1270,8 +1271,18 @@ function frame(now) {
     ui.nadeAim = np && p[np.type] > 0 ? np : null;
     ui.nadeStick = input.nade ? { ox: input.nade.cx, oy: input.nade.cy, dx: input.nade.dx, dy: input.nade.dy } : null;
     for (const id of ['flash', 'frag', 'molly', 'smoke']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
-    game.update(dt);
-    if (recorder && !game.over) recorder.sample();
+    // fixed 60 Hz simulation: the same tick length on every device and at every frame rate, which is what
+    // networked play needs. Taps, throws and other one-shots ride on the first tick of the frame only.
+    tickAcc = Math.min(tickAcc + dt, TICK * 4);
+    if (carry) { for (const k of ['reload', 'swap', 'knife', 'tap']) if (carry[k]) c[k] = true; if (carry.throw && !c.throw) Object.assign(c, { throw: carry.throw, throwAng: carry.throwAng, power: carry.power }); carry = null; }
+    let first = true;
+    while (tickAcc >= TICK - 1e-6) {
+      game.submit(p, first ? c : { mx: c.mx, my: c.my, aimAng: c.aimAng, fire: c.fire, action: c.action, power: c.power });
+      game.update(TICK); tickAcc -= TICK; first = false;
+      if (recorder && !game.over) recorder.sample();
+      if (!game || game.over) break;
+    }
+    if (game && first && (c.reload || c.swap || c.knife || c.tap || c.throw)) carry = { reload: c.reload, swap: c.swap, knife: c.knife, tap: c.tap, throw: c.throw, throwAng: c.throwAng, power: c.power }; // no tick this frame (120 FPS): keep the button presses for the next one
     if (irPending && performance.now() >= irPending.at) { irPending = null; if (game.phase === 'end' && !paused) startIR(); }
     // training: check the current step after the simulation moves on
     if (tut && !tut.finished && TUTORIAL[tut.i] && game) {
@@ -1279,7 +1290,11 @@ function frame(now) {
       else if (TUTORIAL[tut.i].done(game, tut.data, dt)) { sfx.buy(); R.showBanner('NICE!', '', '#39b98a', .9); tut.wait = .9; setHint(null); }
     }
     if (!game) { requestAnimationFrame(frame); return; }
+    // draw players part-way between the last two ticks so motion stays smooth at any frame rate
+    const alpha = Math.max(0, Math.min(1, tickAcc / TICK)), saved = [];
+    for (const e of game.ents) if (e.px != null && e.alive && Math.abs(e.x - e.px) + Math.abs(e.y - e.py) < 120) { saved.push([e, e.x, e.y]); e.x = e.px + (e.x - e.px) * alpha; e.y = e.py + (e.y - e.py) * alpha; }
     R.draw(game, ui, dt);
+    for (const [e, x, y] of saved) { e.x = x; e.y = y; }
 
     uiT -= dt;
     if (uiT <= 0) {

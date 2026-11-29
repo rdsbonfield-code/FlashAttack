@@ -1,4 +1,5 @@
 // Flash Attack — team votes: economy + tactic options, tallying, and bot defaults
+import { random } from './rng.js';
 import { pick } from './game.js';
 
 export const ECO = [
@@ -57,11 +58,11 @@ export function recommendEco(g, team) {
 const RULES_SWAP = 6;
 
 export function autoTactic(role, last) {
-  const r = Math.random();
+  const r = random();
   if (last) {
     const other = last.site === 'A' ? 'B' : 'A';
     if (role === 'atk') {
-      if (!last.atkWon && r < .65) return Math.random() < .7 ? 'push' + other : 'fake'; // got stopped there: go elsewhere
+      if (!last.atkWon && r < .65) return random() < .7 ? 'push' + other : 'fake'; // got stopped there: go elsewhere
       if (last.atkWon && r < .5) return 'push' + last.site;                             // it worked: do it again
     } else if (last.atkWon && r < .5) return 'stack' + last.site;                       // lost that site: stack it
   }

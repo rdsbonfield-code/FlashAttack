@@ -1,4 +1,5 @@
 // Flash Attack — game modes. Each one is a set of rule overrides the simulation reads from g.cfg.
+import { random } from './rng.js';
 import { TILE, WEAPONS } from './config.js';
 
 export const MODES = {
@@ -14,7 +15,7 @@ export const MODE_IDS = Object.keys(MODES);
 export const ARMS = ['hammer', 'lancer', 'longshot', 'triad', 'buzzer', 'thumper', 'whisper', 'pip', 'knife'];
 const RANDOM = ['lancer', 'lancer', 'triad', 'buzzer', 'thumper', 'hammer', 'longshot'];
 const DUEL = ['pip', 'whisper', 'lancer', 'triad', 'buzzer', 'thumper', 'longshot', 'hammer'];
-const pickOne = a => a[(Math.random() * a.length) | 0];
+const pickOne = a => a[(random() * a.length) | 0];
 
 // gear for modes without buying
 export function giveLoadout(g, e, kind) {
@@ -32,7 +33,7 @@ export function giveLoadout(g, e, kind) {
   if (WEAPONS[id].sidearm || id === 'pip') e.slots = [null, mk(id)]; else e.slots = [mk(id), mk('pip')];
   e.cur = e.slots[0] ? 0 : 1;
   e.armor = kind === 'same' ? 0 : 50;
-  if (kind === 'mixed') { const u = pickOne(['flash', 'smoke', 'molly', 'frag', 'flash']); e[u] = 1; if (g.role(e) === 'def') e.kit = Math.random() < .5; }
+  if (kind === 'mixed') { const u = pickOne(['flash', 'smoke', 'molly', 'frag', 'flash']); e[u] = 1; if (g.role(e) === 'def') e.kit = random() < .5; }
 }
 
 // open floor spots spread over the map, used for respawns, duels and roaming bots
@@ -53,7 +54,7 @@ export function respawnSpot(g, e, los) {
     const p = pickOne(g.roamPts);
     let near = 1e9, seen = false;
     for (const o of foes) { const d = Math.hypot(o.x - p.x, o.y - p.y); near = Math.min(near, d); if (d < 1100 && los(o.x, o.y, p.x, p.y)) seen = true; }
-    const score = Math.min(near, 1400) - (seen ? 900 : 0) + Math.random() * 200;
+    const score = Math.min(near, 1400) - (seen ? 900 : 0) + random() * 200;
     if (score > bs) { bs = score; best = p; }
   }
   return best;
