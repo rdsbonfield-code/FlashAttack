@@ -156,7 +156,7 @@ export class Game {
         e.x = (s.x + .5) * TILE; e.y = (s.y + .5) * TILE; e.vx = e.vy = 0;
         e.ang = role === 'atk' ? 0 : Math.PI;
         e.hp = 100; e.alive = true; e.blindT = 0; e.actT = 0; e.acting = null; e.reloadT = 0; e.fireT = 0;
-        for (const sl of e.slots) if (sl) topUp(sl); // survivors reload from their spare ammo
+        for (const sl of e.slots) if (sl) { sl.mag = WEAPONS[sl.id].mag; sl.res = WEAPONS[sl.id].res; } // full ammo every round
         e.spray = 0;
         if (e.slots[0]) e.cur = 0;
       }
@@ -236,7 +236,6 @@ export class Game {
     if (e.money < price) return false;
     if (w) return w.sidearm ? e.slots[1].id !== id : !(e.slots[0] && e.slots[0].id === id) && id !== 'pip';
     if (id === 'vest') return e.armor < 50;
-    if (id === 'ammo') return e.slots.some(sl => sl && sl.res < WEAPONS[sl.id].res);
     if (id === 'kit') return !e.kit && this.role(e) === 'def';
     return e[id] < it.max;
   }
@@ -248,7 +247,6 @@ export class Game {
     e.money -= (w || ITEMS[id]).price;
     if (w && w.sidearm) { e.slots[1] = newSlot(id); e.cur = 1; e.reloadT = 0; }
     else if (w) { e.slots[0] = newSlot(id); e.cur = 0; e.reloadT = 0; }
-    else if (id === 'ammo') { for (const sl of e.slots) if (sl) sl.res = WEAPONS[sl.id].res; }
     else if (id === 'vest') e.armor = 50;
     else if (id === 'kit') e.kit = true;
     else e[id]++;
@@ -274,7 +272,6 @@ export class Game {
       if (opts.length) this.buy(e, pick(opts));
     }
     this.buy(e, 'vest');
-    if (e.slots.some(sl => sl && sl.res < WEAPONS[sl.id].res / 2)) this.buy(e, 'ammo');
     if (eco === 'partial') { if (Math.random() < .4) this.buy(e, 'flash'); return; }
     if (Math.random() < .6) this.buy(e, 'flash');
     if (Math.random() < .4) this.buy(e, 'frag');

@@ -18,7 +18,6 @@ export const ITEMS = {
   frag:  { name: 'Frag',  desc: 'Big boom',          price: 350, max: 1 },
   molly: { name: 'Molotov', desc: 'Burns an area 6s', price: 400, max: 1 },
   smoke: { name: 'Smoke',   desc: 'Blocks sight 15s', price: 300, max: 1 },
-  ammo:  { name: 'Ammo',    desc: 'Refill spare ammo', price: 100 },
   kit:   { name: 'Kit',   desc: 'Defuse 2x faster',  price: 400 },
 };
 

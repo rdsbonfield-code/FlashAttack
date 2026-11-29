@@ -217,11 +217,11 @@ function refreshBuy() {
   for (const b of $('cards').children) {
     const id = b.dataset.id, it = WEAPONS[id] || ITEMS[id];
     const own = WEAPONS[id] ? (WEAPONS[id].sidearm ? p.slots[1].id === id : p.slots[0] && p.slots[0].id === id) : id === 'vest' ? p.armor >= 50 : id === 'kit' ? p.kit
-      : id === 'ammo' ? p.slots.every(sl => !sl || sl.res >= WEAPONS[sl.id].res) : p[id] >= it.max;
+      : p[id] >= it.max;
     b.classList.toggle('own', !!own);
     b.classList.toggle('poor', !own && (p.money < it.price || (id === 'kit' && game.role(p) !== 'def')));
     const em = b.querySelector('em');
-    em.textContent = own ? (id === 'ammo' ? 'FULL' : 'OWNED') : (id === 'kit' && game.role(p) !== 'def') ? 'GUARDS ONLY' : (ITEMS[id] && it.max > 1 ? `$${it.price} · ${p[id]}/${it.max}` : '$' + it.price);
+    em.textContent = own ? 'OWNED' : (id === 'kit' && game.role(p) !== 'def') ? 'GUARDS ONLY' : (ITEMS[id] && it.max > 1 ? `$${it.price} · ${p[id]}/${it.max}` : '$' + it.price);
   }
 }
 // ---------- team vote ----------
