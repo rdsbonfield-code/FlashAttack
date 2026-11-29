@@ -1,6 +1,6 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
 import { TILE, WEAPONS, RULES } from './config.js';
-import { MW, MH, currentMap, solid, los, SITES, SPAWNS, angDiff, rand, pick } from './game.js';
+import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
@@ -75,10 +75,54 @@ export function resetBot(g, e) {
 
 // Pick a spot near the site and work out which way the enemy will walk in from:
 // a few tiles along the route from that spot toward the enemy spawn.
+// Good places to hold a site from: next to a crate or wall, with a view of the site,
+// back from the doorway the enemy walks in through, and preferably off the site itself.
+// Ranked once per map, site and side.
+const coverCache = new Map();
+function coverSpots(siteId, role) {
+  const k = currentMap.id + ':cover:' + siteId + role;
+  if (coverCache.has(k)) return coverCache.get(k);
+  const s = SITES[siteId], sp = SPAWNS[role === 'def' ? 'atk' : 'def'], t = sp[(sp.length / 2) | 0];
+  const route = findPath(t.x, t.y, Math.floor(s.cx / TILE), Math.floor(s.cy / TILE));
+  const entry = route.find(n => Math.hypot(n.x - s.cx, n.y - s.cy) < 8 * TILE) || { x: s.cx, y: s.cy };
+  const out = [];
+  const cx = Math.floor(s.cx / TILE), cy = Math.floor(s.cy / TILE);
+  for (let y = cy - 9; y <= cy + 9; y++) for (let x = cx - 9; x <= cx + 9; x++) {
+    if (solid(x, y)) continue;
+    const px = (x + .5) * TILE, py = (y + .5) * TILE, d = Math.hypot(px - s.cx, py - s.cy);
+    if (d < 1.5 * TILE || d > 8.5 * TILE || !los(px, py, s.cx, s.cy)) continue;
+    if (Math.hypot(px - entry.x, py - entry.y) < 3 * TILE) continue;       // not in the doorway
+    let crates = 0, walls = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const c = tileAt(x + dx, y + dy);
+      if (c === 'c') crates++; else if (c === '#' && (!dx || !dy)) walls++;
+    }
+    if (!crates && !walls) continue;                                       // nothing to hide against
+    const score = crates * 3 + Math.min(walls, 2) + (los(px, py, entry.x, entry.y) ? 2 : 0) - (siteAt(px, py) === siteId ? 3 : 0);
+    out.push({ x: px, y: py, score });
+  }
+  out.sort((a, b) => b.score - a.score);
+  const top = out.slice(0, 14);
+  coverCache.set(k, top.length ? top : s.hold);
+  return coverCache.get(k);
+}
+
+// Claim the best free spot from a ranked list (teammates don't stack on one crate)
+function claimSpot(g, choices, ranked) {
+  const free = choices.filter(c => !g.claimed.has(c.x + ',' + c.y));
+  const pool = free.length ? free : choices;
+  const s = ranked ? pool[Math.floor(Math.pow(Math.random(), 1.6) * Math.min(pool.length, 6))] : pick(pool);
+  g.claimed.add(s.x + ',' + s.y);
+  return s;
+}
+
 function holdSpotFor(g, e, siteId, choices) {
   const ai = e.ai;
   if (ai.holdSite !== siteId || !ai.holdSpot) {
-    ai.holdSite = siteId; ai.holdSpot = pick(choices || SITES[siteId].hold);
+    if (!g.claimed) g.claimed = new Set();
+    ai.holdSite = siteId;
+    ai.holdSpot = choices ? claimSpot(g, choices, false) : claimSpot(g, coverSpots(siteId, g.role(e)), true);
     const sp = SPAWNS[g.role(e) === 'atk' ? 'def' : 'atk'], t = sp[(sp.length / 2) | 0];
     const path = findPath(Math.floor(ai.holdSpot.x / TILE), Math.floor(ai.holdSpot.y / TILE), t.x, t.y);
     ai.watch = path.length ? path[Math.min(path.length - 1, 5 + ((Math.random() * 4) | 0))] : null;
@@ -126,7 +170,8 @@ function pickGoal(g, e) {
     const c = b.carrier;
     if (c && c.isPlayer && !g.plan.fakeOn) {
       const other = g.plan.site === 'A' ? 'B' : 'A', so = SITES[other], sp = SITES[g.plan.site];
-      if (Math.hypot(c.x - so.cx, c.y - so.cy) + 300 < Math.hypot(c.x - sp.cx, c.y - sp.cy)) g.plan.site = other;
+      const dOther = Math.hypot(c.x - so.cx, c.y - so.cy); // only once you're clearly committing to the other site
+      if (dOther < 700 && dOther + 300 < Math.hypot(c.x - sp.cx, c.y - sp.cy)) g.plan.site = other;
     }
     const P = g.plan;
     if (P.fakeOn) {
@@ -253,7 +298,7 @@ export function botThink(g, e, dt) {
   if (g.role(e) === 'def' && !g.intel && g.bomb.state !== 'planted') {
     for (const o of g.ents) {
       if (!o.alive || o.team === e.team || Math.hypot(o.vx, o.vy) < 150) continue;
-      for (const st of Object.values(SITES)) if (Math.hypot(o.x - st.cx, o.y - st.cy) < 620) { g.intel = st.id; break; }
+      for (const st of Object.values(SITES)) if (Math.hypot(o.x - st.cx, o.y - st.cy) < 620 && los(o.x, o.y, st.cx, st.cy)) { g.intel = st.id; break; }
       if (g.intel) break;
     }
   }
@@ -292,7 +337,14 @@ export function botThink(g, e, dt) {
   // no target: chase a fresh sighting unless the objective comes first
   let gx = goal.x, gy = goal.y;
   const objective = goal.mode === 'plant' || goal.mode === 'defuse' || goal.mode === 'fetch';
-  if (!objective && ai.lastSeenT > 0 && ai.lastSeen) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; }
+  if (!objective && ai.lastSeenT > 0 && ai.lastSeen) {
+    // only chase a sighting that doesn't drag the bot away from its job
+    const fromGoal = Math.hypot(ai.lastSeen.x - goal.x, ai.lastSeen.y - goal.y);
+    const ok = g.role(e) === 'def'
+      ? g.retake || fromGoal < (ai.rot || ai.float || ai.mid ? 520 : 380)
+      : fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250;
+    if (ok) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; } else ai.lastSeenT = 0;
+  }
   const dist = navigate(g, e, gx, gy, dt);
 
   if (goal.mode === 'plant' && g.canPlant(e) && dist < 30) { c.action = true; c.mx = c.my = 0; }

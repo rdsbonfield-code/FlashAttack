@@ -117,7 +117,8 @@ export class Game {
   newRound() {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0;
-    this.intel = null; this.retake = false;
+    this.intel = null; this.retake = false; this.claimed = new Set();
+    for (const e of this.ents) e.buyLog = [];
     for (const role of ['atk', 'def']) {
       const spots = shuffle(SPAWNS[role].slice());
       for (const e of this.ents) {
@@ -203,6 +204,8 @@ export class Game {
   buy(e, id) {
     if (!this.canBuy(e, id)) return false;
     const w = WEAPONS[id];
+    // remember everything this purchase changes so it can be undone during the buy phase
+    (e.buyLog || (e.buyLog = [])).push({ id, money: e.money, slot0: e.slots[0] && { ...e.slots[0] }, cur: e.cur, armor: e.armor, kit: e.kit, flash: e.flash, frag: e.frag });
     e.money -= (w || ITEMS[id]).price;
     if (w) { e.slots[0] = { id, mag: w.mag }; e.cur = 0; e.reloadT = 0; }
     else if (id === 'vest') e.armor = 50;
@@ -225,6 +228,15 @@ export class Game {
     if (Math.random() < .6) this.buy(e, 'flash');
     if (Math.random() < .4) this.buy(e, 'frag');
     if (Math.random() < .5) this.buy(e, 'kit');
+  }
+  canUndo(e) { return this.phase === 'buy' && e.alive && !!(e.buyLog && e.buyLog.length); }
+  undoBuy(e) {
+    if (!this.canUndo(e)) return null;
+    const s = e.buyLog.pop();
+    e.money = s.money; e.slots[0] = s.slot0; e.cur = s.slot0 ? s.cur : 1;
+    e.armor = s.armor; e.kit = s.kit; e.flash = s.flash; e.frag = s.frag; e.reloadT = 0;
+    if (e.isPlayer) this.emit('undo', { id: s.id });
+    return s.id;
   }
   pay(e, n) { e.money = Math.min(RULES.maxMoney, e.money + n); }
 

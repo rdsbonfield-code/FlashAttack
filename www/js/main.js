@@ -136,6 +136,9 @@ function buildCards() {
 function refreshBuy() {
   if (!game) return; const p = game.player;
   $('buy-cash').textContent = '$' + p.money;
+  const last = p.buyLog && p.buyLog[p.buyLog.length - 1];
+  $('buy-undo').disabled = !game.canUndo(p);
+  $('buy-undo').innerHTML = last ? '↶ UNDO ' + (WEAPONS[last.id] || ITEMS[last.id]).name.toUpperCase() : '↶ UNDO';
   for (const b of $('cards').children) {
     const id = b.dataset.id, it = WEAPONS[id] || ITEMS[id];
     const own = WEAPONS[id] ? (p.slots[0] && p.slots[0].id === id) : id === 'vest' ? p.armor >= 50 : id === 'kit' ? p.kit : p[id] >= it.max;
@@ -217,6 +220,7 @@ $('play-atk').addEventListener('click', () => startMatch(true));
 $('play-def').addEventListener('click', () => startMatch(false));
 $('again').addEventListener('click', () => { $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); game = null; });
 $('buy-close').addEventListener('click', () => { sfx.click(); openBuy(false); });
+$('buy-undo').addEventListener('click', () => { if (game && game.undoBuy(game.player)) sfx.reload(); else sfx.deny(); refreshBuy(); });
 $('b-buy').addEventListener('click', () => { sfx.click(); openBuy(true); });
 $('b-mute').addEventListener('click', () => { setMuted(!muted); $('b-mute').style.opacity = muted ? .4 : 1; });
 for (const b of document.querySelectorAll('[data-press]')) {

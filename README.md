@@ -5,7 +5,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 
 - Three maps, picked at random each match (never the same one twice in a row): **Dustbowl**, **Frostbite** and **Jungle Ruins**
 - 5-second team vote at the start of every round: **economy** (eco / partial / full buy) and **tactic** — raiders pick Push A, Push B, Split or Fake; guards pick Even split, Stack A, Stack B, All A, All B or Mid lurk. Bots on your team follow the result; the enemy bots choose their own plan. Votes are tallied per player (ties broken at random), so more human players could be plugged in later — there is no online multiplayer yet. Keyboard: 1–3 economy, 4+ tactic
-- Round economy with a buy phase: SMG, shotgun, rifle, sniper, vest, flashbangs, frags, defuse kit
+- Round economy with a buy phase (with undo): SMG, shotgun, rifle, sniper, vest, flashbangs, frags, defuse kit
 - Line-of-sight fog of war — you only see enemies you actually have eyes on
 - Flashbangs that white out your screen (look away to soften them) and blind bots too
 - Bots that path-find, push sites, plant, rotate, defuse, strafe and throw grenades
