@@ -1,20 +1,38 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
-import { TILE, WEAPONS } from './config.js';
-import { MW, MH, solid, los, SITES, angDiff, rand, pick } from './game.js';
+import { TILE, WEAPONS, RULES } from './config.js';
+import { MW, MH, solid, los, SITES, SPAWNS, angDiff, rand, pick } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
+// A* over the tile grid with a binary heap (maps are ~2.3k tiles, bots repath often)
 export function findPath(sx, sy, gx, gy) {
   const s = sy * MW + sx, g = gy * MW + gx;
   if (s === g || solid(gx, gy)) return [];
   const N = MW * MH, cost = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), done = new Uint8Array(N);
-  cost[s] = 0;
-  const open = [s];
+  const hn = [], hf = [];
+  const push = (n, f) => {
+    let i = hn.length; hn.push(n); hf.push(f);
+    while (i > 0) { const p = (i - 1) >> 1; if (hf[p] <= f) break; hn[i] = hn[p]; hf[i] = hf[p]; i = p; }
+    hn[i] = n; hf[i] = f;
+  };
+  const pop = () => {
+    const top = hn[0], n = hn.pop(), f = hf.pop();
+    if (hn.length) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1; if (c >= hn.length) break;
+        if (c + 1 < hn.length && hf[c + 1] < hf[c]) c++;
+        if (hf[c] >= f) break;
+        hn[i] = hn[c]; hf[i] = hf[c]; i = c;
+      }
+      hn[i] = n; hf[i] = f;
+    }
+    return top;
+  };
   const h = i => Math.hypot((i % MW) - gx, ((i / MW) | 0) - gy);
-  while (open.length) {
-    let bi = 0, bf = 1e9;
-    for (let i = 0; i < open.length; i++) { const f = cost[open[i]] + h(open[i]); if (f < bf) { bf = f; bi = i; } }
-    const cur = open.splice(bi, 1)[0];
+  cost[s] = 0; push(s, h(s));
+  while (hn.length) {
+    const cur = pop();
     if (cur === g) break;
     if (done[cur]) continue; done[cur] = 1;
     const cx = cur % MW, cy = (cur / MW) | 0;
@@ -23,7 +41,7 @@ export function findPath(sx, sy, gx, gy) {
       if (solid(nx, ny)) continue;
       if (dx && dy && (solid(cx + dx, cy) || solid(cx, cy + dy))) continue;
       const ni = ny * MW + nx, c = cost[cur] + (dx && dy ? 1.414 : 1);
-      if (c < cost[ni]) { cost[ni] = c; from[ni] = cur; open.push(ni); }
+      if (c < cost[ni]) { cost[ni] = c; from[ni] = cur; push(ni, c + h(ni)); }
     }
   }
   if (from[g] < 0) return [];
@@ -44,19 +62,27 @@ function walkClear(x0, y0, x1, y1) {
 }
 
 export function resetBot(g, e) {
-  const keepSite = e.ai.site;
+  const keepSite = e.ai.site, keepFloat = e.ai.float;
+  const home = g.role(e) === 'def' ? 1.12 : 1; // guards know their ground
   e.ai = {
     ctrl: { mx: 0, my: 0, aimAng: e.ang, fire: false, reload: false, swap: false, throw: null, action: false, power: 1 },
-    site: keepSite, target: null, react: 0, scanT: Math.random() * .1, aimErr: 0, aimErrT: 0,
+    site: keepSite, float: keepFloat, target: null, react: 0, scanT: Math.random() * .1, aimErr: 0, aimErrT: 0,
     lastSeen: null, lastSeenT: 0, strafe: Math.random() < .5 ? 1 : -1, strafeT: 0, nadeCd: rand(2, 6),
     path: null, pathKey: '', repathT: 0, stuckT: 0, sx: e.x, sy: e.y, holdSpot: null, holdSite: null, sweep: Math.random() * 6,
-    alert: null, skill: rand(.75, 1.25), rotator: Math.random() < .7, peekDelay: rand(0, 1.5),
+    alert: null, skill: rand(.75, 1.25) * home, peekDelay: rand(0, 1.5),
   };
 }
 
-function holdSpotFor(e, siteId) {
+// Pick a spot near the site and work out which way the enemy will walk in from:
+// a few tiles along the route from that spot toward the enemy spawn.
+function holdSpotFor(g, e, siteId, choices) {
   const ai = e.ai;
-  if (ai.holdSite !== siteId || !ai.holdSpot) { ai.holdSite = siteId; ai.holdSpot = pick(SITES[siteId].hold); }
+  if (ai.holdSite !== siteId || !ai.holdSpot) {
+    ai.holdSite = siteId; ai.holdSpot = pick(choices || SITES[siteId].hold);
+    const sp = SPAWNS[g.role(e) === 'atk' ? 'def' : 'atk'], t = sp[(sp.length / 2) | 0];
+    const path = findPath(Math.floor(ai.holdSpot.x / TILE), Math.floor(ai.holdSpot.y / TILE), t.x, t.y);
+    ai.watch = path.length ? path[Math.min(path.length - 1, 5 + ((Math.random() * 4) | 0))] : null;
+  }
   return ai.holdSpot;
 }
 
@@ -68,26 +94,39 @@ function pickGoal(g, e) {
       for (const o of g.ents) if (o.alive && o.team === e.team && !o.isPlayer) { const d = Math.hypot(o.x - b.x, o.y - b.y); if (d < bd) { bd = d; best = o; } }
       if (best === e) return { x: b.x, y: b.y, mode: 'fetch' };
     }
-    if (b.state === 'planted') { const s = holdSpotFor(e, b.site); return { x: s.x, y: s.y, mode: 'hold' }; }
+    if (b.state === 'planted') { const s = holdSpotFor(g, e, b.site); return { x: s.x, y: s.y, mode: 'hold' }; }
     // follow a human carrier's call if they commit to the other site
     const c = b.carrier;
     if (c && c.isPlayer) {
       const other = g.plan.site === 'A' ? 'B' : 'A', so = SITES[other], sp = SITES[g.plan.site];
       if (Math.hypot(c.x - so.cx, c.y - so.cy) + 300 < Math.hypot(c.x - sp.cx, c.y - sp.cy)) g.plan.site = other;
     }
+    if (ai.lurk && b.state !== 'planted' && g.timer > RULES.roundTime - 40) {
+      const s = holdSpotFor(g, e, g.plan.site === 'A' ? 'B' : 'A');
+      return { x: s.x, y: s.y, mode: 'hold' };
+    }
     const site = SITES[g.plan.site];
     if (c === e) {
       if (!ai.plantSpot || ai.plantSite !== site.id) { const t = pick(site.tiles); ai.plantSpot = { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE }; ai.plantSite = site.id; }
       return { x: ai.plantSpot.x, y: ai.plantSpot.y, mode: 'plant' };
     }
-    const s = holdSpotFor(e, site.id);
+    const s = holdSpotFor(g, e, site.id);
     return { x: s.x, y: s.y, mode: 'hold' };
   }
-  // guards
-  if (b.state === 'planted') return { x: b.x, y: b.y, mode: 'defuse' };
-  let siteId = ai.site || 'A';
-  if (g.intel && ai.rotator) siteId = g.intel;
-  const s = holdSpotFor(e, siteId);
+  // guards: regroup just outside the planted site, then retake together
+  if (b.state === 'planted') {
+    const mates = g.ents.filter(o => o.alive && o.team === e.team && !o.isPlayer);
+    const ready = mates.filter(o => Math.hypot(o.x - b.x, o.y - b.y) < 780).length;
+    if (!g.retake && (ready >= mates.length || b.t < 16)) g.retake = true;
+    if (!g.retake && Math.hypot(e.x - b.x, e.y - b.y) < 740) return { x: e.x, y: e.y, mode: 'stage' };
+    return { x: b.x, y: b.y, mode: 'defuse' };
+  }
+  if (ai.float && !g.intel) {
+    const s = holdSpotFor(g, e, 'float', SPAWNS.def.map(t => ({ x: (t.x + .5) * TILE, y: (t.y + .5) * TILE })));
+    return { x: s.x, y: s.y, mode: 'hold' };
+  }
+  const siteId = ai.float ? g.intel : (ai.site || 'A');
+  const s = holdSpotFor(g, e, siteId);
   return { x: s.x, y: s.y, mode: 'hold' };
 }
 
@@ -150,13 +189,25 @@ export function botThink(g, e, dt) {
       if (!los(e.x, e.y, o.x, o.y)) continue;
       bd = d; best = o;
     }
-    if (best !== ai.target) { if (best) ai.react = (rand(.22, .5) + (w.rate > 1 ? .15 : 0)) / ai.skill; ai.target = best; }
+    if (best !== ai.target) { if (best) ai.react = (rand(.22, .5) + (w.rate > 1 ? .15 : 0)) / ai.skill * (Math.hypot(e.vx, e.vy) < 60 ? .55 : 1.15); ai.target = best; } // holding an angle beats running into it
     if (best) {
       ai.lastSeen = { x: best.x, y: best.y }; ai.lastSeenT = 3.5;
-      if (g.role(e) === 'def' && g.bomb.state !== 'planted') for (const s of Object.values(SITES)) if (Math.hypot(best.x - s.cx, best.y - s.cy) < 520) g.intel = s.id;
+      if (g.role(e) === 'def' && g.bomb.state !== 'planted') {
+        let near = null, nd = 1300;
+        for (const s of Object.values(SITES)) { const sd = Math.hypot(best.x - s.cx, best.y - s.cy); if (sd < nd) { nd = sd; near = s.id; } }
+        if (near) g.intel = near;
+      }
     }
   }
   if (ai.target && !ai.target.alive) ai.target = null;
+  // footsteps: guards hear raiders running near a site and rotate early
+  if (g.role(e) === 'def' && !g.intel && g.bomb.state !== 'planted') {
+    for (const o of g.ents) {
+      if (!o.alive || o.team === e.team || Math.hypot(o.vx, o.vy) < 150) continue;
+      for (const st of Object.values(SITES)) if (Math.hypot(o.x - st.cx, o.y - st.cy) < 620) { g.intel = st.id; break; }
+      if (g.intel) break;
+    }
+  }
 
   const goal = pickGoal(g, e);
   const busy = e.acting && e.actT > (e.actNeed || 3) * .55;
@@ -164,14 +215,15 @@ export function botThink(g, e, dt) {
   if (ai.target && !busy) {
     const t = ai.target, dx = t.x - e.x, dy = t.y - e.y, d = Math.hypot(dx, dy);
     ai.aimErrT -= dt;
-    if (ai.aimErrT <= 0) { ai.aimErrT = rand(.2, .45); ai.aimErr = rand(-1, 1) * .085 * (.5 + d / 600) / ai.skill; }
+    if (ai.aimErrT <= 0) { ai.aimErrT = rand(.2, .45); ai.aimErr = rand(-1, 1) * .085 * (.5 + d / 600) / ai.skill * (Math.hypot(e.vx, e.vy) > 150 ? 1.7 : 1); }
     // lead the target a little
     const lead = d / w.speed * .7;
     const want = Math.atan2(dy + t.vy * lead, dx + t.vx * lead) + ai.aimErr;
     turnTo(e, c, want, 8.5, dt);
     ai.react -= dt;
     if (ai.react <= 0 && Math.abs(angDiff(want, c.aimAng)) < .14 && d < w.range * 1.05) c.fire = true;
-    // dance
+    // anchored bots hold their angle; everyone else strafes
+    if (ai.anchor && slot.mag > 0 && e.hp > 35) { ai.path = null; return c; }
     ai.strafeT -= dt;
     if (ai.strafeT <= 0) { ai.strafeT = rand(.4, 1.1); ai.strafe = -ai.strafe; }
     const pref = Math.min(w.range * .62, 420), nx = dx / d, ny = dy / d;
@@ -200,7 +252,11 @@ export function botThink(g, e, dt) {
 
   // where to look
   let want = e.ang;
-  if (ai.alert != null) { want = ai.alert; ai.alertT = (ai.alertT || 0) + dt; if (ai.alertT > 1) { ai.alert = null; ai.alertT = 0; } }
+  const holding = goal.mode === 'hold' && dist < 30 && ai.watch && !(ai.lastSeenT > 0);
+  ai.anchor = holding || goal.mode === 'stage';
+  if (goal.mode === 'stage' && ai.alert == null) want = Math.atan2(g.bomb.y - e.y, g.bomb.x - e.x);
+  else if (holding && ai.alert == null) { ai.sweep += dt; want = Math.atan2(ai.watch.y - e.y, ai.watch.x - e.x) + Math.sin(ai.sweep * .9 + e.id) * .35; }
+  else if (ai.alert != null) { want = ai.alert; ai.alertT = (ai.alertT || 0) + dt; if (ai.alertT > 1) { ai.alert = null; ai.alertT = 0; } }
   else if (Math.hypot(c.mx, c.my) > .2) want = Math.atan2(c.my, c.mx);
   else { ai.sweep += dt; want = e.ang + Math.sin(ai.sweep * 1.3 + e.id) * 2.2 * dt * 3; }
   turnTo(e, c, want, 7, dt);

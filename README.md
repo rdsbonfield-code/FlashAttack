@@ -3,6 +3,7 @@
 A chunky, colourful top-down 4v4 tactical shooter for Android and iOS.
 Raiders plant the charge at site A or B; Guards stop them or defuse it. First team to 5 rounds wins, sides swap after round 4.
 
+- Three maps, picked at random each match (never the same one twice in a row): **Dustbowl**, **Frostbite** and **Jungle Ruins**
 - Round economy with a buy phase: SMG, shotgun, rifle, sniper, vest, flashbangs, frags, defuse kit
 - Line-of-sight fog of war — you only see enemies you actually have eyes on
 - Flashbangs that white out your screen (look away to soften them) and blind bots too
@@ -53,7 +54,8 @@ App icon source is `www/icon.svg` / `www/icon-1024.png`; the native projects sti
 ## Layout
 
 ```
-www/js/config.js   map, weapons, items, rules
+www/js/config.js   weapons, items, rules
+www/js/maps.js     the three maps (ASCII layouts + colour themes)
 www/js/game.js     simulation: movement, bullets, grenades, charge, rounds, economy
 www/js/ai.js       bot navigation and combat
 www/js/render.js   canvas renderer, fog of war, HUD

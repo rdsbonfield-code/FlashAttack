@@ -1,33 +1,6 @@
 // Flash Attack — tuning + map data
 export const TILE = 64;
 
-// # wall   c crate (cover)   w water (blocks feet, not bullets)
-// A / B charge sites   T raider spawn   D guard spawn
-export const MAP = [
-  '########################################',
-  '#......#.........#...........#.........#',
-  '#......#.........#...........#..AAAA...#',
-  '#......#...cc........cc......#..AAAA...#',
-  '#..........cc....#...cc.........AAAA.c.#',
-  '#......#.........#...........#..AAAA...#',
-  '#......####..#####....####...#.c.......#',
-  '#TT....#.........#....#..#...###..######',
-  '#TT....#.........#.......#.............#',
-  '#TT.......ww.........c...#....c......DD#',
-  '#TT....#..ww...c.........#...........DD#',
-  '#TT....#.................#....##.....DD#',
-  '#TT....#.....c...#....c..........c...DD#',
-  '#TT.......ww.....#.......#...........DD#',
-  '#TT....#..ww.....#....#..#....c........#',
-  '#......####..#####....####...###..######',
-  '#......#.........#...........#.c.......#',
-  '#..........cc....#...cc.........BBBB.c.#',
-  '#......#...cc........cc......#..BBBB...#',
-  '#......#.........#...........#..BBBB...#',
-  '#......#.........#...........#..BBBB...#',
-  '########################################',
-];
-
 export const WEAPONS = {
   pip:      { name: 'Pip',      kind: 'Sidearm', price: 0,    dmg: 19,  rate: 0.24,  spread: 0.045, mag: 12, reload: 1.0, speed: 1300, range: 640,  pellets: 1, len: 20, move: 1 },
   buzzer:   { name: 'Buzzer',   kind: 'SMG',     price: 1200, dmg: 13,  rate: 0.075, spread: 0.11,  mag: 30, reload: 1.6, speed: 1350, range: 560,  pellets: 1, len: 28, move: 1 },
@@ -48,7 +21,7 @@ export const RULES = {
   winScore: 5,
   swapAfter: 4,
   buyTime: 9,
-  roundTime: 100,
+  roundTime: 120,
   chargeTime: 35,
   endTime: 4.5,
   plantTime: 3,
@@ -57,7 +30,9 @@ export const RULES = {
   maxMoney: 9000,
   killReward: 300,
   winReward: 2900,
-  lossReward: 1700,
+  lossReward: 1600,   // grows by lossStep for each round lost in a row
+  lossStep: 500,
+  lossMax: 3100,
   plantReward: 300,
   speed: 235,
 };

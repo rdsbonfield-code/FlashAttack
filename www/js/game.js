@@ -1,9 +1,10 @@
 // Flash Attack — simulation core (no rendering, no DOM)
-import { TILE, MAP, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
+import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
+import { MAPS } from './maps.js';
 import { botThink, resetBot } from './ai.js';
 
-export const MW = MAP[0].length, MH = MAP.length;
-const grid = MAP.map(r => r.split(''));
+export let MW = 0, MH = 0, currentMap = null;
+let grid = [];
 export const tileAt = (tx, ty) => (tx < 0 || ty < 0 || tx >= MW || ty >= MH) ? '#' : grid[ty][tx];
 export const solid = (tx, ty) => { const c = tileAt(tx, ty); return c === '#' || c === 'c' || c === 'w'; };
 export const opaque = (tx, ty) => { const c = tileAt(tx, ty); return c === '#' || c === 'c'; };
@@ -31,27 +32,39 @@ export function los(x0, y0, x1, y1) {
   return raycast(x0, y0, dx / d, dy / d, d) >= d;
 }
 
-// Static map features
+// Map features, rebuilt whenever a map is loaded (objects are mutated in place so imports stay live)
 export const SITES = {};
 export const SPAWNS = { atk: [], def: [] };
-for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-  const c = grid[y][x];
-  if (c === 'A' || c === 'B') {
-    const s = SITES[c] || (SITES[c] = { id: c, tiles: [], x0: 1e9, y0: 1e9, x1: -1, y1: -1 });
-    s.tiles.push({ x, y }); s.x0 = Math.min(s.x0, x); s.y0 = Math.min(s.y0, y); s.x1 = Math.max(s.x1, x); s.y1 = Math.max(s.y1, y);
-  }
-  if (c === 'T') SPAWNS.atk.push({ x, y });
-  if (c === 'D') SPAWNS.def.push({ x, y });
-}
-for (const s of Object.values(SITES)) {
-  s.cx = (s.x0 + s.x1 + 1) / 2 * TILE; s.cy = (s.y0 + s.y1 + 1) / 2 * TILE;
-  s.hold = [];
+export function loadMap(def) {
+  currentMap = def; MH = def.rows.length; MW = def.rows[0].length;
+  grid = def.rows.map(r => r.split(''));
+  for (const k of Object.keys(SITES)) delete SITES[k];
+  SPAWNS.atk.length = 0; SPAWNS.def.length = 0;
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-    if (solid(x, y)) continue;
-    const px = (x + .5) * TILE, py = (y + .5) * TILE, d = Math.hypot(px - s.cx, py - s.cy);
-    if (d > TILE * 1.2 && d < TILE * 5 && los(px, py, s.cx, s.cy)) s.hold.push({ x: px, y: py });
+    const c = grid[y][x];
+    if (c === 'A' || c === 'B') {
+      const s = SITES[c] || (SITES[c] = { id: c, tiles: [], x0: 1e9, y0: 1e9, x1: -1, y1: -1 });
+      s.tiles.push({ x, y }); s.x0 = Math.min(s.x0, x); s.y0 = Math.min(s.y0, y); s.x1 = Math.max(s.x1, x); s.y1 = Math.max(s.y1, y);
+    }
+    if (c === 'T') SPAWNS.atk.push({ x, y });
+    if (c === 'D') SPAWNS.def.push({ x, y });
+  }
+  for (const s of Object.values(SITES)) {
+    s.cx = (s.x0 + s.x1 + 1) / 2 * TILE; s.cy = (s.y0 + s.y1 + 1) / 2 * TILE;
+    s.hold = [];
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (solid(x, y)) continue;
+      const px = (x + .5) * TILE, py = (y + .5) * TILE, d = Math.hypot(px - s.cx, py - s.cy);
+      if (d > TILE * 1.2 && d < TILE * 5 && los(px, py, s.cx, s.cy)) s.hold.push({ x: px, y: py });
+    }
   }
 }
+let lastMapId = null;
+export function randomMap() {
+  const pool = MAPS.length > 1 ? MAPS.filter(m => m.id !== lastMapId) : MAPS;
+  const m = pick(pool); lastMapId = m.id; return m;
+}
+loadMap(MAPS[0]);
 export const siteAt = (x, y) => { const c = tileAt(Math.floor(x / TILE), Math.floor(y / TILE)); return c === 'A' || c === 'B' ? c : null; };
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -60,7 +73,7 @@ export class Game {
   constructor(emit) {
     this.emit = emit || (() => {});
     this.ents = []; this.bullets = []; this.nades = [];
-    this.score = [0, 0]; this.round = 0;
+    this.score = [0, 0]; this.round = 0; this.lossStreak = [0, 0];
     this.atkTeam = 0; this.phase = 'menu'; this.timer = 0; this.time = 0;
     this.bomb = { state: 'none', x: 0, y: 0, t: 0, carrier: null, site: null };
     this.plan = { site: 'A' }; this.intel = null;
@@ -68,7 +81,8 @@ export class Game {
     this.input = { mx: 0, my: 0, aimAng: 0, fire: false, reload: false, swap: false, throw: null, action: false };
   }
 
-  start(playerAttacks) {
+  start(playerAttacks, mapDef) {
+    loadMap(mapDef || randomMap()); this.map = currentMap;
     this.atkTeam = playerAttacks ? 0 : 1;
     const names = shuffle(BOT_NAMES.slice());
     let id = 0;
@@ -101,7 +115,7 @@ export class Game {
   newRound() {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0;
-    this.intel = null;
+    this.intel = null; this.retake = false;
     for (const role of ['atk', 'def']) {
       const spots = shuffle(SPAWNS[role].slice());
       for (const e of this.ents) {
@@ -120,9 +134,13 @@ export class Game {
     this.bomb = { state: 'carried', x: 0, y: 0, t: 0, carrier, site: null };
     this.plan = { site: Math.random() < .5 ? 'A' : 'B' };
     const defBots = shuffle(this.ents.filter(e => this.role(e) === 'def' && !e.isPlayer));
-    defBots.forEach((e, i) => { e.ai.site = i % 2 ? 'B' : 'A'; });
+    // one anchor per site, the rest float near spawn and rotate to wherever the attack lands
+    defBots.forEach((e, i) => { e.ai.site = i % 2 ? 'B' : 'A'; e.ai.float = i >= 2; });
+    this.phase = 'buy'; this.timer = RULES.buyTime; // must be open before bots shop
     for (const e of this.ents) if (!e.isPlayer) { resetBot(this, e); this.botBuy(e); }
-    this.phase = 'buy'; this.timer = RULES.buyTime;
+    // one raider bot lurks at the other site to split the guards
+    const lurkers = atk.filter(e => !e.isPlayer && e !== carrier);
+    if (lurkers.length >= 2) pick(lurkers).ai.lurk = true;
     this.emit('round', { n: this.round });
   }
 
@@ -402,7 +420,9 @@ export class Game {
     if (this.phase !== 'live') return;
     this.phase = 'end'; this.timer = RULES.endTime; this.score[winner]++;
     this.lastWin = { winner, reason };
-    for (const e of this.ents) this.pay(e, e.team === winner ? RULES.winReward : RULES.lossReward);
+    const loser = 1 - winner; this.lossStreak[winner] = 0; this.lossStreak[loser]++;
+    const lossPay = Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * (this.lossStreak[loser] - 1));
+    for (const e of this.ents) this.pay(e, e.team === winner ? RULES.winReward : lossPay);
     this.emit('roundend', { winner, reason });
   }
   afterRound() {
@@ -412,7 +432,7 @@ export class Game {
       return;
     }
     if (this.round === RULES.swapAfter) {
-      this.atkTeam = 1 - this.atkTeam;
+      this.atkTeam = 1 - this.atkTeam; this.lossStreak = [0, 0];
       for (const e of this.ents) { e.alive = true; this.resetGear(e, true); }
       this.emit('swap_sides', {});
     }

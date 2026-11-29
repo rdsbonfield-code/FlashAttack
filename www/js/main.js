@@ -20,6 +20,7 @@ function resize() {
 }
 window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { R.buildMap(); });
+window.__R = R;
 
 // distance-based loudness relative to whoever we are watching
 function vol(x, y) { const v = viewer || R.cam; return Math.max(0, 1 - Math.hypot(x - v.x, y - v.y) / 1500); }
@@ -30,7 +31,8 @@ function onEvent(type, d) {
   switch (type) {
     case 'round': {
       const role = g.role(p) === 'atk' ? 'You are RAIDING' : 'You are GUARDING';
-      R.showBanner('ROUND ' + d.n, (sideSwapped ? 'Sides switched! ' : '') + role, '#7257f5', 2.2); sideSwapped = false;
+      const where = d.n === 1 ? g.map.name + ' · ' : '';
+      R.showBanner('ROUND ' + d.n, where + (sideSwapped ? 'Sides switched! ' : '') + role, '#7257f5', 2.2); sideSwapped = false;
       R.decals.length = 0; openBuy(true); break;
     }
     case 'swap_sides': sideSwapped = true; break;
@@ -133,9 +135,10 @@ function openBuy(on) {
 function startMatch(attack) {
   unlock(); sfx.click();
   game = new Game(onEvent); window.__game = game;
-  R.fx.length = 0; R.decals.length = 0; R.vis.clear(); R.whiteT = 0;
+  R.whiteT = 0;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
   game.start(attack);
+  R.loadMap();
 }
 function showEnd() {
   const g = game, won = g.winner === 0;

@@ -1,6 +1,6 @@
 // Flash Attack — canvas renderer: chunky cartoon world, fog of war, HUD
-import { TILE, MAP, WEAPONS, RULES } from './config.js';
-import { MW, MH, tileAt, raycast, los, SITES, rand } from './game.js';
+import { TILE, WEAPONS, RULES } from './config.js';
+import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -21,8 +21,7 @@ export class Renderer {
     this.fog = document.createElement('canvas'); this.fc = this.fog.getContext('2d');
     this.fx = []; this.decals = []; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
     this.vis = new Map(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
-    this.buildMap(); this.buildMini();
-    this.resize();
+    this.resize(); this.loadMap();
   }
 
   resize() {
@@ -34,17 +33,24 @@ export class Renderer {
   }
 
   // ---------- static map art ----------
+  loadMap() {
+    this.buildMap(); this.buildMini();
+    this.cam.x = MW * TILE / 2; this.cam.y = MH * TILE / 2;
+    this.fx.length = 0; this.decals.length = 0; this.vis.clear();
+  }
   buildMap() {
-    const w = MW * TILE, h = MH * TILE;
-    const fl = this.floor = document.createElement('canvas'); fl.width = w; fl.height = h;
-    const wl = this.walls = document.createElement('canvas'); wl.width = w; wl.height = h + WALL_H;
+    const w = MW * TILE, h = MH * TILE, th = currentMap.theme;
+    // reuse the two big canvases between maps to keep mobile memory flat
+    const fl = this.floor || (this.floor = document.createElement('canvas')); fl.width = w; fl.height = h;
+    const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + WALL_H;
     const c = fl.getContext('2d'), rnd = seeded(7);
+    c.clearRect(0, 0, w, h);
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-      const t = MAP[y][x], px = x * TILE, py = y * TILE;
-      c.fillStyle = (x + y) % 2 ? '#f6d993' : '#f1cf82'; c.fillRect(px, py, TILE, TILE);
+      const t = tileAt(x, y), px = x * TILE, py = y * TILE;
+      c.fillStyle = th.floor[(x + y) % 2]; c.fillRect(px, py, TILE, TILE);
       if (t === 'T' || t === 'D') { c.fillStyle = t === 'T' ? 'rgba(255,140,60,.16)' : 'rgba(60,200,190,.18)'; c.fillRect(px, py, TILE, TILE); }
       if (t === '.' && rnd() < .16) {
-        c.fillStyle = 'rgba(160,110,40,.22)';
+        c.fillStyle = th.speck;
         for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(px + 8 + rnd() * 48, py + 8 + rnd() * 48, 2 + rnd() * 3, 0, 7); c.fill(); }
       }
     }
@@ -52,7 +58,7 @@ export class Renderer {
     for (const s of Object.values(SITES)) {
       const x = s.x0 * TILE, y = s.y0 * TILE, sw = (s.x1 - s.x0 + 1) * TILE, sh = (s.y1 - s.y0 + 1) * TILE;
       c.save(); rr(c, x + 6, y + 6, sw - 12, sh - 12, 22); c.clip();
-      c.fillStyle = '#ffb347'; c.fillRect(x, y, sw, sh);
+      c.fillStyle = th.site; c.fillRect(x, y, sw, sh);
       c.strokeStyle = 'rgba(255,255,255,.28)'; c.lineWidth = 16;
       for (let i = -sh; i < sw; i += 46) { c.beginPath(); c.moveTo(x + i, y + sh); c.lineTo(x + i + sh, y); c.stroke(); }
       c.restore();
@@ -63,9 +69,9 @@ export class Renderer {
     }
     // water
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-      if (MAP[y][x] !== 'w') continue;
+      if (tileAt(x, y) !== 'w') continue;
       const px = x * TILE, py = y * TILE, n = (dx, dy) => tileAt(x + dx, y + dy) === 'w';
-      c.fillStyle = '#38c6f4'; c.fillRect(px, py, TILE, TILE);
+      c.fillStyle = th.water; c.fillRect(px, py, TILE, TILE);
       c.fillStyle = 'rgba(255,255,255,.5)'; rr(c, px + 12 + rnd() * 20, py + 14 + rnd() * 30, 18, 5, 2.5); c.fill();
       c.strokeStyle = INK; c.lineWidth = 5; c.beginPath();
       if (!n(0, -1)) { c.moveTo(px, py); c.lineTo(px + TILE, py); } if (!n(0, 1)) { c.moveTo(px, py + TILE); c.lineTo(px + TILE, py + TILE); }
@@ -74,17 +80,17 @@ export class Renderer {
     }
     // cast shadows
     c.fillStyle = 'rgba(60,30,90,.22)';
-    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const t = MAP[y][x]; if (t === '#' || t === 'c') c.fillRect(x * TILE + 12, y * TILE + 14, TILE, TILE); }
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const t = tileAt(x, y); if (t === '#' || t === 'c') c.fillRect(x * TILE + 12, y * TILE + 14, TILE, TILE); }
 
     // walls + crates (drawn above characters for a little depth)
-    const k = wl.getContext('2d'); k.translate(0, WALL_H); k.lineJoin = 'round'; k.lineCap = 'round';
+    const k = wl.getContext('2d'); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_H); k.lineJoin = 'round'; k.lineCap = 'round';
     const isW = (x, y) => tileAt(x, y) === '#';
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-      const t = MAP[y][x], px = x * TILE, py = y * TILE;
+      const t = tileAt(x, y), px = x * TILE, py = y * TILE;
       if (t === '#') {
-        if (!isW(x, y + 1)) { k.fillStyle = '#4a32b8'; k.fillRect(px, py + TILE - WALL_H, TILE, WALL_H); }
-        k.fillStyle = '#7257f5'; k.fillRect(px, py - WALL_H, TILE, TILE);
-        k.fillStyle = '#8f78ff';
+        if (!isW(x, y + 1)) { k.fillStyle = th.wallFace; k.fillRect(px, py + TILE - WALL_H, TILE, WALL_H); }
+        k.fillStyle = th.wallTop; k.fillRect(px, py - WALL_H, TILE, TILE);
+        k.fillStyle = th.wallHi;
         if (!isW(x, y - 1)) k.fillRect(px, py - WALL_H, TILE, 7);
         if (rnd() < .3) { k.fillStyle = 'rgba(255,255,255,.1)'; rr(k, px + 10 + rnd() * 20, py - WALL_H + 14 + rnd() * 20, 22, 10, 5); k.fill(); }
         k.strokeStyle = INK; k.lineWidth = 5; k.beginPath();
@@ -96,9 +102,9 @@ export class Renderer {
         k.stroke();
       } else if (t === 'c') {
         const i = 4, s = TILE - i * 2, ch = 14;
-        k.fillStyle = '#a8612a'; rr(k, px + i, py + i, s, s, 8); k.fill();
-        k.fillStyle = '#f0a44b'; rr(k, px + i, py + i - ch, s, s, 8); k.fill();
-        k.strokeStyle = '#c47a2e'; k.lineWidth = 6; k.beginPath();
+        k.fillStyle = th.crateDark; rr(k, px + i, py + i, s, s, 8); k.fill();
+        k.fillStyle = th.crate; rr(k, px + i, py + i - ch, s, s, 8); k.fill();
+        k.strokeStyle = th.crateMark; k.lineWidth = 6; k.beginPath();
         k.moveTo(px + i + 10, py + i - ch + 10); k.lineTo(px + i + s - 10, py + i - ch + s - 10); k.moveTo(px + i + s - 10, py + i - ch + 10); k.lineTo(px + i + 10, py + i - ch + s - 10); k.stroke();
         k.strokeStyle = INK; k.lineWidth = 5; rr(k, px + i, py + i - ch, s, s, 8); k.stroke();
         k.beginPath(); k.moveTo(px + i, py + i - ch + s - 8); k.lineTo(px + i, py + i + s - 8); k.arcTo(px + i, py + i + s, px + i + 8, py + i + s, 8);
@@ -108,11 +114,11 @@ export class Renderer {
   }
 
   buildMini() {
-    const s = 4, m = this.mini = document.createElement('canvas'); m.width = MW * s; m.height = MH * s;
-    const c = m.getContext('2d');
+    const s = 4, m = this.mini || (this.mini = document.createElement('canvas')); m.width = MW * s; m.height = MH * s;
+    const c = m.getContext('2d'), th = currentMap.theme;
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-      const t = MAP[y][x];
-      c.fillStyle = t === '#' ? '#4a32b8' : t === 'c' ? '#c47a2e' : t === 'w' ? '#38c6f4' : (t === 'A' || t === 'B') ? '#ffb347' : '#f1cf82';
+      const t = tileAt(x, y);
+      c.fillStyle = t === '#' ? th.wallFace : t === 'c' ? th.crateDark : t === 'w' ? th.water : (t === 'A' || t === 'B') ? th.site : th.floor[1];
       c.fillRect(x * s, y * s, s, s);
     }
   }
@@ -347,11 +353,11 @@ export class Renderer {
         c.beginPath(); c.arc(px, y0 + 22 * u, 5 * u, 0, 7); c.fillStyle = e.alive ? '#fff' : 'rgba(26,19,51,.55)'; c.fill();
       });
     }
-    const roleTxt = myRole === 'atk' ? 'RAIDERS · plant the charge' : 'GUARDS · protect the sites';
+    const roleTxt = (myRole === 'atk' ? 'RAIDERS · plant the charge' : 'GUARDS · protect the sites') + '  ·  ' + currentMap.name.toUpperCase();
     this.txt(`ROUND ${g.round}  ·  ${roleTxt}`, cx, y0 + 54 * u, 11 * u, '#fff', 'center', .3);
 
     // minimap
-    const ms = 4 * u * .8, mx = 10 * u + (ui.safeLeft || 0), my = 10 * u + sat, mw = MW * ms, mh = MH * ms;
+    const ms = Math.min(150 * u / MW, 3.2 * u), mx = 10 * u + (ui.safeLeft || 0), my = 10 * u + sat, mw = MW * ms, mh = MH * ms;
     c.fillStyle = INK; rr(c, mx - 4 * u, my - 4 * u, mw + 8 * u, mh + 8 * u, 8 * u); c.fill();
     c.globalAlpha = .92; c.drawImage(this.mini, mx, my, mw, mh); c.globalAlpha = 1;
     const dot = (e, col, r) => { c.beginPath(); c.arc(mx + e.x / TILE * ms, my + e.y / TILE * ms, r * u, 0, 7); c.fillStyle = col; c.fill(); c.lineWidth = 1.5 * u; c.strokeStyle = INK; c.stroke(); };
