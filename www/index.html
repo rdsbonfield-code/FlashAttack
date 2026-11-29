@@ -237,6 +237,49 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 .im-name { font-size: clamp(20px, 6vh, 32px); } .im-rar { font-size: clamp(12px, 3.4vh, 17px); margin-bottom: 12px; }
 #im-action:disabled { filter: grayscale(.6); opacity: .8; }
 .kb { font-family: system-ui, sans-serif; font-weight: 700; font-size: 10px; color: #b9b0e0; max-width: 620px; text-align: center; }
+
+/* ---------- post-game ---------- */
+#end { flex-direction: row; align-items: stretch; gap: 14px; background: rgba(20,14,44,.94); }
+.pg-left { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(4px, 1.6vh, 10px); width: clamp(200px, 30vw, 280px); }
+.pg-left .row { gap: 8px; flex-wrap: nowrap; } .pg-left .btn { padding: 8px 16px 12px; font-size: clamp(14px, 4vh, 20px); }
+.pg-meta { font-size: clamp(10px, 2.8vh, 13px); color: #d9d0ff; text-align: center; }
+.pg-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.pg-body { flex: 1; overflow-y: auto; }
+.pg-table { width: 100%; font-size: clamp(10px, 2.7vh, 14px); }
+.pg-rounds { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 6px; }
+.pg-round { display: flex; flex-direction: column; align-items: center; gap: 1px; border: 3px solid var(--ink); border-radius: 12px; padding: 4px; font-family: system-ui, sans-serif; font-weight: 800; font-size: 10px; }
+.pg-round.w { background: rgba(58,168,255,.35); } .pg-round.l { background: rgba(255,77,106,.3); }
+.pg-round b { font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 18px; } .pg-round .why { font-family: 'Titan One', sans-serif; font-size: 12px; color: var(--gold); }
+.pg-round .side { color: #d9d0ff; } .pg-round .kills { color: var(--mint); letter-spacing: 1px; } .pg-round .mvp { color: var(--gold); min-height: 1em; }
+.pg-round .dbar { width: 60%; height: 22px; display: flex; align-items: flex-end; background: rgba(0,0,0,.25); border-radius: 4px; overflow: hidden; } .pg-round .dbar i { display: block; width: 100%; background: var(--mint); }
+.pg-you { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.pg-wep { margin-top: 8px; font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; color: #d9d0ff; } .pg-wep b { color: #fff; }
+.pg-hls { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.pg-hl { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 14px; border: 3px solid var(--ink); background: linear-gradient(135deg, #ff9d2e, #ff4d6a); box-shadow: 0 4px 0 var(--ink); }
+.pg-hl .pl { grid-row: span 2; font-size: 24px; } .pg-hl b { font-weight: normal; font-size: 16px; } .pg-hl small { font-family: system-ui, sans-serif; font-weight: 800; font-size: 10px; }
+.pg-nohl { padding: 16px; text-align: center; }
+/* ---------- history ---------- */
+#history { background: linear-gradient(160deg, #2b1f6e, #1a1333); justify-content: flex-start; gap: 8px; z-index: 12; }
+.hist-list { flex: 1; width: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.hcard { display: grid; grid-template-columns: 70px 70px 1fr 60px 60px 60px; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 12px; border: 3px solid var(--ink); background: #2e2550; text-align: left; border-left-width: 10px; }
+.hcard.w { border-left-color: #3aa8ff; } .hcard.l { border-left-color: #ff4d6a; } .hcard.old { opacity: .6; }
+.hcard .res { font-size: 17px; } .hcard.w .res { color: #9fdcff; } .hcard.l .res { color: #ffa3b1; }
+.hcard .hsc { font-size: 17px; } .hcard small { display: block; font-family: system-ui, sans-serif; font-weight: 800; font-size: 10px; color: #b9b0e0; }
+.hcard .hmap { font-size: 15px; } .hcard .hkd { text-align: center; font-size: 15px; } .hcard .hico { color: var(--gold); font-size: 15px; text-align: right; }
+/* ---------- replay viewer ---------- */
+#rv { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
+#rv > div { pointer-events: auto; }
+.rv-top { position: absolute; bottom: calc(52px + var(--sab)); left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); display: flex; align-items: center; gap: 10px; }
+.rv-lbl { font-family: system-ui, sans-serif; font-weight: 800; font-size: 10px; color: #d9d0ff; }
+.rv-title { flex: 1; text-align: left; font-size: clamp(12px, 3.4vh, 16px); color: var(--gold); }
+.rv-cam { display: flex; align-items: center; gap: 6px; } .rv-cam span { font-size: 13px; min-width: 70px; text-align: center; }
+.rvb { font-family: inherit; font-size: 13px; padding: 6px 12px; border-radius: 10px; background: rgba(26,19,51,.85); border: 3px solid var(--ink); }
+.rvb.big { font-size: 16px; width: 48px; } #rv-fog.off { background: #ff9d2e; }
+.rv-bottom { position: absolute; bottom: calc(10px + var(--sab)); left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); display: flex; align-items: center; gap: 8px; }
+.rv-bar { position: relative; flex: 1; height: 18px; border-radius: 9px; background: rgba(26,19,51,.85); border: 3px solid var(--ink); overflow: hidden; touch-action: none; }
+.rv-bar #rv-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gold); }
+#rv-marks { position: absolute; inset: 0; } #rv-marks i { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.55); }
+.rv-time { font-size: 13px; min-width: 90px; text-align: right; }
 </style>
 </head>
 <body>
@@ -292,6 +335,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
         <button id="play-tut" class="mbtn stroke">TRAINING</button>
         <button id="open-shop" class="mbtn stroke">SHOP</button>
         <button id="open-coll" class="mbtn stroke">COLLECTION</button>
+        <button id="open-hist" class="mbtn stroke">HISTORY</button>
       </div>
     </div>
     <button class="home-right" id="hero-btn" aria-label="Collection"><canvas id="home-hero" width="320" height="320"></canvas><span class="stroke">CUSTOMISE ▸</span></button>
@@ -331,11 +375,32 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 </div>
 
 <div id="end" class="screen hidden">
-  <h1 class="stroke" id="end-title">VICTORY!</h1>
-  <div class="sc stroke" id="end-score"></div>
-  <div class="xpline stroke" id="end-xp"></div>
-  <table id="end-table"></table>
-  <button class="btn stroke" id="again">PLAY AGAIN</button>
+  <div class="pg-left">
+    <h1 class="stroke" id="end-title">VICTORY!</h1>
+    <div class="sc stroke" id="end-score"></div>
+    <div class="pg-meta stroke" id="end-meta"></div>
+    <div class="xpline stroke" id="end-xp"></div>
+    <button class="btn blue stroke" id="end-replay">▶ WATCH REPLAY</button>
+    <div class="row"><button class="btn violet stroke" id="again">MENU</button><button class="btn stroke" id="end-again">PLAY AGAIN</button></div>
+  </div>
+  <div class="pg-right"><div class="tabs" id="pg-tabs"></div><div class="pg-body" id="pg-body"></div></div>
+</div>
+
+<div id="history" class="screen hidden">
+  <div class="sh-top"><h2 class="stroke">MATCH HISTORY</h2><span class="co-count">Last 20 matches · replays kept for the last 3</span><button class="btn blue stroke sbtn" id="hist-back">BACK</button></div>
+  <div class="hist-list" id="hist-list"></div>
+</div>
+
+<div id="rv" class="hidden">
+  <div class="rv-top">
+    <div class="rv-title stroke" id="rv-title"></div>
+    <div class="rv-cam"><span class="rv-lbl stroke">WATCHING</span><button class="rvb stroke" id="rv-prev">◀</button><span class="stroke" id="rv-who"></span><button class="rvb stroke" id="rv-next">▶</button><button class="rvb stroke" id="rv-fog">FOG ON</button></div>
+  </div>
+  <div class="rv-bottom">
+    <button class="rvb stroke" id="rv-exit">✕ EXIT</button><button class="rvb big stroke" id="rv-play">❚❚</button><button class="rvb stroke" id="rv-speed">1×</button>
+    <div class="rv-bar" id="rv-bar"><i id="rv-fill"></i><div id="rv-marks"></div></div>
+    <span class="rv-time stroke" id="rv-time"></span>
+  </div>
 </div>
 
 <div id="tut" class="hidden"><div class="tut-step stroke" id="tut-step"></div><div id="tut-text"></div><div class="tut-keys" id="tut-keys"></div><div class="tut-dots" id="tut-dots"></div></div>

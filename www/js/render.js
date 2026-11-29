@@ -365,7 +365,8 @@ export class Renderer {
 
     // camera
     let tx = this.cam.x, ty = this.cam.y;
-    if (v) { tx = v.x + Math.cos(v.ang) * 90; ty = v.y + Math.sin(v.ang) * 90; }
+    const ct = ui.camTarget || v; // replays can follow someone with the fog off
+    if (ct) { tx = ct.x + Math.cos(ct.ang) * 90; ty = ct.y + Math.sin(ct.ang) * 90; }
     else if (g.bomb.state === 'planted') { tx = g.bomb.x; ty = g.bomb.y; }
     const k = Math.min(1, dt * 6); this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k;
     this.shake = Math.max(0, this.shake - dt * 30);
@@ -638,7 +639,7 @@ export class Renderer {
 
     // player status (bottom centre)
     const e = v || p;
-    if (e && e.alive) {
+    if (e && e.alive && !ui.replay) {
       const bw = 190 * u, bx = cx - bw / 2, by = H - 34 * u - (ui.safeBottom || 0);
       c.fillStyle = INK; rr(c, bx - 4 * u, by - 4 * u, bw + 8 * u, 26 * u, 10 * u); c.fill();
       c.fillStyle = '#463a66'; rr(c, bx, by, bw, 18 * u, 7 * u); c.fill();

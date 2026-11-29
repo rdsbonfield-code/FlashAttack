@@ -9,7 +9,10 @@ import { S, saveSettings } from './settings.js';
 import { TUTORIAL } from './tutorial.js';
 import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from './cosmetics.js';
 import { initStore } from './store.js';
-import { P, recordMatch, recordQuit, resetProfile, levelInfo, rankFor, weaponName } from './profile.js';
+import { Recorder, ReplayPlayer, store as replayStore } from './replay.js';
+import { buildSummary, showSummary, showHistory } from './postgame.js';
+import { loadMap } from './game.js';
+import { P, recordMatch, recordQuit, resetProfile, levelInfo, rankFor, weaponName, saveProfile } from './profile.js';
 import { MAPS } from './maps.js';
 import { DIFFICULTY } from './config.js';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
@@ -304,11 +307,13 @@ function finishTraining() {
   setTimeout(() => { if (tut && tut.finished) goMenu(); }, 3000);
 }
 function goMenu() {
+  summaryMode = 'end'; recorder = null;
   if (game && !game.over && !tut) recordQuit(); // left a match part-way
   tut = null; setHint(null); killcam = null;
   $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
   openBuy(false); closeVote();
   $('btns').classList.add('hidden'); $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); refreshHome();
+  if (game) { /* leave the map loaded; a new match reloads its own */ }
   game = null;
 }
 function showTrainingButton() { const b = $('play-tut'); b.classList.toggle('new', !S.tutorialDone); b.textContent = S.tutorialDone ? 'TRAINING' : 'NEW? START TRAINING'; }
@@ -321,34 +326,100 @@ function startMatch(attack, opts = {}) {
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
   game.start(attack, opts.map || null, { look: lookOf(), difficulty: S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim() }); killcam = null;
+  recorder = opts.tutorial ? null : new Recorder(game); // record the match for replays and highlights
+  window.__rec = recorder;
   R.loadMap();
 }
 function showEnd() {
   const g = game, won = g.winner === 0;
   $('end-title').textContent = won ? 'VICTORY!' : 'DEFEAT'; $('end-title').style.color = won ? 'var(--gold)' : 'var(--red)';
   $('end-score').innerHTML = `<span style="color:var(--blue)">${g.score[0]}</span> – <span style="color:var(--red)">${g.score[1]}</span>`;
-  // match stats; the best number in each column is highlighted
-  const rows = g.ents.slice().sort((a, b) => a.team - b.team || b.kills - a.kills);
-  const rounds = Math.max(1, g.round);
-  const cols = [
-    ['K', e => e.kills], ['D', e => e.deaths, true], ['ADR', e => Math.round(e.dmg / rounds)],
-    ['ACC', e => e.shots ? Math.round(e.hits / e.shots * 100) : 0, false, '%'], ['UTIL DMG', e => Math.round(e.utilDmg)],
-    ['FLASHED', e => e.blinds], ['CLUTCH', e => e.clutches], ['MVP', e => e.mvps],
-  ];
-  const best = cols.map(([, f, low]) => { const v = rows.map(f); return low ? Math.min(...v) : Math.max(...v); });
-  $('end-table').innerHTML = '<tr><th></th>' + cols.map(c => `<th>${c[0]}</th>`).join('') + '</tr>' + rows.map(e =>
-    `<tr class="t${e.team}${e.isPlayer ? ' me' : ''}"><td>${esc(e.name)}</td>` +
-    cols.map(([, f, low, unit], i) => { const v = f(e); return `<td class="${v === best[i] && (v > 0 || low) ? 'best' : ''}">${v}${unit || ''}</td>`; }).join('') + '</tr>').join('');
-  $('end').classList.remove('hidden'); $('btns').classList.add('hidden'); openBuy(false); closeVote();
+  $('btns').classList.add('hidden'); openBuy(false); closeVote();
   won ? sfx.win() : sfx.lose();
+  // the recording: full replay + highlight clips, then the match summary for history
+  const id = Date.now().toString(36);
+  const res = recorder ? recorder.finish() : { replay: null, clips: [], rounds: [], duration: 0 };
+  recorder = null;
+  const sum = buildSummary(g, res, id);
+  sum.clips = res.clips.map((c, i) => ({ id: `${id}_${i}`, title: c.title, round: c.round }));
+  sum.hasReplay = !!(res.replay && res.replay.frames.length);
+  if (sum.hasReplay) replayStore.saveReplay(id, res.replay);
+  res.clips.forEach((c, i) => replayStore.saveClip(`${id}_${i}`, c));
   // career profile: XP for this match, level-ups
-  const r = recordMatch(g), lv = levelInfo(P.xp), me = g.player;
+  const r = recordMatch(g, sum), lv = levelInfo(P.xp), me = g.player;
+  // replays are big: keep only the last 3; matches that fall off history lose their clips too
+  P.history.forEach((h, i) => { if (i >= 3 && h.summary && h.summary.hasReplay) { h.summary.hasReplay = false; replayStore.dropReplay(h.id); } });
+  for (const h of r.dropped) if (h.summary) { replayStore.dropReplay(h.id); for (const c of h.summary.clips) replayStore.dropClip(c.id); }
+  saveProfile();
   const coins = 50 + (won ? 100 : 0) + me.kills * 5 + me.mvps * 15 + (r.after - r.before) * 200;
   addCoins(coins);
-  $('end-xp').innerHTML = `+${r.xp} XP · <span style="color:var(--gold)">+${coins} coins</span>` + (r.after > r.before ? ` · <b>LEVEL UP! ${r.before} → ${r.after}</b>` : ` · level ${lv.level} (${lv.into}/${lv.need})`);
+  showSummary(sum, { mode: 'end', extraLine: `+${r.xp} XP · <span style="color:var(--gold)">+${coins} coins</span>` + (r.after > r.before ? ` · <b>LEVEL UP! ${r.before} → ${r.after}</b>` : ` · level ${lv.level}`),
+    onReplay: s => openReplay('full', s.id, `${s.map.name} · full match`), onClip: (c, s) => openReplay('clip', c.id, `${c.title} · ${s.map.name}`) });
   refreshHome();
 }
-$('again').addEventListener('click', goMenu);
+$('again').addEventListener('click', () => {
+  if (summaryMode === 'history') { $('end').classList.add('hidden'); openHistory(); } else goMenu();
+});
+$('end-again').addEventListener('click', () => { $('end').classList.add('hidden'); $('play-start').click(); });
+
+// ---------- match history ----------
+let summaryMode = 'end';
+function openHistory() {
+  $('history').classList.remove('hidden');
+  showHistory(P.history, { onOpen: h => {
+    summaryMode = 'history'; $('history').classList.add('hidden');
+    showSummary(h.summary, { mode: 'history', onReplay: s => openReplay('full', s.id, `${s.map.name} · full match`), onClip: (c, s) => openReplay('clip', c.id, `${c.title} · ${s.map.name}`) });
+  } });
+}
+$('open-hist').addEventListener('click', () => { unlock(); sfx.click(); openHistory(); });
+$('hist-back').addEventListener('click', () => { sfx.click(); $('history').classList.add('hidden'); });
+
+// ---------- replay viewer ----------
+let replayer = null, rvReturn = null;
+async function openReplay(kind, id, title) {
+  sfx.click();
+  const rep = kind === 'full' ? await replayStore.getReplay(id) : await replayStore.getClip(id);
+  if (!rep || !rep.frames || !rep.frames.length) { $('end-xp').innerHTML = '<span style="color:var(--red)">That recording is no longer stored</span>'; return; }
+  rvReturn = { end: !$('end').classList.contains('hidden') };
+  $('end').classList.add('hidden'); $('menu').classList.add('hidden'); $('btns').classList.add('hidden');
+  replayer = new ReplayPlayer(rep, { R, sfx, onBanner: (t, sub, col, dur, mvp) => {
+    R.showBanner(t, sub, col, dur);
+    if (mvp) { const [name, line] = mvp.split('|'); R.mvp = { name, team: 0, line }; if (R.banner) R.banner.mvp = true; } else R.mvp = null;
+  } });
+  $('rv-title').textContent = title;
+  $('rv-marks').innerHTML = replayer.rounds.map(r => `<i style="left:${(r.t - replayer.t0) / Math.max(1, replayer.t1 - replayer.t0) * 100}%"></i>`).join('');
+  $('rv').classList.remove('hidden');
+  syncReplayUI();
+}
+function closeReplay() {
+  replayer = null; R.banner = null; R.mvp = null; R.fx.length = 0;
+  $('rv').classList.add('hidden');
+  if (game) { loadMap(game.map); R.loadMap(); }
+  if (rvReturn && rvReturn.end) $('end').classList.remove('hidden'); else $('menu').classList.remove('hidden');
+}
+function syncReplayUI() {
+  const r = replayer; if (!r) return;
+  const f = (r.t - r.t0) / Math.max(.01, r.t1 - r.t0);
+  $('rv-fill').style.width = (f * 100) + '%';
+  $('rv-time').textContent = `R${r.view.round} · ${Math.floor((r.t - r.t0) / 60)}:${String(Math.floor((r.t - r.t0) % 60)).padStart(2, '0')}`;
+  $('rv-play').textContent = r.playing ? '❚❚' : '▶';
+  $('rv-who').textContent = r.followed.name;
+  $('rv-fog').textContent = r.noFog ? 'FOG OFF' : 'FOG ON'; $('rv-fog').classList.toggle('off', r.noFog);
+  $('rv-speed').textContent = r.speed + '×';
+}
+$('rv-exit').addEventListener('click', () => { sfx.click(); closeReplay(); });
+$('rv-play').addEventListener('click', () => { const r = replayer; if (!r) return; if (r.t >= r.t1) r.seek(r.t0); r.playing = !r.playing; syncReplayUI(); });
+$('rv-speed').addEventListener('click', () => { const r = replayer; if (!r) return; const o = [.5, 1, 2, 4]; r.speed = o[(o.indexOf(r.speed) + 1) % o.length]; syncReplayUI(); });
+$('rv-prev').addEventListener('click', () => { if (replayer) { replayer.cycleFollow(-1); R.vis.clear(); syncReplayUI(); } });
+$('rv-next').addEventListener('click', () => { if (replayer) { replayer.cycleFollow(1); R.vis.clear(); syncReplayUI(); } });
+$('rv-fog').addEventListener('click', () => { if (replayer) { replayer.noFog = !replayer.noFog; syncReplayUI(); } });
+{
+  const bar = $('rv-bar'); let drag = false;
+  const seekTo = x => { const r = replayer; if (!r) return; const b = bar.getBoundingClientRect(); r.seek(r.t0 + Math.max(0, Math.min(1, (x - b.left) / b.width)) * (r.t1 - r.t0)); syncReplayUI(); };
+  bar.addEventListener('pointerdown', e => { drag = true; try { bar.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } seekTo(e.clientX); });
+  bar.addEventListener('pointermove', e => { if (drag) seekTo(e.clientX); });
+  bar.addEventListener('pointerup', () => { drag = false; });
+}
 $('buy-close').addEventListener('click', () => { sfx.click(); openBuy(false); });
 $('buy-undo').addEventListener('click', () => { if (game && game.undoBuy(game.player)) sfx.reload(); else sfx.deny(); refreshBuy(); });
 $('b-buy').addEventListener('click', () => { sfx.click(); openBuy(true); });
@@ -542,6 +613,7 @@ function updateMusic() {
 buildCards();
 
 // ---------- loop ----------
+let rvUiT = 0, recorder = null;
 let last = performance.now(), uiT = 0, fpsN = 0, fpsT = 0, fpsLast = performance.now(), heroAng = -.6;
 const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 function frame(now) {
@@ -551,7 +623,14 @@ function frame(now) {
   fpsN++; fpsT += (now - fpsLast) / 1000; fpsLast = now;
   if (fpsT >= .5) { ui.fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
   ui.showFps = S.showFps;
-  if (game && paused) { /* frozen: keep the last frame on screen */ }
+  if (replayer) {
+    replayer.update(dt);
+    const v = replayer.view;
+    const rui = { replay: true, viewer: replayer.noFog ? null : v.player, camTarget: v.player, sticks: [], touch: false, safeTop: ui.safeTop, safeLeft: ui.safeLeft, safeRight: ui.safeRight, safeBottom: ui.safeBottom, fps: ui.fps, showFps: false };
+    R.draw(v, rui, dt);
+    rvUiT -= dt; if (rvUiT <= 0) { rvUiT = .15; syncReplayUI(); }
+  }
+  else if (game && paused) { /* frozen: keep the last frame on screen */ }
   else if (game) {
     const p = game.player;
     if (killcam && (killcam.t -= dt) <= 0) killcam = null;
@@ -575,6 +654,7 @@ function frame(now) {
     ui.nadeStick = input.nade ? { ox: input.nade.cx, oy: input.nade.cy, dx: input.nade.dx, dy: input.nade.dy } : null;
     for (const id of ['flash', 'frag', 'molly', 'smoke']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
     game.update(dt);
+    if (recorder && !game.over) recorder.sample();
     // training: check the current step after the simulation moves on
     if (tut && !tut.finished && TUTORIAL[tut.i] && game) {
       if (tut.wait > 0) { if ((tut.wait -= dt) <= 0) nextStep(); }
@@ -600,7 +680,7 @@ function frame(now) {
   }
   else {
     menuMusicT -= dt; if (menuMusicT <= 0) { menuMusicT = .5; updateMusic(); }
-    if (!$('menu').classList.contains('hidden')) { heroAng += dt * .9; R.preview($('home-hero'), lookOf(), 0, heroAng); } // your trooper slowly turns on the home screen
+    if (!replayer && !$('menu').classList.contains('hidden')) { heroAng += dt * .9; R.preview($('home-hero'), lookOf(), 0, heroAng); } // your trooper slowly turns on the home screen
   }
   requestAnimationFrame(frame);
 }

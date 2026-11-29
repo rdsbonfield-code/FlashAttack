@@ -20,6 +20,10 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Twin-stick touch controls (drag to stream fire, tap for single shots where you're walking, aimable grenades) with light aim assist on drags; keyboard + mouse for desktop
 - Fake and ninja defuses: starting a defuse is audible to nearby raider bots, who leave cover to check the charge, so a quick tap of DEFUSE baits them out. Finishing a defuse while raiders are still alive is a NINJA DEFUSE (+$500). Guard bots sometimes try a sneaky solo defuse; raiders see a DEFUSING! warning over the charge
 - Callouts: the PING button (Z) marks the spot ahead of you, or tap the minimap. Pinging near a seen enemy marks them for your team; pinging a site sends your raiders there or rotates your guards; any other spot sends the nearest teammate to check it. Bots call out enemies they spot
+- Post-game screen: result, XP and coins, plus tabs for the scoreboard, a round-by-round timeline (side, how it ended, your kills and damage, the MVP), your stats and the match's highlights
+- Replays: every match is recorded; watch the full replay from the post-game screen with play/pause, 0.5–4× speed, a scrubbable timeline with round markers, any player's view, and fog on or off. Full replays are kept for the last 3 matches
+- Highlights: multi-kills (double to ace), clutches, ninja defuses, backstabs, long shots and grenade kills are spotted automatically; the best 3 per match are saved as short clips
+- Match history (HISTORY on the home screen): your last 20 matches; tap one for its full post-game details, highlights and (for recent ones) the replay
 - Kill cam: when you die the camera zooms onto whoever got you, showing their weapon and health left
 - Round MVP card (kills, damage, plants, defuses, clutches) and an end-of-match table with kills, deaths, damage per round, accuracy, grenade damage, enemies flashed, clutches and MVPs
 - Home screen with your character, coins and level; PLAY opens a VS BOTS setup where you pick your side (or random), the map (or random) and enemy difficulty
@@ -90,6 +94,8 @@ www/js/tutorial.js the training steps
 www/js/profile.js  career stats, XP and levels
 www/js/cosmetics.js item catalog, inventory, daily shop
 www/js/store.js    shop and collection screens
+www/js/replay.js   match recording, replay playback, highlight detection, replay storage
+www/js/postgame.js post-game summary screen and match history list
 ```
 
 The bundled font is Titan One (SIL Open Font License, see `www/fonts/`).

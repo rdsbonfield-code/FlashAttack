@@ -25,7 +25,7 @@ const RANKS = [[1, 'Rookie', '#b9c3d6'], [3, 'Recruit', '#8dffb0'], [6, 'Soldier
 export function rankFor(level) { let r = RANKS[0]; for (const x of RANKS) if (level >= x[0]) r = x; return { name: r[1], color: r[2] }; }
 
 // Fold a finished match into the profile. Returns what changed, for the end screen.
-export function recordMatch(g) {
+export function recordMatch(g, summary = null) {
   const e = g.player, won = g.winner === e.team, rw = g.score[e.team], rl = g.score[1 - e.team];
   const xp = e.kills * 20 + rw * 30 + (won ? 300 : 100) + e.mvps * 50 + e.plants * 25 + e.defuses * 40
     + e.ninjas * 100 + e.clutches * 80 + e.backstabs * 30;
@@ -37,13 +37,14 @@ export function recordMatch(g) {
   for (const [w, n] of Object.entries(e.wkills || {})) P.wkills[w] = (P.wkills[w] || 0) + n;
   const m = P.maps[g.map.id] || (P.maps[g.map.id] = { name: g.map.name, played: 0, won: 0 });
   m.played++; if (won) m.won++;
-  P.history.unshift({ date: Date.now(), map: g.map.name, won, score: `${rw}–${rl}`, k: e.kills, d: e.deaths, mvps: e.mvps, diff: g.difficulty });
-  P.history = P.history.slice(0, 10);
+  P.history.unshift({ id: summary && summary.id, date: Date.now(), map: g.map.name, won, score: `${rw}–${rl}`, k: e.kills, d: e.deaths, mvps: e.mvps, diff: g.difficulty, summary });
+  const dropped = P.history.slice(20); P.history = P.history.slice(0, 20);
   P.xp += xp;
   save();
-  return { xp, before, after: levelInfo(P.xp).level };
+  return { xp, before, after: levelInfo(P.xp).level, dropped };
 }
 export function recordQuit() { P.quits++; save(); }
 export function resetProfile() { P = EMPTY(); save(); }
+export function saveProfile() { save(); }
 
 export const weaponName = id => id === 'frag' ? 'Frag' : id === 'molly' ? 'Molotov' : id === 'knife' ? 'Knife' : id === 'charge' ? 'Charge' : WEAPONS[id] ? WEAPONS[id].name : id;

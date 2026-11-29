@@ -570,7 +570,7 @@ export class Game {
     // clutch watch: the moment a team is down to its last player while the other side still has people
     for (const t of [0, 1]) {
       const mine = this.alive(t), theirs = this.alive(1 - t);
-      if (mine.length === 1 && theirs.length >= 1 && !this.clutch[t]) this.clutch[t] = { e: mine[0], vs: theirs.length };
+      if (mine.length === 1 && theirs.length >= 1 && !this.clutch[t]) this.clutch[t] = { e: mine[0], vs: theirs.length, t: this.time };
     }
     if (this.bomb.state === 'carried' && this.bomb.carrier === e) {
       this.bomb.state = 'dropped'; this.bomb.x = e.x; this.bomb.y = e.y; this.bomb.carrier = null;
