@@ -17,6 +17,8 @@ import { MAPS } from './maps.js';
 import { DIFFICULTY } from './config.js';
 import { RK, TIERS, tierOf, skillFor, matchmake, finishRanked, simulateLadder, leaderboard, myPosition, saveRanked } from './ranked.js';
 import { ACH, achById, achProgress, evaluate, badgeHTML } from './achievements.js';
+import { PERSONAS } from './bots.js';
+const roleTag = id => id && PERSONAS[id] ? `<span class="rtag" style="--rc:${PERSONAS[id].color}">${PERSONAS[id].short}</span>` : '';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
 const $ = id => document.getElementById(id);
@@ -51,6 +53,7 @@ function layoutButtons() {
   const pingTop = 10 * U + ui.safeTop + 36 * Math.min(150 * U / 64, 3.2 * U) + 12 * U;
   Object.assign(pb.style, { width: ps + 'px', height: ps + 'px', top: pingTop + 'px', bottom: 'auto',
     left: lh ? 'auto' : (10 * U + ui.safeLeft) + 'px', right: lh ? (10 * U + ui.safeRight) + 'px' : 'auto' });
+  ui.radio = { x: lh ? R.W - 10 * U - ui.safeRight : 10 * U + ui.safeLeft, y: pingTop + ps + 22 * U, right: lh };
   // pause sits in the top bar, between the minimap and the scoreboard
   $('b-pause').style.left = (R.W / 2 - 150 * U - 52) + 'px';
   // left-handed: the knife moves to the right edge under PING, clear of the minimap
@@ -133,6 +136,9 @@ function onEvent(type, d) {
       break;
     }
     case 'ping': if (d.team === p.team) sfx.ping(d.type); break;
+    case 'radio': if (d.team === p.team) sfx.radio(); break;
+    case 'gift': if (d.to === p) { sfx.buy(); R.text(p.x, p.y - 60, `${WEAPONS[d.id].name.toUpperCase()} FROM ${d.from.name.toUpperCase()}`, '#8dffb0', 20); } if (buyOpen) refreshBuy(); break;
+    case 'dropgun': if (d.e === p) sfx.throw(); break;
     case 'reload': if (d.e === p) sfx.reload(); break;
     case 'dry': if (d.e === p) sfx.deny(); break;
     case 'pickup_gun': if (d.e === p) { sfx.reload(); R.text(p.x, p.y - 60, WEAPONS[d.id].name.toUpperCase(), '#fff36b', 22); } break;
@@ -208,12 +214,27 @@ function buildCards() {
   }
   for (const [id, it] of Object.entries(ITEMS)) mk(id, 'item', `${it.name}<i>${it.desc}</i><em>$${it.price}</em>`);
 }
+$('buy-mates').addEventListener('click', e => {
+  const b = e.target.closest('.bm'); if (!b || !game) return;
+  const p = game.player, o = game.ents[+b.dataset.id];
+  if (!o || o.slots[0]) return;
+  const id = ['lancer', 'triad', 'buzzer', 'thumper'].find(id => p.money >= WEAPONS[id].price);
+  if (id && game.buyFor(p, o, id)) { sfx.buy(); refreshBuy(); } else sfx.deny();
+});
 function refreshBuy() {
   if (!game) return; const p = game.player;
   $('buy-cash').textContent = '$' + p.money;
   const last = p.buyLog && p.buyLog[p.buyLog.length - 1];
   $('buy-undo').disabled = !game.canUndo(p);
   $('buy-undo').innerHTML = last ? '↶ UNDO ' + (WEAPONS[last.id] || ITEMS[last.id]).name.toUpperCase() : '↶ UNDO';
+  // teammates: tap one with no gun to buy them one
+  const mates = game.ents.filter(o => o.team === p.team && o !== p && o.alive);
+  const giftFor = () => ['lancer', 'triad', 'buzzer', 'thumper'].find(id => p.money >= WEAPONS[id].price);
+  $('buy-mates').innerHTML = '<span class="bm-l stroke">TEAM</span>' + mates.map(o => {
+    const gun = o.slots[0] ? WEAPONS[o.slots[0].id].name : null, gid = !gun && giftFor();
+    return `<button class="bm${gun ? "" : " need"}${gid && o.needsGun ? " can" : ""}" data-id="${o.id}"><b>${esc(o.name)}</b><small>$${o.money} · ${gun || (gid ? 'BUY ' + WEAPONS[gid].name.toUpperCase() + ' $' + WEAPONS[gid].price : 'NO GUN')}</small></button>`;
+  }).join('');
+  if (last && last.gift) $('buy-undo').innerHTML = `↶ UNDO ${WEAPONS[last.id].name.toUpperCase()} FOR ${esc(last.gift.mate.name.toUpperCase())}`;
   for (const b of $('cards').children) {
     const id = b.dataset.id, it = WEAPONS[id] || ITEMS[id];
     const own = WEAPONS[id] ? (WEAPONS[id].sidearm ? p.slots[1].id === id : p.slots[0] && p.slots[0].id === id) : id === 'vest' ? p.armor >= 50 : id === 'kit' ? p.kit
@@ -329,7 +350,7 @@ function startMatch(attack, opts = {}) {
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
   game.start(attack, opts.map || null, { look: lookOf(), difficulty: opts.ranked ? 'ranked' : S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim(),
-    bots: opts.ranked ? [...opts.ranked.team, ...opts.ranked.enemy].map(b => ({ name: b.name, mmr: b.mmr, look: b.look, skill: skillFor(b.mmr) })) : null }); killcam = null;
+    bots: opts.ranked ? [...opts.ranked.team, ...opts.ranked.enemy].map(b => ({ name: b.name, mmr: b.mmr, look: b.look, style: b.style, skill: skillFor(b.mmr) })) : null }); killcam = null;
   recorder = opts.tutorial ? null : new Recorder(game); // record the match for replays and highlights
   window.__rec = recorder;
   R.loadMap();
@@ -683,7 +704,7 @@ function renderRanked() {
   $('rk-form').innerHTML = RK.history.slice(0, 10).reverse().map(h => `<i class="${h.won ? 'w' : 'l'}" title="${h.delta > 0 ? '+' : ''}${h.delta}"></i>`).join('');
   for (const b of $('rk-tabs').children) b.classList.toggle('on', b.dataset.t === rkTab);
   const lb = leaderboard();
-  const row = (r, i) => { const tt = tierOf(r.mmr); return `<div class="rk-row${r.me ? ' me' : ''}"><span class="pos">#${i + 1}</span><span class="tchip" style="--bc:${tt.color}">${tt.name.slice(0, 4).toUpperCase()} ${tt.div}</span><span>${esc(r.me ? myName() : r.name)}${r.me && P.badge ? ' ' + badgeHTML(achById(P.badge), 'sm') : ''}</span><span class="m">${r.mmr}</span><span class="wl">${r.w}–${r.l}</span></div>`; };
+  const row = (r, i) => { const tt = tierOf(r.mmr); return `<div class="rk-row${r.me ? ' me' : ''}"><span class="pos">#${i + 1}</span><span class="tchip" style="--bc:${tt.color}">${tt.name.slice(0, 4).toUpperCase()} ${tt.div}</span><span>${esc(r.me ? myName() : r.name)}${r.me && P.badge ? ' ' + badgeHTML(achById(P.badge), 'sm') : ''} ${r.me ? '' : roleTag(r.style)}</span><span class="m">${r.mmr}</span><span class="wl">${r.w}–${r.l}</span></div>`; };
   if (rkTab === 'top') $('rk-list').innerHTML = lb.slice(0, 50).map(row).join('') + (pos > 50 ? '<div class="rk-row"><span></span><span></span><span>…</span></div>' + row(lb[pos - 1], pos - 1) : '');
   else if (rkTab === 'near') { const a = Math.max(0, pos - 9); $('rk-list').innerHTML = lb.slice(a, a + 17).map((r, i) => row(r, a + i)).join(''); }
   else {
@@ -708,7 +729,7 @@ $('rk-sim').addEventListener('click', () => {
 });
 $('rk-find').addEventListener('click', () => {
   sfx.click(); lobbyMM = matchmake();
-  const p = (b, me) => { const tt = tierOf(b.mmr); return `<div class="lb-p${me ? ' me' : ''}"><canvas width="72" height="72"></canvas><span class="nm">${esc(me ? myName() : b.name)}</span><span class="tchip" style="--bc:${tt.color}">${tt.name.slice(0, 4).toUpperCase()} ${tt.div}</span><span class="m">${b.mmr}</span></div>`; };
+  const p = (b, me) => { const tt = tierOf(b.mmr); return `<div class="lb-p${me ? ' me' : ''}"><canvas width="72" height="72"></canvas><span class="nm">${esc(me ? myName() : b.name)} ${me ? '' : roleTag(b.style)}</span><span class="tchip" style="--bc:${tt.color}">${tt.name.slice(0, 4).toUpperCase()} ${tt.div}</span><span class="m">${b.mmr}</span></div>`; };
   $('lb-a').innerHTML = p({ mmr: RK.mmr }, true) + lobbyMM.team.map(b => p(b)).join('') + `<div class="lb-avg">avg ${lobbyMM.teamAvg}</div>`;
   $('lb-b').innerHTML = lobbyMM.enemy.map(b => p(b)).join('') + `<div class="lb-avg">avg ${lobbyMM.enemyAvg}</div>`;
   const cv = [...document.querySelectorAll('#lobby canvas')];
@@ -738,7 +759,16 @@ for (const b of document.querySelectorAll('[data-press]')) {
   a.addEventListener('touchstart', set(true), { passive: false }); a.addEventListener('mousedown', set(true));
   for (const ev of ['touchend', 'touchcancel', 'mouseup', 'mouseleave']) a.addEventListener(ev, set(false));
 }
+// hold SWAP to drop your main gun for a teammate
+{
+  const sb = $('b-swap'); let t = 0;
+  const down = () => { clearTimeout(t); t = setTimeout(() => { if (game && game.dropMain(game.player)) { sb.classList.remove('down'); R.text(game.player.x, game.player.y - 60, 'GUN DROPPED', '#fff36b', 20); } }, 550); };
+  const up = () => clearTimeout(t);
+  sb.addEventListener('touchstart', down, { passive: true }); sb.addEventListener('mousedown', down);
+  for (const ev of ['touchend', 'touchcancel', 'mouseup', 'mouseleave']) sb.addEventListener(ev, up);
+}
 input.onKey = k => {
+  if (k === 'x' && game) game.dropMain(game.player);
   if (k === 'b' && game && game.phase === 'buy') openBuy(!buyOpen);
   if (k === 'm') $('b-mute').click();
   if ((k === 'escape' || k === 'p') && game && !game.over) setPaused(!paused);

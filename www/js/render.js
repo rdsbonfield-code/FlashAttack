@@ -1,6 +1,7 @@
 // Flash Attack — canvas renderer: chunky cartoon world, fog of war, HUD
 import { TILE, WEAPONS, RULES } from './config.js';
 import { planLabel } from './strategy.js';
+import { PERSONAS } from './bots.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
 
 const INK = '#1a1333';
@@ -653,6 +654,24 @@ export class Renderer {
       this.txt(` ▸ ${wn} ▸ `, right - wb, fy, 13 * u, '#fff', 'right', .3);
       if (f.a) this.txt(f.a, right - wb - ww, fy, 13 * u, f.at >= 0 ? TEAM[f.at].light : '#fff', 'right', .3);
       fy += 26 * u; c.globalAlpha = 1;
+    }
+
+    // team radio: what your bots are saying, under the PING button
+    if (ui.radio && g.radio && g.radio.length) {
+      let ry = ui.radio.y; const right = ui.radio.right, x0 = ui.radio.x;
+      const team = (v || p).team;
+      for (const r of g.radio) {
+        if (r.team !== team) continue;
+        const a = Math.min(1, r.t / .6, (5 - r.t) / .15); c.globalAlpha = a;
+        c.font = `${11.5 * u}px ${FONT}`;
+        const nm = r.e.name + ':', tw = c.measureText(nm + ' ' + r.text).width + 14 * u, bx = right ? x0 - tw : x0;
+        c.fillStyle = 'rgba(26,19,51,.66)'; rr(c, bx, ry - 10 * u, tw, 20 * u, 7 * u); c.fill();
+        const pc = r.e.persona && PERSONAS[r.e.persona] ? PERSONAS[r.e.persona].color : TEAM[r.team].light;
+        this.txt(nm, bx + 7 * u, ry, 11.5 * u, pc, 'left', .25);
+        c.font = `${11.5 * u}px ${FONT}`;
+        this.txt(r.text, bx + 7 * u + c.measureText(nm + ' ').width, ry, 11.5 * u, r.e.alive ? '#fff' : '#b8b0dc', 'left', .25);
+        ry += 23 * u; c.globalAlpha = 1;
+      }
     }
 
     // player status (bottom centre)

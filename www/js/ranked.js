@@ -1,6 +1,7 @@
 // Flash Attack — simulated ranked mode: an MMR ladder of 200 bot players that keeps playing between your
 // matches, tiers with divisions, and matchmaking against bots near your rating. Stored on the device.
 import { randomLook } from './cosmetics.js';
+import { PERSONA_IDS } from './bots.js';
 
 const KEY = 'flashattack.ranked.v1';
 export const TIERS = [
@@ -41,7 +42,7 @@ function makeBots(n, seed) {
     const mmr = Math.round(Math.max(450, Math.min(2350, 1150 + gauss() * 290)));
     const games = 15 + ((r() * 70) | 0), wr = Math.max(.2, Math.min(.8, .5 + (mmr - 1150) / 2200 + (r() - .5) * .1));
     const w = Math.round(games * wr);
-    bots.push({ id: bots.length, name, mmr, w, l: games - w, main: MAINS[(r() * MAINS.length) | 0], look: randomLook() });
+    bots.push({ id: bots.length, name, mmr, w, l: games - w, main: MAINS[(r() * MAINS.length) | 0], style: PERSONA_IDS[(r() * PERSONA_IDS.length) | 0], look: randomLook() });
   }
   return bots;
 }
@@ -50,6 +51,7 @@ function makeBots(n, seed) {
 const fresh = () => ({ mmr: 1000, w: 0, l: 0, peak: 1000, history: [], season: 1, day: 0, bots: makeBots(200, 20261129), pending: null });
 export let RK = fresh();
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.bots) RK = { ...fresh(), ...s }; } catch (e) { /* storage unavailable */ }
+for (const b of RK.bots) if (!b.style) b.style = PERSONA_IDS[b.id % PERSONA_IDS.length]; // ladders saved before play styles existed
 export function saveRanked() { try { localStorage.setItem(KEY, JSON.stringify(RK)); } catch (e) { /* storage unavailable */ } }
 export function resetRanked() { RK = fresh(); saveRanked(); }
 

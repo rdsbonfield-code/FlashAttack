@@ -127,10 +127,15 @@ function holdSpotFor(g, e, siteId, choices, ranked = false) {
   if (ai.holdSite !== siteId || !ai.holdSpot) {
     if (!g.claimed) g.claimed = new Set();
     ai.holdSite = siteId;
-    ai.holdSpot = choices ? claimSpot(g, choices, ranked, e.team) : claimSpot(g, coverSpots(siteId, g.role(e)), true, e.team);
+    let pool = choices;
+    if (!pool && e.persona === 'sniper' && SITES[siteId]) { const s = SITES[siteId]; pool = coverSpots(siteId, g.role(e)).slice().sort((a, b) => Math.hypot(b.x - s.cx, b.y - s.cy) - Math.hypot(a.x - s.cx, a.y - s.cy)).slice(0, 4); } // snipers sit deep
+    ai.holdSpot = pool ? claimSpot(g, pool, ranked || !choices, e.team) : claimSpot(g, coverSpots(siteId, g.role(e)), true, e.team);
     const sp = SPAWNS[g.role(e) === 'atk' ? 'def' : 'atk'], t = sp[(sp.length / 2) | 0];
     const path = findPath(Math.floor(ai.holdSpot.x / TILE), Math.floor(ai.holdSpot.y / TILE), t.x, t.y);
     ai.watch = path.length ? path[Math.min(path.length - 1, 5 + ((Math.random() * 4) | 0))] : null;
+    // pre-aim where the human has killed this team from before
+    const hs = ai.holdSpot, learnt = g.read && g.read.kills.filter(k => k.team === e.team && Math.hypot(k.x - hs.x, k.y - hs.y) < 900 && Math.hypot(k.x - hs.x, k.y - hs.y) > 120 && los(hs.x, hs.y, k.x, k.y));
+    if (learnt && learnt.length) { const k = learnt[learnt.length - 1]; ai.watch = { x: k.x, y: k.y }; ai.preaim = true; }
   }
   return ai.holdSpot;
 }
@@ -242,6 +247,11 @@ function pickGoal(g, e) {
         if (elapsed > 26 || (P.fakeArrive && g.time - P.fakeArrive > 3.5)) P.fakeOn = false;
         else { const s = holdSpotFor(g, e, 'fake' + P.fake, st); return { x: s.x, y: s.y, mode: 'hold' }; }
       } else P.fakeOn = false;
+    }
+    // lurker: wait quietly a few tiles short of the other site, catch rotations, then flank in after the plant or at 40s
+    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && RULES.roundTime - g.timer < 40) {
+      const other = P.site === 'A' ? 'B' : 'A', st = stageSpots(other);
+      if (st.length) { const s = holdSpotFor(g, e, 'lurk' + other, st); return { x: s.x, y: s.y, mode: 'lurk' }; }
     }
     if (P.tac === 'split' && !P.go && ai.group && ai.group !== P.site && c !== e) {
       const s = holdSpotFor(g, e, ai.group);
@@ -362,7 +372,7 @@ function think(g, e, dt) {
       bd = d; best = o;
     }
     if (best && best !== ai.target && !ai.target) g.botCallout(e, best);
-    if (best !== ai.target) { if (best) ai.react = (rand(.22, .5) + (w.rate > 1 ? .15 : 0)) / ai.skill * (Math.hypot(e.vx, e.vy) < 60 ? .55 : 1.15); ai.target = best; } // holding an angle beats running into it
+    if (best !== ai.target) { if (best) ai.react = (rand(.22, .5) + (w.rate > 1 ? .15 : 0)) / ai.skill * (Math.hypot(e.vx, e.vy) < 60 ? .55 : 1.15) * (e.persona === 'entry' ? .85 : 1); ai.target = best; } // holding an angle beats running into it
     if (best) {
       ai.lastSeen = { x: best.x, y: best.y }; ai.lastSeenT = 3.5;
       if (g.role(e) === 'def' && g.bomb.state !== 'planted') {
@@ -410,13 +420,14 @@ function think(g, e, dt) {
     if (ai.anchor && slot.mag > 0 && e.hp > 35) { ai.path = null; return c; }
     ai.strafeT -= dt;
     if (ai.strafeT <= 0) { ai.strafeT = rand(.4, 1.1); ai.strafe = -ai.strafe; }
-    const pref = Math.min(w.range * .62, 420), nx = dx / d, ny = dy / d;
+    const pref = e.persona === 'sniper' ? Math.min(w.range * .8, 640) : Math.min(w.range * .62, 420), nx = dx / d, ny = dy / d;
     let fwd = d > pref * 1.25 ? .9 : d < pref * .55 ? -.8 : 0;
     if (w.rate > 1) fwd = d < 300 ? -1 : 0;
+    if (e.persona === 'entry' && e.hp > 45 && d > 170) fwd = .8; // entries take the fight to you
     c.mx = nx * fwd - ny * ai.strafe * .75; c.my = ny * fwd + nx * ai.strafe * .75;
     if (ai.nadeCd <= 0 && d > 260 && d < 640) {
       ai.nadeCd = rand(5, 9);
-      if (e.flash > 0 && Math.random() < .35) { c.throw = 'flash'; c.power = Math.min(1, d / 460); }
+      if (e.flash > 0 && Math.random() < (e.persona === 'support' ? .75 : .35)) { c.throw = 'flash'; c.power = Math.min(1, d / 460); }
       else if (e.frag > 0 && Math.random() < .3) { c.throw = 'frag'; c.power = Math.min(1, d / 440); }
       else if (e.molly > 0 && Math.random() < .35) { c.throw = 'molly'; c.power = Math.min(1, d / 394); }
     }
@@ -434,7 +445,7 @@ function think(g, e, dt) {
     const ok = g.role(e) === 'def'
       ? g.retake || fromGoal < (ai.rot || ai.float || ai.mid ? 520 : 380)
       : g.bomb.state === 'planted' ? fromGoal < 380 || g.time - (ai.heardDefuse ?? -99) < 3 // stay put and play the timer, unless you hear a defuse
-      : fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250;
+      : e.persona === 'entry' || fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250;
     if (ok) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; } else ai.lastSeenT = 0;
   }
   // retakes: once the guards push, flash the charge (and turn away) or frag where a raider was last seen
@@ -453,6 +464,14 @@ function think(g, e, dt) {
     }
   }
 
+  // support: pop a flash over the site for the team on the way in (and look away)
+  if (e.persona === 'support' && e.flash > 0 && !ai.preflash && g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode === 'hold' && !g.plan.fakeOn) {
+    const s = SITES[g.plan.site], d = Math.hypot(s.cx - e.x, s.cy - e.y);
+    if (d > 360 && d < 640 && los(e.x, e.y, s.cx, s.cy)) {
+      ai.preflash = true; c.throw = 'flash'; c.throwAng = Math.atan2(s.cy - e.y, s.cx - e.x); c.power = Math.min(1, Math.max(.35, (d - 60) / 410));
+      ai.lookAwayT = 1.45; ai.lookAwayAng = c.throwAng + Math.PI; g.say(e, 'go');
+    }
+  }
   // utility: raiders smoke the site they're hitting (or faking) on the way in;
   // guards smoke the doorway they're watching once the attack is called on their site
   if (e.smoke > 0 && !ai.smoked) {
@@ -470,7 +489,7 @@ function think(g, e, dt) {
   // don't walk into fire to reach a spot: wait at the edge until it burns out
   if (g.fires.length && g.fireAt(gx, gy) && !g.fireAt(e.x, e.y)) { gx = e.x; gy = e.y; }
   const dist = navigate(g, e, gx, gy, dt);
-  if (goal.ninja && dist > 50) { c.mx *= .55; c.my *= .55; } // sneak in silently
+  if ((goal.ninja || goal.mode === 'lurk') && dist > 50) { c.mx *= .55; c.my *= .55; } // sneak in silently
 
   if (goal.mode === 'plant' && g.canPlant(e) && dist < 30) { c.action = true; c.mx = c.my = 0; }
   if (goal.mode === 'defuse' && g.canDefuse(e)) { c.action = true; c.mx = c.my = 0; }
@@ -478,7 +497,7 @@ function think(g, e, dt) {
 
   // where to look
   let want = e.ang;
-  const holding = goal.mode === 'hold' && dist < 30 && ai.watch && !(ai.lastSeenT > 0);
+  const holding = (goal.mode === 'hold' || goal.mode === 'lurk') && dist < 30 && ai.watch && !(ai.lastSeenT > 0);
   ai.anchor = holding || goal.mode === 'stage' || (goal.mode === 'wait' && dist < 30);
   if (goal.mode === 'stage' && ai.alert == null) want = Math.atan2(g.bomb.y - e.y, g.bomb.x - e.x);
   else if (holding && ai.alert == null) { ai.sweep += dt; want = Math.atan2(ai.watch.y - e.y, ai.watch.x - e.x) + Math.sin(ai.sweep * .9 + e.id) * .35; }

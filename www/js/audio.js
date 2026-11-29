@@ -86,6 +86,7 @@ export const sfx = {
   },
   ignite(vol = 1) { noise(.1, .4 * vol, 4500, 2, 'bandpass'); tone('triangle', 2600, 1700, .08, .12 * vol); noise(.8, .35 * vol, 700, .8, 'lowpass', .05); },
   smoke(vol = 1) { noise(.08, .3 * vol, 1800, 1, 'bandpass'); noise(1.6, .28 * vol, 5200, .5, 'highpass', .04); },
+  radio() { tone('sine', 1500, 1500, .03, .07); noise(.06, .05, 2500, 1, 'bandpass', .03); },
   ping(kind = 'spot') { const f = kind === 'enemy' ? 1320 : kind === 'site' ? 990 : 1170; tone('sine', f, f, .09, .2); tone('sine', f * 1.5, f * 1.5, .12, .14, .07); },
   defuseStart(vol = 1) { if (vol < .05) return; tone('square', 1700, 1700, .03, .12 * vol); tone('square', 1700, 1700, .03, .12 * vol, .09); noise(.12, .15 * vol, 4000, 2, 'bandpass', .02); },
   hiss(vol = 1) { noise(.5, .2 * vol, 3000, .6, 'highpass'); },

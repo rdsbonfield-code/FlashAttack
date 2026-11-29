@@ -21,6 +21,10 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Twin-stick touch controls (drag to stream fire, tap for single shots where you're walking, aimable grenades) with light aim assist on drags; keyboard + mouse for desktop
 - Fake and ninja defuses: starting a defuse is audible to nearby raider bots, who leave cover to check the charge, so a quick tap of DEFUSE baits them out. Finishing a defuse while raiders are still alive is a NINJA DEFUSE (+$500). Guard bots sometimes try a sneaky solo defuse; raiders see a DEFUSING! warning over the charge
 - Callouts: the PING button (Z) marks the spot ahead of you, or tap the minimap. Pinging near a seen enemy marks them for your team; pinging a site sends your raiders there or rotates your guards; any other spot sends the nearest teammate to check it. Bots call out enemies they spot
+- Bot personalities: every bot is an Entry (pushes first, takes duels), Sniper (buys the Longshot, holds deep), Lurker (sneaks to the other site and flanks late), Support (buys and throws utility, flashes the site for the team) or Anchor (holds a site, never rotates early). Ranked ladder players always keep the same role; roles show in the lobby, leaderboard and scoreboard
+- Bots read you: they remember which site you hit and which site you hold. Hit the same site twice in three rounds and the guards stack it; hold the same site and raiders go the other way; they pre-aim spots you've killed them from. Your teammates warn you when you've been read
+- Team radio: bots call out enemies with numbers and locations, where they died and how hurt their killer is, low health, plants, defuses, clutches, and acknowledge your orders. Names are coloured by role
+- Gun drops: rich bots buy you a rifle when you're broke; broke bots ask for a drop, and the TEAM row in the buy screen lets you buy them one (undoable). Hold SWAP (or press X) to drop your gun mid-round
 - Command wheel: hold PING and push your thumb towards an order (it fires as soon as you push far enough). GO (T): stop faking or splitting and hit the site now, or start the retake. WAIT (Y): teammates hold where they are for 15 seconds. ON ME (U): teammates come to you for 18 seconds. SAVE (J): teammates fall back to spawn and keep their guns for the rest of the round
 - Cleaner HUD: grenade buttons only show when you carry that grenade, SWAP only with two guns, RELOAD only when your magazine isn't full and you have spare ammo
 - Post-game screen: result, XP and coins, plus tabs for the scoreboard, a round-by-round timeline (side, how it ended, your kills and damage, the MVP), your stats and the match's highlights
@@ -104,6 +108,7 @@ www/js/replay.js   match recording, replay playback, highlight detection, replay
 www/js/postgame.js post-game summary screen and match history list
 www/js/ranked.js   ranked ladder: 200 bot players, tiers, matchmaking, rating updates
 www/js/achievements.js awards and badges
+www/js/bots.js     bot personalities and radio lines
 ```
 
 The bundled font is Titan One (SIL Open Font License, see `www/fonts/`).
