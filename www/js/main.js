@@ -5,7 +5,7 @@ import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
 import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled } from './audio.js';
 import { S, saveSettings } from './settings.js';
-import { SKINS } from './config.js';
+import { SKINS, DIFFICULTY } from './config.js';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
 const $ = id => document.getElementById(id);
@@ -33,6 +33,7 @@ function layoutButtons() {
   place('b-flash', -82, -88);
   place('b-reload', 4, -114);
   place('b-swap', 80, -86);
+  place('b-knife', 80, -170);
 }
 
 function resize() {
@@ -70,8 +71,9 @@ function onEvent(type, d) {
       R.showBanner('GO GO GO!', atk && d.carrier === p ? 'You carry the charge · ' + playerHint(g, p) : playerHint(g, p), '#39b98a', 1.8); break;
     }
     case 'shot': {
-      const e = d.e; sfx.shot(d.wid, vol(e.x, e.y) * (e === p ? 1 : .7));
-      R.add({ kind: 'muzzle', x: d.x, y: d.y, a: e.ang, size: d.wid === 'longshot' || d.wid === 'thumper' ? 34 : 22, life: .07 });
+      const e = d.e, v = d.silent ? Math.max(0, 1 - Math.hypot(e.x - (viewer || R.cam).x, e.y - (viewer || R.cam).y) / 450) : vol(e.x, e.y);
+      sfx.shot(d.wid, v * (e === p ? 1 : .7));
+      R.add({ kind: 'muzzle', x: d.x, y: d.y, a: e.ang, size: d.silent ? 9 : d.wid === 'longshot' || d.wid === 'thumper' || d.wid === 'hammer' ? 34 : 22, life: .07 });
       if (e === p) R.shake = Math.max(R.shake, d.wid === 'longshot' ? 9 : d.wid === 'thumper' ? 7 : 2.5);
       break;
     }
@@ -98,6 +100,13 @@ function onEvent(type, d) {
       sfx.kill(Math.max(.3, vol(e.x, e.y)));
       if (d.by === p && e !== p) { R.text(e.x, e.y - 60, '+$' + RULES.killReward, '#8dffb0', 26); buzz(40); }
       if (e === p) { buzz(200); if (d.by && d.by !== p) killcam = { by: d.by, wid: d.wid, hp: Math.max(0, Math.ceil(d.by.hp)), t: 2.4, max: 2.4 }; }
+      break;
+    }
+    case 'stab': {
+      const e = d.e, v = Math.max(.15, vol(e.x, e.y));
+      R.add({ kind: 'slash', x: e.x, y: e.y, a: e.ang, size: 46, color: '#fff', life: .18 });
+      d.hit ? sfx.stab(v) : sfx.slash(v);
+      if (d.hit && d.back && (e === p || d.hit === p)) R.text(d.hit.x, d.hit.y - 50, 'BACKSTAB!', '#ff4d6a', 28);
       break;
     }
     case 'reload': if (d.e === p) sfx.reload(); break;
@@ -176,7 +185,7 @@ function refreshBuy() {
   $('buy-undo').innerHTML = last ? '↶ UNDO ' + (WEAPONS[last.id] || ITEMS[last.id]).name.toUpperCase() : '↶ UNDO';
   for (const b of $('cards').children) {
     const id = b.dataset.id, it = WEAPONS[id] || ITEMS[id];
-    const own = WEAPONS[id] ? (p.slots[0] && p.slots[0].id === id) : id === 'vest' ? p.armor >= 50 : id === 'kit' ? p.kit
+    const own = WEAPONS[id] ? (WEAPONS[id].sidearm ? p.slots[1].id === id : p.slots[0] && p.slots[0].id === id) : id === 'vest' ? p.armor >= 50 : id === 'kit' ? p.kit
       : id === 'ammo' ? p.slots.every(sl => !sl || sl.res >= WEAPONS[sl.id].res) : p[id] >= it.max;
     b.classList.toggle('own', !!own);
     b.classList.toggle('poor', !own && (p.money < it.price || (id === 'kit' && game.role(p) !== 'def')));
@@ -240,7 +249,7 @@ function startMatch(attack) {
   game = new Game(onEvent); window.__game = game;
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
-  game.start(attack, null, { skin: S.skin }); killcam = null;
+  game.start(attack, null, { skin: S.skin, difficulty: S.difficulty || 'normal' }); killcam = null;
   R.loadMap();
 }
 function showEnd() {
@@ -280,6 +289,14 @@ for (const b of document.querySelectorAll('.tog')) b.addEventListener('click', (
 $('open-settings').addEventListener('click', () => { unlock(); sfx.click(); $('settings').classList.remove('hidden'); });
 $('settings-close').addEventListener('click', () => { sfx.click(); $('settings').classList.add('hidden'); });
 
+// ---------- difficulty ----------
+function showDiff() { $('diff').innerHTML = `ENEMY BOTS: <b>${(DIFFICULTY[S.difficulty] || DIFFICULTY.normal).name.toUpperCase()}</b> ▸`; }
+$('diff').addEventListener('click', () => {
+  unlock(); sfx.click();
+  const keys = Object.keys(DIFFICULTY), i = keys.indexOf(S.difficulty || 'normal');
+  S.difficulty = keys[(i + 1) % keys.length]; saveSettings(); showDiff();
+});
+
 // ---------- skin picker ----------
 function showSkin() {
   const i = Math.max(0, SKINS.findIndex(s => s.id === S.skin));
@@ -312,7 +329,7 @@ input.onKey = k => {
   }
 };
 window.addEventListener('pointerdown', () => { unlock(); updateMusic(); }, { once: false });
-applySettings(); showSkin();
+applySettings(); showSkin(); showDiff();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(showSkin);
 
 // music: menu and end screen loud, vote/buy phase quieter, silent while a round is being played

@@ -1,5 +1,5 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
-import { TILE, WEAPONS, RULES } from './config.js';
+import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
 import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -65,12 +65,13 @@ function walkClear(x0, y0, x1, y1, g) {
 export function resetBot(g, e) {
 
   const home = g.role(e) === 'def' ? 1.12 : 1; // guards know their ground
+  const diff = g.player && e.team !== g.player.team ? (DIFFICULTY[g.difficulty] || DIFFICULTY.normal).skill : 1;
   e.ai = {
     ctrl: { mx: 0, my: 0, aimAng: e.ang, fire: false, reload: false, swap: false, throw: null, action: false, power: 1 },
     site: null, float: false, rot: false, mid: false, group: null, target: null, react: 0, scanT: Math.random() * .1, aimErr: 0, aimErrT: 0,
     lastSeen: null, lastSeenT: 0, strafe: Math.random() < .5 ? 1 : -1, strafeT: 0, nadeCd: rand(2, 6),
     path: null, pathKey: '', repathT: 0, stuckT: 0, sx: e.x, sy: e.y, holdSpot: null, holdSite: null, sweep: Math.random() * 6,
-    alert: null, skill: rand(.75, 1.25) * home, peekDelay: rand(0, 1.5),
+    alert: null, skill: rand(.75, 1.25) * home * diff, peekDelay: rand(0, 1.5),
   };
 }
 
@@ -300,7 +301,7 @@ export function botThink(g, e, dt) {
 
 function think(g, e, dt) {
   const ai = e.ai, c = ai.ctrl, w = WEAPONS[e.slots[e.cur].id], slot = e.slots[e.cur];
-  c.mx = c.my = 0; c.fire = false; c.reload = false; c.swap = false; c.throw = null; c.action = false; c.aimAng = e.ang;
+  c.mx = c.my = 0; c.fire = false; c.knife = false; c.reload = false; c.swap = false; c.throw = null; c.action = false; c.aimAng = e.ang;
   ai.nadeCd -= dt; ai.lastSeenT -= dt;
 
   if (g.phase === 'end' && !ai.target && g.lastWin && g.lastWin.winner !== e.team) { /* losers keep fighting below */ }
@@ -371,6 +372,7 @@ function think(g, e, dt) {
     const want = Math.atan2(dy + t.vy * lead, dx + t.vx * lead) + ai.aimErr;
     turnTo(e, c, want, 8.5, dt);
     ai.react -= dt;
+    if (d < 62 && ai.react <= 0) c.knife = true; // point blank: stab
     // burst at range: let the spray settle instead of holding the trigger
     if (ai.react <= 0 && Math.abs(angDiff(want, c.aimAng)) < .14 && d < w.range * 1.05 && (d < 300 || e.spray < 1.1)) c.fire = true;
     // anchored bots hold their angle; everyone else strafes

@@ -391,6 +391,9 @@ export class Renderer {
         const r = p.size * (1 - f * f); c.globalAlpha = f; c.lineWidth = p.width * f + 2; c.strokeStyle = p.color; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke();
       } else if (p.kind === 'text') {
         c.globalAlpha = Math.min(1, f * 3); const s = p.size * (1 + Math.max(0, f - .8) * 2); this.txt(p.text, p.x, p.y, s, p.color);
+      } else if (p.kind === 'slash') {
+        c.globalAlpha = f; c.strokeStyle = p.color; c.lineWidth = 7 * f + 2; c.lineCap = 'round';
+        c.beginPath(); c.arc(p.x, p.y, p.size, p.a - .9 + (1 - f) * .4, p.a + .9 - (1 - f) * .4); c.stroke();
       } else if (p.kind === 'muzzle') {
         c.globalAlpha = f; c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.fillStyle = '#fff6a8'; c.strokeStyle = '#ff9d2e'; c.lineWidth = 3;
         c.beginPath(); c.moveTo(0, -7); c.lineTo(p.size, 0); c.lineTo(0, 7); c.lineTo(6, 0); c.closePath(); c.fill(); c.stroke(); c.restore();
@@ -430,10 +433,10 @@ export class Renderer {
     if (sx > m && sx < W - m && sy > m + 30 * u && sy < H - m) return;
     const a = Math.atan2(sy - H / 2, sx - W / 2);
     const t = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m - 16 * u) / Math.abs(Math.sin(a) || 1e-6));
-    const x = W / 2 + Math.cos(a) * t;
+    let x = W / 2 + Math.cos(a) * t;
     let y = H / 2 + Math.sin(a) * t + 8 * u;
     const fh = this.fireHome; // keep arrows clear of the right-thumb buttons
-    if (fh && x > fh.x - 170 * u && y > fh.y - 175 * u) y = fh.y - 175 * u;
+    if (fh && x > fh.x - 200 * u && y > fh.y - 205 * u) x = fh.x - 215 * u; // slide left, out of the button cluster
     c.save(); c.translate(x, y);
     c.save(); c.rotate(a); c.fillStyle = color; c.strokeStyle = INK; c.lineWidth = 3 * u; c.lineJoin = 'round';
     c.beginPath(); c.moveTo(30 * u, 0); c.lineTo(16 * u, -11 * u); c.lineTo(16 * u, 11 * u); c.closePath(); c.fill(); c.stroke(); c.restore();
@@ -506,7 +509,7 @@ export class Renderer {
     let fy = 14 * u + sat;
     for (const f of g.feed) {
       const a = Math.min(1, f.t); c.globalAlpha = a;
-      const wn = f.wid === 'frag' ? 'Frag' : f.wid === 'molly' ? 'Fire' : f.wid === 'charge' ? 'Charge' : (WEAPONS[f.wid] ? WEAPONS[f.wid].name : '');
+      const wn = f.wid === 'frag' ? 'Frag' : f.wid === 'molly' ? 'Fire' : f.wid === 'knife' ? 'Knife' : f.wid === 'charge' ? 'Charge' : (WEAPONS[f.wid] ? WEAPONS[f.wid].name : '');
       const right = W - 12 * u - (ui.safeRight || 0);
       c.font = `${13 * u}px ${FONT}`;
       const wb = c.measureText(f.b).width, ww = c.measureText(` ▸ ${wn} ▸ `).width, wa = c.measureText(f.a).width;
@@ -584,7 +587,7 @@ export class Renderer {
       c.fillStyle = INK; rr(c, px - 4 * u, py - 4 * u, pw + 8 * u, ph + 8 * u, 16 * u); c.fill();
       c.fillStyle = TEAM[k.by.team].dark; rr(c, px, py, pw, ph, 13 * u); c.fill();
       this.txt('ELIMINATED BY', cx, py + 13 * u, 11 * u, '#ffd0d6', 'center', .3);
-      const wn = k.wid === 'frag' ? 'Frag' : k.wid === 'molly' ? 'Molotov' : k.wid === 'charge' ? 'the Charge' : WEAPONS[k.wid] ? WEAPONS[k.wid].name : '';
+      const wn = k.wid === 'frag' ? 'Frag' : k.wid === 'molly' ? 'Molotov' : k.wid === 'knife' ? 'Knife' : k.wid === 'charge' ? 'the Charge' : WEAPONS[k.wid] ? WEAPONS[k.wid].name : '';
       this.txt(k.by.name.toUpperCase(), cx, py + 34 * u, 22 * u, '#fff');
       this.txt(`${wn}  ·  ${k.hp} HP left`, cx, py + 54 * u, 12 * u, TEAM[k.by.team].light, 'center', .3);
       c.globalAlpha = 1;

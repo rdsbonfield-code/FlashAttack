@@ -89,6 +89,7 @@ export class Game {
   }
 
   start(playerAttacks, mapDef, opts = {}) {
+    this.difficulty = opts.difficulty || 'normal';
     loadMap(mapDef || randomMap()); this.map = currentMap;
     this.atkTeam = playerAttacks ? 0 : 1;
     const names = shuffle(BOT_NAMES.slice());
@@ -223,7 +224,7 @@ export class Game {
     if (this.phase !== 'buy' || !e.alive) return false;
     const w = WEAPONS[id], it = ITEMS[id], price = (w || it).price;
     if (e.money < price) return false;
-    if (w) return !(e.slots[0] && e.slots[0].id === id) && id !== 'pip';
+    if (w) return w.sidearm ? e.slots[1].id !== id : !(e.slots[0] && e.slots[0].id === id) && id !== 'pip';
     if (id === 'vest') return e.armor < 50;
     if (id === 'ammo') return e.slots.some(sl => sl && sl.res < WEAPONS[sl.id].res);
     if (id === 'kit') return !e.kit && this.role(e) === 'def';
@@ -235,7 +236,8 @@ export class Game {
     // remember everything this purchase changes so it can be undone during the buy phase
     (e.buyLog || (e.buyLog = [])).push({ id, money: e.money, slot0: e.slots[0] && { ...e.slots[0] }, slot1: { ...e.slots[1] }, cur: e.cur, armor: e.armor, kit: e.kit, flash: e.flash, frag: e.frag, molly: e.molly, smoke: e.smoke });
     e.money -= (w || ITEMS[id]).price;
-    if (w) { e.slots[0] = newSlot(id); e.cur = 0; e.reloadT = 0; }
+    if (w && w.sidearm) { e.slots[1] = newSlot(id); e.cur = 1; e.reloadT = 0; }
+    else if (w) { e.slots[0] = newSlot(id); e.cur = 0; e.reloadT = 0; }
     else if (id === 'ammo') { for (const sl of e.slots) if (sl) sl.res = WEAPONS[sl.id].res; }
     else if (id === 'vest') e.armor = 50;
     else if (id === 'kit') e.kit = true;
@@ -248,8 +250,9 @@ export class Game {
     if (!e.slots[0]) {
       const m = e.money;
       const smg = ['buzzer', 'thumper', 'buzzer'];
+      const r = Math.random();
       const opts = eco === 'partial' ? (m >= 2150 ? smg : [])
-        : m >= 4850 && Math.random() < .2 ? ['longshot'] : m >= 3350 ? ['lancer'] : m >= 1500 ? smg : [];
+        : m >= 4850 && r < .2 ? ['longshot'] : m >= 3950 && r < .45 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
       if (opts.length) this.buy(e, pick(opts));
     }
     this.buy(e, 'vest');
@@ -345,7 +348,7 @@ export class Game {
     let mx = c.mx, my = c.my; const ml = Math.hypot(mx, my);
     if (ml > 1) { mx /= ml; my /= ml; }
     if (acting) mx = my = 0;
-    const sp = RULES.speed * w.move * (e.blindT > 0 ? .8 : 1);
+    const sp = RULES.speed * w.move * (e.blindT > 0 ? .8 : 1) * (w.fireMove && e.sprayT < .25 ? w.fireMove : 1); // machine guns slow you while firing
     const k = Math.min(1, dt * 14);
     e.vx += (mx * sp - e.vx) * k; e.vy += (my * sp - e.vy) * k;
     e.x += e.vx * dt; e.y += e.vy * dt;
@@ -369,6 +372,13 @@ export class Game {
       const a = c.throwAng ?? e.ang; e.ang = a;
       this.throwNade(e, c.throw, c.power || 1, a);
     }
+    // the rest of a burst
+    if (e.burstQ > 0 && (e.burstT -= dt) <= 0) {
+      const sl = e.slots[e.cur], bw = WEAPONS[sl.id];
+      if (bw.burst && sl.mag > 0 && e.reloadT <= 0 && e.swapT <= 0) { this.shoot(e); e.burstQ--; e.burstT = bw.burstGap; } else e.burstQ = 0;
+    }
+    e.knifeT = (e.knifeT || 0) - dt;
+    if (c.knife) this.stab(e);
     if (c.fire) this.fire(e);
     else if (c.tap && this.fire(e)) c.tapDone = true; // a tap is exactly one shot
   }
@@ -390,7 +400,7 @@ export class Game {
   }
 
   fire(e) {
-    if (e.fireT > 0 || e.reloadT > 0 || e.swapT > 0) return false;
+    if (e.fireT > 0 || e.reloadT > 0 || e.swapT > 0 || e.burstQ > 0) return false;
     const slot = e.slots[e.cur], w = WEAPONS[slot.id];
     if (slot.mag <= 0) {
       if (this.startReload(e)) return true;
@@ -400,7 +410,15 @@ export class Game {
       if (other && (other.mag > 0 || other.res > 0)) { e.cur = 1 - e.cur; e.swapT = .3; this.emit('swap', { e }); }
       return true;
     }
-    slot.mag--; e.fireT = w.rate; e.recoil = 1; e.shots += w.pellets;
+    this.shoot(e);
+    e.fireT = w.rate;
+    if (w.burst && slot.mag > 0) { e.burstQ = w.burst - 1; e.burstT = w.burstGap; } // the rest of the burst follows on its own
+    return true;
+  }
+  // one round out of the barrel
+  shoot(e) {
+    const slot = e.slots[e.cur], w = WEAPONS[slot.id];
+    slot.mag--; e.recoil = 1; e.shots += w.pellets;
     const spread = w.spread * (1 + e.spray); // holding the trigger blooms; tapping stays accurate
     e.spray = Math.min(RULES.sprayMax, e.spray + w.kick); e.sprayT = 0;
     const ca = Math.cos(e.ang), sa = Math.sin(e.ang);
@@ -410,9 +428,33 @@ export class Game {
       const a = e.ang + (Math.random() - .5) * 2 * spread, s = w.speed * (w.pellets > 1 ? rand(.85, 1.1) : 1);
       this.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * s, vy: Math.sin(a) * s, team: e.team, owner: e, dmg: w.dmg, life: w.range / s, wid: slot.id });
     }
-    this.emit('shot', { e, wid: slot.id, x: mx, y: my });
-    if (slot.mag <= 0) this.startReload(e);
-    return true;
+    this.emit('shot', { e, wid: slot.id, x: mx, y: my, silent: !!w.silent });
+    // enemy bots hear loud gunfire and turn toward it (silenced guns don't give you away)
+    if (!w.silent) for (const o of this.ents) {
+      if (!o.alive || !o.ai || o.team === e.team || o.ai.target) continue;
+      if (Math.hypot(o.x - e.x, o.y - e.y) < RULES.hearing) { o.ai.alert = Math.atan2(e.y - o.y, e.x - o.x); o.ai.alertT = 0; }
+    }
+    if (slot.mag <= 0) { e.burstQ = 0; this.startReload(e); }
+  }
+
+  // ---------- knife ----------
+  stab(e) {
+    if (e.knifeT > 0) return;
+    const K = RULES.knife; e.knifeT = K.cooldown;
+    let victim = null, vd = 1e9;
+    for (const o of this.ents) {
+      if (!o.alive || o.team === e.team) continue;
+      const dx = o.x - e.x, dy = o.y - e.y, d = Math.hypot(dx, dy);
+      if (d > K.range + o.r || Math.abs(angDiff(Math.atan2(dy, dx), e.ang)) > K.arc || !los(e.x, e.y, o.x, o.y)) continue;
+      if (d < vd) { vd = d; victim = o; }
+    }
+    let back = false;
+    if (victim) {
+      // from behind = the victim is facing roughly the same way the knife is travelling
+      back = Math.abs(angDiff(victim.ang, Math.atan2(victim.y - e.y, victim.x - e.x))) < 1.15;
+      this.hurt(victim, back ? 999 : K.dmg, e, 'knife', victim.x - e.x, victim.y - e.y);
+    }
+    this.emit('stab', { e, hit: victim, back });
   }
 
   collide(e) {

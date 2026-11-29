@@ -54,12 +54,17 @@ export const sfx = {
   },
   shot(wid, vol = 1) {
     if (vol < .03) return;
-    if (wid === 'pip') { tone('square', 620, 160, .09, .16 * vol); noise(.07, .22 * vol, 3200); }
+    if (wid === 'whisper') { noise(.06, .14 * vol, 2400, 1.2, 'bandpass'); tone('sine', 380, 220, .05, .05 * vol); }
+    else if (wid === 'triad') { tone('sawtooth', 380, 90, .08, .15 * vol); noise(.08, .28 * vol, 2800); }
+    else if (wid === 'hammer') { tone('square', 260, 70, .09, .17 * vol); noise(.09, .34 * vol, 1700); }
+    else if (wid === 'pip') { tone('square', 620, 160, .09, .16 * vol); noise(.07, .22 * vol, 3200); }
     else if (wid === 'buzzer') { tone('sawtooth', 480, 140, .06, .12 * vol); noise(.05, .2 * vol, 4200); }
     else if (wid === 'thumper') { tone('square', 200, 50, .2, .25 * vol); noise(.22, .5 * vol, 1400); }
     else if (wid === 'lancer') { tone('sawtooth', 340, 80, .1, .18 * vol); noise(.1, .32 * vol, 2600); }
     else { tone('square', 260, 40, .35, .3 * vol); noise(.4, .55 * vol, 1800); tone('sine', 1800, 300, .3, .08 * vol); }
   },
+  slash(vol = 1) { noise(.12, .3 * vol, 3500, 1.5, 'bandpass'); },
+  stab(vol = 1) { noise(.05, .35 * vol, 1200, 1, 'lowpass'); tone('triangle', 300, 120, .1, .25 * vol); },
   hit(vol = 1) { tone('triangle', 900, 500, .06, .2 * vol); },
   hurt() { tone('square', 180, 90, .14, .25); noise(.1, .2, 900); },
   kill(vol = 1) { tone('square', 520, 120, .22, .2 * vol); tone('triangle', 780, 1560, .12, .16 * vol, .05); },
