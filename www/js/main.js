@@ -1,6 +1,7 @@
 // Flash Attack — app shell: loop, menus, buy screen, event wiring
 import { WEAPONS, ITEMS, RULES } from './config.js';
-import { Game, angDiff, rand } from './game.js';
+import { Game, angDiff, rand, raycast } from './game.js';
+import { TILE } from './config.js';
 import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
 import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled } from './audio.js';
@@ -34,6 +35,9 @@ function layoutButtons() {
   place('b-reload', 4, -114);
   place('b-swap', 80, -86);
   place('b-knife', 80, -170);
+  // PING sits just under the minimap
+  const pb = $('b-ping'), ps = Math.round(46 * u);
+  Object.assign(pb.style, { width: ps + 'px', height: ps + 'px', left: (10 * u + ui.safeLeft) + 'px', top: (10 * u + ui.safeTop + 36 * Math.min(150 * u / 64, 3.2 * u) + 12 * u) + 'px', right: 'auto', bottom: 'auto' });
 }
 
 function resize() {
@@ -109,6 +113,7 @@ function onEvent(type, d) {
       if (d.hit && d.back && (e === p || d.hit === p)) R.text(d.hit.x, d.hit.y - 50, 'BACKSTAB!', '#ff4d6a', 28);
       break;
     }
+    case 'ping': if (d.team === p.team) sfx.ping(d.type); break;
     case 'reload': if (d.e === p) sfx.reload(); break;
     case 'dry': if (d.e === p) sfx.deny(); break;
     case 'pickup_gun': if (d.e === p) { sfx.reload(); R.text(p.x, p.y - 60, WEAPONS[d.id].name.toUpperCase(), '#fff36b', 22); } break;
@@ -289,6 +294,22 @@ for (const b of document.querySelectorAll('.tog')) b.addEventListener('click', (
 $('open-settings').addEventListener('click', () => { unlock(); sfx.click(); $('settings').classList.remove('hidden'); });
 $('settings-close').addEventListener('click', () => { sfx.click(); $('settings').classList.add('hidden'); });
 
+// ---------- callouts ----------
+function pingAhead() {
+  const g = game; if (!g || !g.player.alive || g.phase === 'vote' || g.phase === 'buy') return;
+  const p = g.player, dx = Math.cos(p.ang), dy = Math.sin(p.ang);
+  const d = Math.max(40, raycast(p.x, p.y, dx, dy, 650) - 20);
+  g.ping(p, p.x + dx * d, p.y + dy * d);
+}
+$('b-ping').addEventListener('touchstart', e => { e.preventDefault(); pingAhead(); }, { passive: false });
+$('b-ping').addEventListener('mousedown', e => { e.preventDefault(); pingAhead(); });
+input.minimapTap = (x, y) => {
+  const m = R.miniRect, g = game;
+  if (!m || !g || x < m.x || y < m.y || x > m.x + m.w || y > m.y + m.h) return false;
+  if (g.player.alive && g.phase !== 'vote' && g.phase !== 'buy') g.ping(g.player, (x - m.x) / m.ms * TILE, (y - m.y) / m.ms * TILE);
+  return true;
+};
+
 // ---------- difficulty ----------
 function showDiff() { $('diff').innerHTML = `ENEMY BOTS: <b>${(DIFFICULTY[S.difficulty] || DIFFICULTY.normal).name.toUpperCase()}</b> ▸`; }
 $('diff').addEventListener('click', () => {
@@ -321,6 +342,7 @@ for (const b of document.querySelectorAll('[data-press]')) {
 input.onKey = k => {
   if (k === 'b' && game && game.phase === 'buy') openBuy(!buyOpen);
   if (k === 'm') $('b-mute').click();
+  if (k === 'z') pingAhead();
   // vote from the keyboard: 1-3 economy, 4 onward tactic
   if (game && game.phase === 'vote' && /^[1-9]$/.test(k)) {
     const n = +k;

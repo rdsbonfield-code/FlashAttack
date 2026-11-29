@@ -436,7 +436,7 @@ export class Renderer {
     let x = W / 2 + Math.cos(a) * t;
     let y = H / 2 + Math.sin(a) * t + 8 * u;
     const fh = this.fireHome; // keep arrows clear of the right-thumb buttons
-    if (fh && x > fh.x - 200 * u && y > fh.y - 205 * u) x = fh.x - 215 * u; // slide left, out of the button cluster
+    if (fh && x > fh.x - 200 * u && y > fh.y - 232 * u) x = fh.x - 215 * u; // slide left, out of the button cluster
     c.save(); c.translate(x, y);
     c.save(); c.rotate(a); c.fillStyle = color; c.strokeStyle = INK; c.lineWidth = 3 * u; c.lineJoin = 'round';
     c.beginPath(); c.moveTo(30 * u, 0); c.lineTo(16 * u, -11 * u); c.lineTo(16 * u, 11 * u); c.closePath(); c.fill(); c.stroke(); c.restore();
@@ -494,6 +494,7 @@ export class Renderer {
 
     // minimap
     const ms = Math.min(150 * u / MW, 3.2 * u), mx = 10 * u + (ui.safeLeft || 0), my = 10 * u + sat, mw = MW * ms, mh = MH * ms;
+    this.miniRect = { x: mx, y: my, w: mw, h: mh, ms };
     c.fillStyle = INK; rr(c, mx - 4 * u, my - 4 * u, mw + 8 * u, mh + 8 * u, 8 * u); c.fill();
     c.globalAlpha = .92; c.drawImage(this.mini, mx, my, mw, mh); c.globalAlpha = 1;
     const dot = (e, col, r) => { c.beginPath(); c.arc(mx + e.x / TILE * ms, my + e.y / TILE * ms, r * u, 0, 7); c.fillStyle = col; c.fill(); c.lineWidth = 1.5 * u; c.strokeStyle = INK; c.stroke(); };
@@ -504,6 +505,7 @@ export class Renderer {
       if (e.team === p.team) dot(e, e === p ? '#fff36b' : TEAM[0].main, e === p ? 4 : 3);
       else if ((this.vis.get(e.id) || 0) > .5) dot(e, TEAM[1].main, 3);
     }
+    for (const pg of g.pings) if (pg.team === p.team && Math.sin(this.t * 10) > -.3) dot(pg, pg.type === 'enemy' ? '#ff4d6a' : pg.type === 'site' ? '#ffb020' : '#3fd0ff', 4.5);
 
     // kill feed
     let fy = 14 * u + sat;
@@ -545,6 +547,25 @@ export class Renderer {
       }
       if (e !== p) this.txt('SPECTATING ' + e.name.toUpperCase(), cx, H - 62 * u, 14 * u, '#fff36b');
       else if (b.carrier === p && g.phase !== 'end') this.txt('YOU HAVE THE CHARGE', cx, H - 58 * u, 13 * u, '#ffd23f', 'center', .3);
+    }
+
+    // callouts from your team: a pin with a label, pulsing ring, and an arrow at the screen edge if it's off screen
+    for (const pg of g.pings) {
+      if (pg.team !== p.team) continue;
+      const col = pg.type === 'enemy' ? '#ff4d6a' : pg.type === 'site' ? '#ffb020' : '#3fd0ff';
+      const atk = g.role(p) === 'atk';
+      const label = pg.type === 'enemy' ? 'ENEMY' : pg.type === 'site' ? (atk ? 'GO ' : 'ROTATE ') + pg.site : 'CHECK HERE';
+      const sx = ox + pg.x * this.scale, sy = oy + pg.y * this.scale, al = Math.min(1, pg.t / .5, (pg.max - pg.t) / .15);
+      if (sx < -20 || sy < -20 || sx > W + 20 || sy > H + 20) { this.edgeArrow(pg.x, pg.y, ox, oy, pg.type === 'site' ? pg.site : '!', col); continue; }
+      c.globalAlpha = al;
+      const ring = ((pg.max - pg.t) * 1.6) % 1;
+      c.strokeStyle = col; c.lineWidth = 4 * u * (1 - ring); c.beginPath(); c.arc(sx, sy, (10 + ring * 34) * u, 0, 7); c.stroke();
+      const bob = Math.sin(this.t * 6) * 3 * u, py = sy - 30 * u + bob;
+      c.fillStyle = col; c.strokeStyle = INK; c.lineWidth = 3.5 * u; c.beginPath();
+      c.moveTo(sx, sy - 6 * u + bob); c.lineTo(sx - 12 * u, py); c.lineTo(sx, py - 12 * u); c.lineTo(sx + 12 * u, py); c.closePath(); c.fill(); c.stroke();
+      this.txt(label, sx, py - 24 * u, 13 * u, col, 'center', .3);
+      if (pg.by !== p) this.txt(pg.by.name, sx, py - 40 * u, 10 * u, '#fff', 'center', .3);
+      c.globalAlpha = 1;
     }
 
     // damage direction: red arcs around you pointing at whoever hurt you

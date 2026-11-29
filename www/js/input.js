@@ -25,7 +25,7 @@ export class Input {
     this.nade = null;        // grenade button currently held
     this.nadeThrow = null;   // grenade throw waiting to happen
     this.lastCtrl = null;
-    this.pressed = { reload: false, swap: false, flash: false, frag: false, molly: false, smoke: false, knife: false }; this.actionHeld = false;
+    this.pressed = { reload: false, swap: false, flash: false, frag: false, molly: false, smoke: false, knife: false, ping: false }; this.actionHeld = false;
 
     const opt = { passive: false };
     canvas.addEventListener('touchstart', e => this.onTouch(e, 0), opt);
@@ -33,13 +33,13 @@ export class Input {
     canvas.addEventListener('touchend', e => this.onTouch(e, 2), opt);
     canvas.addEventListener('touchcancel', e => this.onTouch(e, 2), opt);
     canvas.addEventListener('mousemove', e => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.used = true; });
-    canvas.addEventListener('mousedown', e => { if (e.button === 0) this.mouse.down = true; this.mouse.used = true; });
+    canvas.addEventListener('mousedown', e => { if (this.minimapTap && this.minimapTap(e.clientX, e.clientY)) return; if (e.button === 0) this.mouse.down = true; this.mouse.used = true; });
     window.addEventListener('mouseup', () => { this.mouse.down = false; });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('keydown', e => {
       const k = e.key.toLowerCase(); if (this.keys[k]) return; this.keys[k] = true;
       if (k === 'r') this.pressed.reload = true; if (k === 'e') this.actionPress = true; if (k === 'q') this.pressed.swap = true;
-      if (k === 'f') this.pressed.flash = true; if (k === 'g') this.pressed.frag = true; if (k === 'h') this.pressed.molly = true; if (k === 'c') this.pressed.smoke = true; if (k === 'v') this.pressed.knife = true;
+      if (k === 'f') this.pressed.flash = true; if (k === 'g') this.pressed.frag = true; if (k === 'h') this.pressed.molly = true; if (k === 'c') this.pressed.smoke = true; if (k === 'v') this.pressed.knife = true; if (k === 'z') this.pressed.ping = true;
       if (this.onKey) this.onKey(k);
     });
     window.addEventListener('keyup', e => { this.keys[e.key.toLowerCase()] = false; });
@@ -51,6 +51,7 @@ export class Input {
     const now = performance.now(), R = this.radius;
     for (const t of e.changedTouches) {
       if (phase === 0) {
+        if (this.minimapTap && this.minimapTap(t.clientX, t.clientY)) continue; // tapped the minimap: that's a ping
         const s = t.clientX < window.innerWidth / 2 ? this.move : this.aim;
         if (s.on) continue;
         Object.assign(s, { on: true, id: t.identifier, ox: t.clientX, oy: t.clientY, dx: 0, dy: 0, hot: false, t0: now, moved: 0 });

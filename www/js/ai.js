@@ -183,6 +183,15 @@ function postSpots(g) {
 
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
+  // a teammate pinged a spot and asked this bot to check it
+  if (ai.pingGoal) {
+    const pg = ai.pingGoal;
+    if (g.time > pg.until || b.state === 'planted') ai.pingGoal = null;
+    else {
+      if (Math.hypot(pg.x - e.x, pg.y - e.y) < 70) pg.until = Math.min(pg.until, g.time + 3); // look around, then carry on
+      return { x: pg.x, y: pg.y, mode: 'ping' };
+    }
+  }
   // grab a better gun first, unless carrying the charge or racing a planted one
   if (!ai.target && b.carrier !== e && !(b.state === 'planted' && (role === 'def' || b.t < 15))) {
     const loot = lootFor(g, e);
@@ -331,6 +340,7 @@ function think(g, e, dt) {
       if (!g.canSee(e.x, e.y, o.x, o.y)) continue;
       bd = d; best = o;
     }
+    if (best && best !== ai.target && !ai.target) g.botCallout(e, best);
     if (best !== ai.target) { if (best) ai.react = (rand(.22, .5) + (w.rate > 1 ? .15 : 0)) / ai.skill * (Math.hypot(e.vx, e.vy) < 60 ? .55 : 1.15); ai.target = best; } // holding an angle beats running into it
     if (best) {
       ai.lastSeen = { x: best.x, y: best.y }; ai.lastSeenT = 3.5;

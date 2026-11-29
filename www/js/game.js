@@ -77,7 +77,7 @@ export function topUp(sl) { const take = Math.min(WEAPONS[sl.id].mag - sl.mag, s
 export class Game {
   constructor(emit) {
     this.emit = emit || (() => {});
-    this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = []; this.drops = [];
+    this.ents = []; this.bullets = []; this.nades = []; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0];
     this.score = [0, 0]; this.round = 0; this.lossStreak = [0, 0];
     this.deathLog = []; this.history = []; this.danger = null;
     this.atkTeam = 0; this.phase = 'menu'; this.timer = 0; this.time = 0;
@@ -125,7 +125,7 @@ export class Game {
 
   newRound() {
     this.round++;
-    this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = [];
+    this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0];
     this.intel = null; this.retake = false; this.claimed = new Set();
     this.clutch = [null, null]; this.planter = null; this.defuser = null;
     for (const e of this.ents) { e.rk = 0; e.rdmg = 0; }
@@ -300,6 +300,7 @@ export class Game {
     this.stepNades(dt);
     this.stepFires(dt);
     this.stepSmokes(dt);
+    for (let i = this.pings.length - 1; i >= 0; i--) if ((this.pings[i].t -= dt) <= 0) this.pings.splice(i, 1);
     this.stepBomb(dt);
 
     if (this.phase === 'live') this.checkWin();
@@ -602,6 +603,63 @@ export class Game {
     for (const e of this.ents) if (e.ai) e.ai.repathT = 0; // bots re-route around it
     this.emit('ignite', f);
   }
+  // ---------- callouts ----------
+  // Ping a spot for your team. What it means depends on what's there:
+  // an enemy you can see -> 'enemy'; a bomb site -> 'site' (go there / rotate there); anything else -> 'spot'.
+  ping(e, x, y, quiet = false) {
+    if (!e.alive || (e.pingT && this.time < e.pingT)) return null;
+    e.pingT = this.time + (e.ai ? 1.5 : .6);
+    // a ping inside a wall (easy to do on the minimap) snaps to the nearest floor tile
+    { const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+      if (solid(tx, ty)) { let bd = 1e9;
+        for (let yy = ty - 3; yy <= ty + 3; yy++) for (let xx = tx - 3; xx <= tx + 3; xx++) {
+          const d = Math.hypot(xx - tx, yy - ty); if (!solid(xx, yy) && d < bd) { bd = d; x = (xx + .5) * TILE; y = (yy + .5) * TILE; } } } }
+    let type = 'spot', site = null, target = null, best = 150;
+    for (const o of this.ents) {
+      if (!o.alive || o.team === e.team) continue;
+      const d = Math.hypot(o.x - x, o.y - y);
+      if (d < best && this.ents.some(m => m.alive && m.team === e.team && this.canSee(m.x, m.y, o.x, o.y))) { best = d; target = o; }
+    }
+    if (target) { type = 'enemy'; x = target.x; y = target.y; }
+    else {
+      site = siteAt(x, y) || Object.values(SITES).find(s => Math.hypot(s.cx - x, s.cy - y) < 380)?.id || null;
+      if (site) { type = 'site'; x = SITES[site].cx; y = SITES[site].cy; }
+    }
+    const p = { x, y, type, site, team: e.team, by: e, t: type === 'enemy' ? 3.5 : 5, max: type === 'enemy' ? 3.5 : 5 };
+    this.pings = this.pings.filter(q => !(q.team === e.team && q.by === e)); // one ping per player at a time
+    this.pings.push(p);
+    if (!quiet) this.reactToPing(p);
+    this.emit('ping', p);
+    return p;
+  }
+  // teammate bots act on a callout
+  reactToPing(p) {
+    const bots = this.ents.filter(o => o.alive && o.ai && o.team === p.team && o !== p.by);
+    if (p.type === 'enemy') {
+      for (const o of bots) if (!o.ai.target && Math.hypot(o.x - p.x, o.y - p.y) < 1100) {
+        o.ai.lastSeen = { x: p.x, y: p.y }; o.ai.lastSeenT = 3; o.ai.alert = Math.atan2(p.y - o.y, p.x - o.x); o.ai.alertT = 0;
+      }
+    } else if (p.type === 'site') {
+      if (this.role({ team: p.team }) === 'atk' && this.bomb.state !== 'planted') {
+        // raiders: the whole team switches to that site
+        this.plan.site = p.site; this.plan.fakeOn = false; this.plan.tac = 'push' + p.site;
+        if (this.teamPlan[p.team]) this.teamPlan[p.team].tac = 'push' + p.site;
+        for (const o of bots) { o.ai.group = null; o.ai.path = null; }
+      } else if (this.role({ team: p.team }) === 'def' && this.bomb.state !== 'planted') this.intel = p.site; // guards: rotate there
+    } else {
+      // a plain spot: the closest free teammate goes to check it
+      let pick = null, bd = 1e9;
+      for (const o of bots) { if (this.bomb.carrier === o) continue; const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < bd) { bd = d; pick = o; } }
+      if (pick) { pick.ai.pingGoal = { x: p.x, y: p.y, until: this.time + 14 }; pick.ai.path = null; p.ack = pick; }
+    }
+  }
+  // bots call out enemies they spot (at most one callout per team every 1.5s)
+  botCallout(e, target) {
+    if (this.time < this.botPingT[e.team]) return;
+    this.botPingT[e.team] = this.time + 1.5;
+    this.ping(e, target.x, target.y);
+  }
+
   // ---------- smoke ----------
   popSmoke(n) {
     const s = { x: n.x, y: n.y, r: RULES.smokeRadius, t: RULES.smokeTime, max: RULES.smokeTime, seed: Math.random() * 100, owner: n.owner };
