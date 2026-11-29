@@ -364,7 +364,7 @@ export class Renderer {
     if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
     if (!af && !away) gun();
     // hats sit on the helmet
-    if (e.skin && e.skin !== 'none') { c.save(); c.translate(0, oy - 20); c.rotate(e.ang); c.scale(.72, .72); this.skin(e.skin, alpha); c.restore(); }
+    if (e.skin && e.skin !== 'none') { const hx = (fr.head[0] - fr.s / 2) * S, hy = (fr.head[1] - fr.s / 2) * S + oy + 9; c.save(); c.translate(hx, hy); c.rotate(e.ang); c.scale(.72, .72); this.skin(e.skin, alpha); c.restore(); }
     // the charge on your back
     if (g.bomb.state === 'carried' && g.bomb.carrier === e) {
       c.save(); c.translate(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 6); item(c, 'charge', 24); c.restore();

@@ -1,6 +1,6 @@
 // Flash Attack — the Pixel graphics pack (art made with PixelLab): loads www/assets/px and draws with it
 const BASE = 'assets/px/';
-export const PX = { ready: false, pack: null, img: {}, white: {}, mask: {}, gun: {}, gunMask: {} };
+export const PX = { ready: false, pack: null, img: {}, white: {}, mask: {}, gun: {}, gunMask: {}, head: {} };
 
 function load(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }); }
 // a white silhouette of an image, for hit flashes
@@ -19,6 +19,20 @@ function teamMask(img, red) {
   k.putImageData(d, 0, 0); return c;
 }
 // armed troopers hold a lime-green key-coloured gun: recolour it to gunmetal, and keep a mask of it for tints and skins
+// where the top of the helmet is in every frame of an atlas (so hats ride on the head as it bobs and turns):
+// per cell, [centre x, top y] in sprite pixels
+function headAnchors(img, S) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const k = c.getContext('2d'); k.drawImage(img, 0, 0);
+  const d = k.getImageData(0, 0, c.width, c.height).data, cols = img.width / S, rows = img.height / S, out = new Float32Array(cols * rows * 2);
+  for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+    let top = -1, sx = 0, n = 0;
+    for (let y = 0; y < S && top < 0; y++) { let cnt = 0; for (let x = 0; x < S; x++) if (d[((r * S + y) * c.width + q * S + x) * 4 + 3] > 0) cnt++; if (cnt >= 4) top = y; }
+    if (top < 0) top = 8;
+    for (let y = top; y < Math.min(S, top + 7); y++) for (let x = 0; x < S; x++) if (d[((r * S + y) * c.width + q * S + x) * 4 + 3] > 0) { sx += x; n++; }
+    const i = (r * cols + q) * 2; out[i] = n ? sx / n : S / 2; out[i + 1] = top;
+  }
+  return out;
+}
 function keyGun(img) {
   const mk = () => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; return c; };
   const out = mk(), mask = mk(), k = out.getContext('2d'), m = mask.getContext('2d');
@@ -32,7 +46,7 @@ function keyGun(img) {
   }
   k.putImageData(d, 0, 0); m.putImageData(md, 0, 0); return [out, mask];
 }
-export const GUN_POSE = { pip: 'pistol', whisper: 'pistol' }; // everything else is held like a rifle
+export const GUN_POSE = { pip: 'pistol', whisper: 'pistol', buzzer: 'smg', thumper: 'shotgun', longshot: 'sniper', hammer: 'heavy' }; // lancer and triad: rifle (also the fallback)
 export async function loadPx() {
   try {
     const pack = await (await fetch(BASE + 'pack.json?t=' + Date.now(), { cache: 'no-store' })).json();
@@ -46,6 +60,8 @@ export async function loadPx() {
       const [img, mask] = keyGun(PX.img[a.file]); PX.gun[a.file] = img; PX.gunMask[a.file] = mask;
       PX.white[a.file] = silhouette(img); PX.mask[a.file] = teamMask(img, team === 'red');
     }
+    for (const ch of Object.values(pack.chars)) PX.head[ch.file] = headAnchors(PX.img[ch.file], ch.size);
+    for (const team of Object.values(pack.armed || {})) for (const a of Object.values(team)) PX.head[a.file] = headAnchors(PX.img[a.file], a.size);
     PX.pack = pack; PX.ready = true;
   } catch (e) { console.warn('pixel pack unavailable, using classic graphics', e); }
   return PX.ready;
@@ -84,7 +100,7 @@ export function animLen(team, anim) { const a = PX.pack.chars[team ? 'red' : 'bl
 export function trooperFrame(team, ang, anim, f) {
   const ch = PX.pack.chars[team ? 'red' : 'blue'], a = ch.anims[anim] && ch.anims[anim].real ? ch.anims[anim] : ch.anims.idle;
   const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
-  return { img: PX.img[ch.file], white: PX.white[ch.file], mask: PX.mask[ch.file], s: ch.size, sx: (Math.floor(f) % a.n) * ch.size, sy: (a.row + dir) * ch.size, dir };
+  return { head: headAt(ch.file, ch.size, Math.floor(f) % a.n, a.row + dir), img: PX.img[ch.file], white: PX.white[ch.file], mask: PX.mask[ch.file], s: ch.size, sx: (Math.floor(f) % a.n) * ch.size, sy: (a.row + dir) * ch.size, dir };
 }
 
 // paint the map's ground, walls and water from the wang tilesets (a dual grid: each drawn tile sits on a
@@ -118,5 +134,9 @@ export function armedFrame(team, wid, ang, anim, f) {
   const a = set[GUN_POSE[wid] || 'rifle'] || set.rifle || set.pistol; if (!a) return null;
   let m = a.anims[anim]; if (!m || !m.real) { m = a.anims.idle; f = 0; } if (!m) return null;
   const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
-  return { img: PX.gun[a.file], white: PX.white[a.file], mask: PX.mask[a.file], gun: PX.gunMask[a.file], s: a.size, sx: (Math.floor(f) % m.n) * a.size, sy: (m.row + dir) * a.size, dir };
+  return { head: headAt(a.file, a.size, Math.floor(f) % m.n, m.row + dir), img: PX.gun[a.file], white: PX.white[a.file], mask: PX.mask[a.file], gun: PX.gunMask[a.file], s: a.size, sx: (Math.floor(f) % m.n) * a.size, sy: (m.row + dir) * a.size, dir };
+}
+function headAt(file, S, col, row) {
+  const h = PX.head[file], cols = PX.img[file].width / S; if (!h) return [S / 2, 8];
+  const i = (row * cols + col) * 2; return [h[i], h[i + 1]];
 }
