@@ -107,7 +107,7 @@ export class Game {
         // match stats
         shots: 0, hits: 0, dmg: 0, utilDmg: 0, blinds: 0, clutches: 0, mvps: 0, rk: 0, rdmg: 0,
         plants: 0, defuses: 0, ninjas: 0, fakes: 0, backstabs: 0, crits: 0, wkills: {},
-        ...(() => { const l = isPlayer && opts.look ? opts.look : randomLook(); return { skin: l.hat, suit: l.suit, wrap: l.wrap, fx: l.fx }; })(),
+        ...(() => { const l = isPlayer && opts.look ? opts.look : randomLook(); return { skin: l.hat, suit: l.suit, wrap: l.wrap, fx: l.fx, gunSkins: l.guns || {} }; })(),
       };
       this.ents.push(e);
     }

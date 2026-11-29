@@ -170,7 +170,7 @@ export class Renderer {
     for (const s of [-1, 1]) { c.beginPath(); c.ellipse(sw * s * moving - 2, s * 11, 9, 6.5, 0, 0, 7); c.fill(); c.stroke(); }
     // weapon
     const rc = e.recoil * 6, gl = w.len, big = gl > 30;
-    this.wrapFill(e.wrap, 12 - rc, 3, gl + 6); rr(c, 12 - rc, 3, gl + 6, big ? 9 : 8, 3); c.fill(); c.stroke(); c.shadowBlur = 0;
+    this.wrapFill((e.gunSkins && e.gunSkins[e.slots[e.cur].id]) || e.wrap, 12 - rc, 3, gl + 6); rr(c, 12 - rc, 3, gl + 6, big ? 9 : 8, 3); c.fill(); c.stroke(); c.shadowBlur = 0;
     c.fillStyle = tc.light; c.fillRect(18 - rc, 5, Math.min(12, gl * .4), 3);
     if (w.pellets > 1) { c.fillStyle = '#39344f'; rr(c, gl + 8 - rc, 1, 9, 13, 3); c.fill(); c.stroke(); }
     if (gl > 44) { c.fillStyle = '#86e9ff'; c.beginPath(); c.arc(26 - rc, 7.5, 5, 0, 7); c.fill(); c.stroke(); }
@@ -310,6 +310,10 @@ export class Renderer {
         ice: () => { k.fillStyle = '#9fe8ff'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#e8fbff'; k.fillRect(0, 0, 12, 3); k.fillRect(3, 7, 4, 2); },
         candy: () => { k.fillStyle = '#fff'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#ff4d6a'; k.beginPath(); k.moveTo(0, 0); k.lineTo(5, 0); k.lineTo(12, 7); k.lineTo(12, 12); k.closePath(); k.fill(); },
         carbon: () => { k.fillStyle = '#1d1b24'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#34313f'; k.fillRect(0, 0, 6, 6); k.fillRect(6, 6, 6, 6); },
+        tiger: () => { k.fillStyle = '#ff9d2e'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#1a1333'; k.beginPath(); k.moveTo(2, 0); k.lineTo(5, 0); k.lineTo(3, 12); k.lineTo(1, 12); k.fill(); k.beginPath(); k.moveTo(8, 0); k.lineTo(10, 0); k.lineTo(9, 7); k.lineTo(7, 7); k.fill(); },
+        digital: () => { k.fillStyle = '#5a8fd6'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#2c4f8a'; k.fillRect(0, 0, 4, 4); k.fillRect(6, 4, 4, 4); k.fillRect(2, 8, 4, 4); k.fillStyle = '#a8d0ff'; k.fillRect(8, 0, 4, 2); k.fillRect(0, 6, 2, 2); },
+        royal: () => { k.fillStyle = '#5b2a9e'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#ffd23f'; k.fillRect(0, 5, 12, 2); k.fillStyle = '#7d4bd0'; k.fillRect(0, 0, 12, 2); },
+        bubble: () => { k.fillStyle = '#ff9ab1'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#fff'; k.beginPath(); k.arc(3, 3, 1.6, 0, 7); k.arc(9, 8, 1.6, 0, 7); k.fill(); },
         lava: () => { k.fillStyle = '#3a1a14'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#ff5a1f'; k.fillRect(2, 3, 6, 3); k.fillStyle = '#ffd23f'; k.fillRect(4, 4, 2, 1); k.fillStyle = '#ff5a1f'; k.fillRect(8, 8, 3, 3); } };
       (draw[id] || draw.carbon)(); pat[id] = c.createPattern(t, 'repeat');
     }
@@ -329,13 +333,27 @@ export class Renderer {
         for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28, s = rnd(220, 320); this.add({ x: cx, y: cy, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: col, size: 5, life: .7, drag: 3 }); } }
     }
   }
+  // a big close-up of one gun in a given skin (shop / collection cards for gun skins)
+  gunPreview(canvas, wid, style) {
+    const old = this.c; this.c = canvas.getContext('2d');
+    const c = this.c, w = WEAPONS[wid] || WEAPONS.lancer, L = w.len + 10;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
+    const k = canvas.width * .78 / L; c.translate(canvas.width / 2, canvas.height / 2); c.rotate(-.35); c.scale(k, k);
+    c.lineWidth = 3.2; c.strokeStyle = INK; c.lineJoin = 'round';
+    this.wrapFill(style, -L / 2, -6, L); rr(c, -L / 2, -6, L, 12, 4); c.fill(); c.stroke(); c.shadowBlur = 0;
+    c.fillStyle = '#39344f'; rr(c, -L / 2 + 4, 4, 9, 10, 3); c.fill(); c.stroke(); // grip
+    if (w.pellets > 1) { c.fillStyle = '#39344f'; rr(c, L / 2 - 6, -8, 9, 16, 3); c.fill(); c.stroke(); }
+    if (w.len > 44) { c.fillStyle = '#86e9ff'; c.beginPath(); c.arc(-2, -9, 5, 0, 7); c.fill(); c.stroke(); }
+    c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(-L / 2 + 3, -4, L - 6, 2);
+    this.c = old;
+  }
   // draw a trooper into another canvas (menus, shop, collection)
-  preview(canvas, look, team = 0, ang = -.5) {
+  preview(canvas, look, team = 0, ang = -.5, wid = 'lancer') {
     if (typeof look === 'string') look = { hat: look };
     const old = this.c; this.c = canvas.getContext('2d');
     const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
     c.translate(canvas.width / 2, canvas.height / 2); c.scale(canvas.width / 118, canvas.width / 118); // room for the gun as it turns
-    const e = { x: 0, y: 0, ang, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, team, skin: look.hat, suit: look.suit, wrap: look.wrap, slots: [{ id: 'lancer' }], cur: 0 };
+    const e = { x: 0, y: 0, ang, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, team, skin: look.hat, suit: look.suit, wrap: look.wrap, gunSkins: look.guns || {}, slots: [{ id: wid }], cur: 0 };
     this.trooper(e, { bomb: {} }, 1, true, true);
     this.c = old;
   }
