@@ -105,6 +105,7 @@ export class Game {
         hitT: 0, recoil: 0, walk: 0, ai: isPlayer ? null : {},
         // match stats
         shots: 0, hits: 0, dmg: 0, utilDmg: 0, blinds: 0, clutches: 0, mvps: 0, rk: 0, rdmg: 0,
+        plants: 0, defuses: 0, ninjas: 0, fakes: 0, backstabs: 0, crits: 0, wkills: {},
         skin: isPlayer ? (opts.skin || 'none') : (Math.random() < .35 ? 'none' : pick(SKINS.slice(1)).id),
       };
       this.ents.push(e);
@@ -345,12 +346,24 @@ export class Game {
       if (this.canPlant(e)) acting = 'plant'; else if (this.canDefuse(e)) acting = 'defuse';
     }
     if (acting) {
-      if (e.acting !== acting) { e.acting = acting; e.actT = 0; this.emit('actstart', { e, acting }); }
+      if (e.acting !== acting) {
+        e.acting = acting; e.actT = 0; this.emit('actstart', { e, acting });
+        // a defuse makes noise: nearby raider bots that aren't busy fighting come to check the charge
+        if (acting === 'defuse') for (const o of this.ents) {
+          if (!o.alive || !o.ai || o.team === e.team || o.ai.target) continue;
+          if (Math.hypot(o.x - this.bomb.x, o.y - this.bomb.y) > RULES.defuseHearing) continue;
+          o.ai.heardDefuse = this.time; o.ai.alert = Math.atan2(this.bomb.y - o.y, this.bomb.x - o.x); o.ai.alertT = 0;
+          o.ai.lastSeen = { x: this.bomb.x, y: this.bomb.y }; o.ai.lastSeenT = 2.5;
+        }
+      }
       e.actT += dt;
       const need = acting === 'plant' ? RULES.plantTime : RULES.defuseTime / (e.kit ? 2 : 1);
       e.actNeed = need;
       if (e.actT >= need) { acting === 'plant' ? this.plant(e) : this.defuse(e); e.acting = null; e.actT = 0; }
-    } else { e.acting = null; e.actT = 0; }
+    } else {
+      if (e.acting === 'defuse' && e.actT > .15 && e.actT < (e.actNeed || RULES.defuseTime)) e.fakes++; // let go early: a fake
+      e.acting = null; e.actT = 0;
+    }
 
     // movement
     let mx = c.mx, my = c.my; const ml = Math.hypot(mx, my);
@@ -469,6 +482,7 @@ export class Game {
     if (victim) {
       // from behind = the victim is facing roughly the same way the knife is travelling
       back = Math.abs(angDiff(victim.ang, Math.atan2(victim.y - e.y, victim.x - e.x))) < 1.15;
+      if (back) e.backstabs++;
       this.hurt(victim, back ? 999 : K.dmg, e, 'knife', victim.x - e.x, victim.y - e.y);
     }
     this.emit('stab', { e, hit: victim, back });
@@ -517,6 +531,7 @@ export class Game {
             // how far the bullet's line passes from the target's centre decides a crit
             const v = Math.hypot(b.vx, b.vy) || 1, perp = Math.abs(dx * b.vy - dy * b.vx) / v;
             const crit = perp < RULES.critDist && !WEAPONS[b.wid].noCrit; // the sniper is already a near one-shot
+            if (crit && b.owner) b.owner.crits++;
             this.hurt(e, b.dmg * (crit ? RULES.critMult : 1), b.owner, b.wid, b.vx, b.vy, crit);
             dead = true; break;
           }
@@ -550,7 +565,7 @@ export class Game {
     e.alive = false; e.hp = 0; e.deaths++; e.acting = null; e.actT = 0;
     this.deathLog.push({ team: e.team, x: e.x, y: e.y, round: this.round }); // bots learn from where they died
     if (e.slots[0]) { this.dropGun(e.slots[0], e.x, e.y); e.slots[0] = null; e.cur = 1; } // the dead drop their main gun
-    if (by && by !== e && by.team !== e.team) { by.kills++; by.rk++; this.pay(by, RULES.killReward); }
+    if (by && by !== e && by.team !== e.team) { by.kills++; by.rk++; by.wkills[wid] = (by.wkills[wid] || 0) + 1; this.pay(by, RULES.killReward); }
     // clutch watch: the moment a team is down to its last player while the other side still has people
     for (const t of [0, 1]) {
       const mine = this.alive(t), theirs = this.alive(1 - t);
@@ -736,11 +751,19 @@ export class Game {
   canDefuse(e) { return this.bomb.state === 'planted' && this.role(e) === 'def' && Math.hypot(e.x - this.bomb.x, e.y - this.bomb.y) < 52; }
   plant(e) {
     const b = this.bomb; b.state = 'planted'; b.x = e.x; b.y = e.y; b.carrier = null; b.t = RULES.chargeTime; b.site = siteAt(e.x, e.y); b.beep = 0;
-    this.pay(e, RULES.plantReward); this.planter = e;
+    this.pay(e, RULES.plantReward); this.planter = e; e.plants++;
+    // sometimes one guard bot goes for a sneaky solo defuse instead of waiting for the team
+    const guards = this.ents.filter(o => o.alive && o.ai && o.team !== e.team);
+    for (const o of guards) { o.ai.ninja = false; o.ai.ninjaGo = false; }
+    if (guards.length && Math.random() < .35) guards[(Math.random() * guards.length) | 0].ai.ninja = true;
     this.timer = RULES.chargeTime;
     this.emit('planted', { e, site: b.site });
   }
-  defuse(e) { this.defuser = e; this.bomb.state = 'defused'; this.emit('defused', { e }); if (this.phase === 'live') this.endRound(1 - this.atkTeam, 'defused'); }
+  defuse(e) {
+    e.defuses++;
+    const raidersLeft = this.alive(this.atkTeam).length;
+    if (raidersLeft > 0) { e.ninjas++; this.pay(e, RULES.ninjaBonus); this.emit('ninja', { e, left: raidersLeft }); }
+    this.defuser = e; this.bomb.state = 'defused'; this.emit('defused', { e }); if (this.phase === 'live') this.endRound(1 - this.atkTeam, 'defused'); }
   stepBomb(dt) {
     const b = this.bomb;
     if (b.state === 'dropped') {

@@ -569,6 +569,16 @@ export class Renderer {
       else if (b.carrier === p && g.phase !== 'end') this.txt('YOU HAVE THE CHARGE', cx, H - 58 * u, 13 * u, '#ffd23f', 'center', .3);
     }
 
+    // raiders hear a defuse: flash a warning over the charge, even through fog
+    if (b.state === 'planted' && v && g.role(v) === 'atk') {
+      const d = g.ents.find(e => e.alive && e.acting === 'defuse');
+      if (d && Math.hypot(v.x - b.x, v.y - b.y) < 900 && Math.sin(this.t * 12) > -.4) {
+        const sx = ox + b.x * this.scale, sy = oy + b.y * this.scale;
+        if (sx > 0 && sy > 0 && sx < W && sy < H) this.txt('DEFUSING!', sx, sy - 44 * u, 18 * u, '#ff4d6a');
+        else this.edgeArrow(b.x, b.y, ox, oy, '!', '#ff4d6a');
+      }
+    }
+
     // callouts from your team: a pin with a label, pulsing ring, and an arrow at the screen edge if it's off screen
     for (const pg of g.pings) {
       if (pg.team !== p.team) continue;

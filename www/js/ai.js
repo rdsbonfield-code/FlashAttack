@@ -243,6 +243,10 @@ function pickGoal(g, e) {
     const mates = g.ents.filter(o => o.alive && o.team === e.team && !o.isPlayer);
     const ready = mates.filter(o => Math.hypot(o.x - b.x, o.y - b.y) < 780).length;
     if (!g.retake && (ready >= mates.length || b.t < 16)) g.retake = true;
+    // the sneaky solo defuse: wait for a quiet moment (nobody seen for a few seconds), then creep in;
+    // getting spotted on the way in calls it off
+    if (ai.ninja && ai.ninjaGo && ai.target) ai.ninja = false;
+    if (ai.ninja && !ai.target && (ai.ninjaGo || ai.lastSeenT < -1.5)) { ai.ninjaGo = true; return { x: b.x, y: b.y, mode: 'defuse', ninja: true }; }
     if (!g.retake && Math.hypot(e.x - b.x, e.y - b.y) < 740) return { x: e.x, y: e.y, mode: 'stage' };
     return { x: b.x, y: b.y, mode: 'defuse' };
   }
@@ -412,7 +416,7 @@ function think(g, e, dt) {
     const fromGoal = Math.hypot(ai.lastSeen.x - goal.x, ai.lastSeen.y - goal.y);
     const ok = g.role(e) === 'def'
       ? g.retake || fromGoal < (ai.rot || ai.float || ai.mid ? 520 : 380)
-      : g.bomb.state === 'planted' ? fromGoal < 380 // after the plant, stay put and play the timer
+      : g.bomb.state === 'planted' ? fromGoal < 380 || g.time - (ai.heardDefuse ?? -99) < 3 // stay put and play the timer, unless you hear a defuse
       : fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250;
     if (ok) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; } else ai.lastSeenT = 0;
   }
@@ -449,6 +453,7 @@ function think(g, e, dt) {
   // don't walk into fire to reach a spot: wait at the edge until it burns out
   if (g.fires.length && g.fireAt(gx, gy) && !g.fireAt(e.x, e.y)) { gx = e.x; gy = e.y; }
   const dist = navigate(g, e, gx, gy, dt);
+  if (goal.ninja && dist > 50) { c.mx *= .55; c.my *= .55; } // sneak in silently
 
   if (goal.mode === 'plant' && g.canPlant(e) && dist < 30) { c.action = true; c.mx = c.my = 0; }
   if (goal.mode === 'defuse' && g.canDefuse(e)) { c.action = true; c.mx = c.my = 0; }

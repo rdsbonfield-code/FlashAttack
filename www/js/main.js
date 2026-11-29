@@ -158,6 +158,12 @@ function onEvent(type, d) {
     case 'planted': R.showBanner('CHARGE PLANTED', `Site ${d.site} · ${RULES.chargeTime}s on the clock`, '#ff4d6a', 2.2); sfx.planted(); break;
     case 'beep': sfx.beep(Math.max(.15, vol(d.x, d.y))); break;
     case 'defused': sfx.defused(); break;
+    case 'actstart': if (d.acting === 'defuse') sfx.defuseStart(Math.max(0, 1 - Math.hypot(d.e.x - (viewer || R.cam).x, d.e.y - (viewer || R.cam).y) / 900)); break;
+    case 'ninja': {
+      const mine = d.e.team === p.team;
+      R.showBanner(mine ? 'NINJA DEFUSE!' : 'NINJA\'D!', mine ? `${d.e === p ? 'You' : d.e.name} defused with ${d.left} raider${d.left > 1 ? 's' : ''} alive · +$${RULES.ninjaBonus}` : 'They defused right under your nose', mine ? '#39b98a' : '#ff4d6a', 2.6);
+      break;
+    }
     case 'pickup': if (d.e === p) R.showBanner('YOU GOT THE CHARGE', 'Plant it at A or B', '#ffb020', 1.6); break;
     case 'roundend': {
       const won = d.winner === p.team;

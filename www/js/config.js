@@ -50,7 +50,9 @@ export const RULES = {
   smokeTime: 15,     // seconds a smoke cloud lasts
   smokeRadius: 150,
   knife: { range: 54, arc: 0.95, dmg: 55, cooldown: 0.55 }, // backstabs kill outright
-  hearing: 800,       // bots turn toward unsilenced gunfire within this range
+  hearing: 800,
+  defuseHearing: 700,  // raiders this close hear a defuse start
+  ninjaBonus: 500,     // defusing while raiders are still alive       // bots turn toward unsilenced gunfire within this range
   sprayMax: 3,        // spread can grow to (1 + sprayMax) x the gun's base spread
   sprayRecover: 2.6,  // how fast spray settles once you stop firing
   sprayDelay: .12,
