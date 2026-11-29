@@ -9,8 +9,28 @@ import { PERSONA_IDS, where, line } from './bots.js';
 export let MW = 0, MH = 0, currentMap = null;
 let grid = [];
 export const tileAt = (tx, ty) => (tx < 0 || ty < 0 || tx >= MW || ty >= MH) ? '#' : grid[ty][tx];
-export const solid = (tx, ty) => { const c = tileAt(tx, ty); return c === '#' || c === 'c' || c === 'w'; };
-export const opaque = (tx, ty) => { const c = tileAt(tx, ty); return c === '#' || c === 'c'; };
+// Tiles: # wall, c crate, w water, p wooden planks (breakable, shoot-through), d door (closed) / o (open),
+// v vent (walkable crawlspace: slow, silent, hidden), n / s one-way drops (cross only going north / south), ',' broken planks
+export const solid = (tx, ty) => { const c = tileAt(tx, ty); return c === '#' || c === 'c' || c === 'w' || c === 'p' || c === 'd'; };
+export const opaque = (tx, ty) => { const c = tileAt(tx, ty); return c === '#' || c === 'c' || c === 'p' || c === 'd'; };
+export const woody = c => c === 'c' || c === 'p' || c === 'd'; // bullets can punch through these
+export const inVent = e => tileAt(Math.floor(e.x / TILE), Math.floor(e.y / TILE)) === 'v';
+// can you step from tile a to the next tile b in this direction (doors open as you walk in; drops are one-way)?
+export function passable(cx, cy, nx, ny) {
+  const t = tileAt(nx, ny), dy = ny - cy;
+  if (t === 'd') return true;
+  if (solid(nx, ny)) return false;
+  if (t === 's' && dy < 0) return false; if (t === 'n' && dy > 0) return false;
+  const f = tileAt(cx, cy);
+  if (f === 's' && dy < 0) return false; if (f === 'n' && dy > 0) return false;
+  return true;
+}
+// put the breakable/opening tiles back the way the map has them
+export function resetTiles() {
+  if (!currentMap) return;
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const o = currentMap.rows[y][x]; if (o === 'p' || o === 'd') grid[y][x] = o; }
+}
+export function setTile(x, y, c) { if (x >= 0 && y >= 0 && x < MW && y < MH) grid[y][x] = c; }
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const pick = arr => arr[(Math.random() * arr.length) | 0];
 export const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -87,7 +107,7 @@ export class Game {
     this.plan = { site: 'A' }; this.intel = null;
     this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null;
     this.feed = []; this.over = false; this.winner = -1;
-    this.radio = []; this.radioQ = []; this.radioT = [0, 0];
+    this.radio = []; this.radioQ = []; this.radioT = [0, 0]; this.tileHp = new Map(); this.doors = new Map();
     this.read = { atk: [], def: [], kills: [], site: null, hold: null }; // what the bots have learned about the human's habits
     this.input = { mx: 0, my: 0, aimAng: 0, fire: false, reload: false, swap: false, throw: null, action: false };
   }
@@ -137,6 +157,7 @@ export class Game {
   newRound() {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0]; this.orders = [null, null]; this.orderFx = null;
+    resetTiles(); this.tileHp = new Map(); this.doors = new Map();
     this.intel = null; this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
     for (const e of this.ents) { e.saidLow = false; e.needsGun = false; }
     this.clutch = [null, null]; this.planter = null; this.defuser = null;
@@ -398,6 +419,7 @@ export class Game {
     this.stepNades(dt);
     this.stepFires(dt);
     this.stepSmokes(dt);
+    if (this.doors.size) this.stepDoors();
     for (let i = this.pings.length - 1; i >= 0; i--) if ((this.pings[i].t -= dt) <= 0) this.pings.splice(i, 1);
     this.stepBomb(dt);
     if (this.phase === 'live') this.watchHuman();
@@ -461,7 +483,7 @@ export class Game {
     let mx = c.mx, my = c.my; const ml = Math.hypot(mx, my);
     if (ml > 1) { mx /= ml; my /= ml; }
     if (acting) mx = my = 0;
-    const sp = RULES.speed * w.move * (e.blindT > 0 ? .8 : 1) * (w.fireMove && e.sprayT < .25 ? w.fireMove : 1); // machine guns slow you while firing
+    const sp = RULES.speed * w.move * (inVent(e) ? .5 : 1) * (e.blindT > 0 ? .8 : 1) * (w.fireMove && e.sprayT < .25 ? w.fireMove : 1); // machine guns slow you while firing
     const k = Math.min(1, dt * 14);
     e.vx += (mx * sp - e.vx) * k; e.vy += (my * sp - e.vy) * k;
     e.x += e.vx * dt; e.y += e.vy * dt;
@@ -577,6 +599,7 @@ export class Game {
       if (back) e.backstabs++;
       this.hurt(victim, back ? 999 : K.dmg, e, 'knife', victim.x - e.x, victim.y - e.y);
     }
+    if (!victim) { const kx = e.x + Math.cos(e.ang) * 50, ky = e.y + Math.sin(e.ang) * 50; this.damageTile(Math.floor(kx / TILE), Math.floor(ky / TILE), 45); }
     this.emit('stab', { e, hit: victim, back });
   }
 
@@ -585,7 +608,10 @@ export class Game {
       const x0 = Math.floor((e.x - e.r) / TILE), x1 = Math.floor((e.x + e.r) / TILE);
       const y0 = Math.floor((e.y - e.r) / TILE), y1 = Math.floor((e.y + e.r) / TILE);
       for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
-        if (!solid(tx, ty)) continue;
+        const tt = tileAt(tx, ty);
+        if (tt === 'd') { this.openDoor(tx, ty); continue; }
+        const oneway = (tt === 's' && e.y > (ty + .5) * TILE) || (tt === 'n' && e.y < (ty + .5) * TILE);
+        if (!solid(tx, ty) && !oneway) continue;
         const nx = Math.max(tx * TILE, Math.min(e.x, (tx + 1) * TILE)), ny = Math.max(ty * TILE, Math.min(e.y, (ty + 1) * TILE));
         let dx = e.x - nx, dy = e.y - ny; const d = Math.hypot(dx, dy);
         if (d >= e.r) continue;
@@ -593,6 +619,36 @@ export class Game {
         e.x += dx / d * (e.r - d); e.y += dy / d * (e.r - d);
       }
     }
+  }
+
+  // ---------- doors and planks ----------
+  openDoor(tx, ty) {
+    // the whole doorway (connected door tiles) swings open together
+    const todo = [[tx, ty]], seen = new Set();
+    while (todo.length) {
+      const [x, y] = todo.pop(), k = x + ',' + y;
+      if (seen.has(k) || (tileAt(x, y) !== 'd' && tileAt(x, y) !== 'o')) continue;
+      seen.add(k); setTile(x, y, 'o'); this.doors.set(k, { x, y, t: this.time });
+      todo.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+    }
+    for (const e of this.ents) if (e.ai) e.ai.repathT = Math.min(e.ai.repathT, .2);
+    this.emit('door', { x: (tx + .5) * TILE, y: (ty + .5) * TILE, open: true });
+  }
+  stepDoors() {
+    // a door swings shut 5s after the last person went through, if the doorway is clear
+    for (const [k, d] of this.doors) {
+      const cx = (d.x + .5) * TILE, cy = (d.y + .5) * TILE;
+      if (this.ents.some(e => e.alive && Math.hypot(e.x - cx, e.y - cy) < TILE * 1.3)) { d.t = this.time; continue; }
+      if (this.time - d.t > 5) { setTile(d.x, d.y, 'd'); this.doors.delete(k); this.emit('door', { x: cx, y: cy, open: false }); }
+    }
+  }
+  damageTile(tx, ty, dmg) {
+    if (tileAt(tx, ty) !== 'p') return;
+    const k = tx + ',' + ty, hp = (this.tileHp.has(k) ? this.tileHp.get(k) : RULES.plankHp) - dmg;
+    if (hp > 0) { this.tileHp.set(k, hp); return; }
+    this.tileHp.delete(k); setTile(tx, ty, ',');
+    for (const e of this.ents) if (e.ai) e.ai.repathT = 0;
+    this.emit('break', { x: (tx + .5) * TILE, y: (ty + .5) * TILE });
   }
 
   separate() {
@@ -615,7 +671,17 @@ export class Game {
       let dead = false;
       for (let s = 0; s < n && !dead; s++) {
         b.x += sx; b.y += sy;
-        if (opaque(Math.floor(b.x / TILE), Math.floor(b.y / TILE))) { this.emit('impact', { x: b.x - sx, y: b.y - sy, wall: true }); dead = true; break; }
+        const btx = Math.floor(b.x / TILE), bty = Math.floor(b.y / TILE);
+        if (opaque(btx, bty)) {
+          const tk = btx + ',' + bty;
+          if (b.inWood !== tk) {
+            const wt = tileAt(btx, bty), pen = WEAPONS[b.wid] ? WEAPONS[b.wid].pen || 0 : 0;
+            this.damageTile(btx, bty, b.dmg);
+            // wallbang: wood and crates let some bullets through, weaker for each tile
+            if (woody(wt) && pen > 0 && (b.pens || 0) < 2) { b.inWood = tk; b.pens = (b.pens || 0) + 1; b.dmg *= pen; b.wb = true; this.emit('impact', { x: b.x - sx, y: b.y - sy, wall: true, wood: true }); }
+            else { this.emit('impact', { x: b.x - sx, y: b.y - sy, wall: true, wood: woody(wt) }); dead = true; break; }
+          }
+        } else b.inWood = null;
         for (const e of this.ents) {
           if (!e.alive || e.team === b.team) continue;
           const dx = e.x - b.x, dy = e.y - b.y;
@@ -849,6 +915,7 @@ export class Game {
   // line of sight that smoke also blocks (bullets and blasts still use plain los)
   canSee(x0, y0, x1, y1) {
     if (!los(x0, y0, x1, y1)) return false;
+    if (tileAt(Math.floor(x1 / TILE), Math.floor(y1 / TILE)) === 'v' && Math.hypot(x1 - x0, y1 - y0) > RULES.ventSeen) return false; // someone in a vent is only seen up close
     const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy || 1;
     for (const s of this.smokes) {
       const r = this.smokeR(s) * .85;
@@ -883,6 +950,11 @@ export class Game {
       const d = Math.hypot(e.x - n.x, e.y - n.y);
       if (d > R || !los(n.x, n.y, e.x, e.y)) continue;
       this.hurt(e, 120 * (1 - d / R) * (e === n.owner ? .5 : 1), n.owner, 'frag', e.x - n.x, e.y - n.y);
+    }
+    const ntx = Math.floor(n.x / TILE), nty = Math.floor(n.y / TILE);
+    for (let y = nty - 3; y <= nty + 3; y++) for (let x = ntx - 3; x <= ntx + 3; x++) {
+      const d = Math.hypot((x + .5) * TILE - n.x, (y + .5) * TILE - n.y);
+      if (d < R + TILE * .5) this.damageTile(x, y, 220 * (1 - d / (R + TILE)));
     }
     this.emit('boom', { x: n.x, y: n.y, r: R });
   }

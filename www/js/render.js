@@ -37,6 +37,7 @@ export class Renderer {
   // ---------- static map art ----------
   loadMap() {
     this.buildMap(); this.buildMini();
+    this.dyn = []; for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const o = currentMap.rows[y][x]; if (o === 'p' || o === 'd' || o === 'v') this.dyn.push({ x, y, o }); }
     this.cam.x = MW * TILE / 2; this.cam.y = MH * TILE / 2;
     this.fx.length = 0; this.decals.length = 0; this.vis.clear();
   }
@@ -54,6 +55,17 @@ export class Renderer {
       if (t === '.' && rnd() < .16) {
         c.fillStyle = th.speck;
         for (let i = 0; i < 3; i++) { c.beginPath(); c.arc(px + 8 + rnd() * 48, py + 8 + rnd() * 48, 2 + rnd() * 3, 0, 7); c.fill(); }
+      }
+    }
+    // vent floors and one-way drops
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const t = tileAt(x, y), px = x * TILE, py = y * TILE;
+      if (t === 'v') { c.fillStyle = '#2b2740'; c.fillRect(px, py, TILE, TILE); }
+      if (t === 'n' || t === 's') {
+        const up = t === 'n';
+        c.fillStyle = 'rgba(26,19,51,.22)'; c.fillRect(px, up ? py : py + TILE - 12, TILE, 12); // the lip of the drop
+        c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 6; c.lineCap = 'round'; c.lineJoin = 'round';
+        for (const off of [-10, 10]) { const cy = py + TILE / 2 + off; c.beginPath(); c.moveTo(px + 18, cy + (up ? 7 : -7)); c.lineTo(px + TILE / 2, cy + (up ? -7 : 7)); c.lineTo(px + TILE - 18, cy + (up ? 7 : -7)); c.stroke(); }
       }
     }
     // sites
@@ -135,12 +147,59 @@ export class Renderer {
     }
   }
 
+  drawDynamic(g) {
+    const c = this.c, th = currentMap.theme;
+    for (const d of this.dyn) {
+      const t = tileAt(d.x, d.y), px = d.x * TILE, py = d.y * TILE;
+      if (t === 'p') {
+        // wooden planks: a low wall of boards, cracking as it takes damage
+        const hp = g.tileHp && g.tileHp.has(d.x + ',' + d.y) ? g.tileHp.get(d.x + ',' + d.y) / RULES.plankHp : 1, h = 16;
+        c.fillStyle = '#7a4a24'; c.fillRect(px, py + TILE - h, TILE, h);
+        c.fillStyle = '#c98a4b'; c.fillRect(px, py - h, TILE, TILE);
+        c.strokeStyle = '#8f5a2c'; c.lineWidth = 4;
+        for (let i = 1; i < 4; i++) { c.beginPath(); c.moveTo(px + 3, py - h + i * TILE / 4); c.lineTo(px + TILE - 3, py - h + i * TILE / 4); c.stroke(); }
+        c.fillStyle = '#5b3418'; for (const [nx, ny] of [[10, 8], [TILE - 10, 8], [10, TILE - 24], [TILE - 10, TILE - 24]]) { c.beginPath(); c.arc(px + nx, py - h + ny, 2.5, 0, 7); c.fill(); }
+        if (hp < .99) {
+          c.strokeStyle = INK; c.lineWidth = 3; c.beginPath();
+          const n = hp < .35 ? 4 : hp < .7 ? 2 : 1;
+          for (let i = 0; i < n; i++) { const sx = px + 12 + ((d.x * 17 + i * 23) % 40), sy = py - h + 8 + ((d.y * 13 + i * 19) % 36); c.moveTo(sx, sy); c.lineTo(sx + 10, sy + 9); c.lineTo(sx + 4, sy + 18); }
+          c.stroke();
+        }
+        c.strokeStyle = INK; c.lineWidth = 4; c.strokeRect(px + 2, py - h + 2, TILE - 4, TILE - 4);
+      } else if (t === ',') {
+        // what's left of the planks
+        c.fillStyle = '#9a6332';
+        for (let i = 0; i < 6; i++) { const sx = px + 6 + ((d.x * 31 + i * 17) % 50), sy = py + 6 + ((d.y * 23 + i * 29) % 50); c.save(); c.translate(sx, sy); c.rotate(i * 1.3 + d.x); c.fillRect(-9, -2.5, 18, 5); c.restore(); }
+      } else if (t === 'd' || t === 'o') {
+        const open = t === 'o', vertical = tileAt(d.x, d.y - 1) === 'd' || tileAt(d.x, d.y + 1) === 'd' || tileAt(d.x, d.y - 1) === 'o' || tileAt(d.x, d.y + 1) === 'o';
+        c.fillStyle = '#a8692f'; c.strokeStyle = INK; c.lineWidth = 4;
+        if (!open) {
+          c.fillRect(px, py - 10, TILE, TILE); c.strokeRect(px + 2, py - 8, TILE - 4, TILE - 4);
+          c.fillStyle = '#7a4a24'; c.fillRect(px, py + TILE - 10, TILE, 10);
+          c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(px + TILE / 2 + (vertical ? 0 : 18), py + TILE / 2 - 10 + (vertical ? 18 : 0), 4, 0, 7); c.fill();
+        } else {
+          // swung open against the side of the doorway
+          if (vertical) { c.fillRect(px + 2, py + 4, 10, TILE - 8); c.strokeRect(px + 2, py + 4, 10, TILE - 8); }
+          else { c.fillRect(px + 4, py + 2, TILE - 8, 10); c.strokeRect(px + 4, py + 2, TILE - 8, 10); }
+        }
+      } else if (t === 'v') {
+        // vent grate over anyone crawling inside
+        c.fillStyle = 'rgba(60,58,82,.62)'; c.fillRect(px, py, TILE, TILE);
+        c.strokeStyle = 'rgba(160,156,190,.75)'; c.lineWidth = 3;
+        const along = tileAt(d.x - 1, d.y) === 'v' || tileAt(d.x + 1, d.y) === 'v';
+        c.beginPath();
+        for (let i = 8; i < TILE; i += 11) { if (along) { c.moveTo(px + i, py + 3); c.lineTo(px + i, py + TILE - 3); } else { c.moveTo(px + 3, py + i); c.lineTo(px + TILE - 3, py + i); } }
+        c.stroke();
+      }
+    }
+  }
+
   buildMini() {
     const s = 4, m = this.mini || (this.mini = document.createElement('canvas')); m.width = MW * s; m.height = MH * s;
     const c = m.getContext('2d'), th = currentMap.theme;
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y);
-      c.fillStyle = t === '#' ? th.wallFace : t === 'c' ? th.crateDark : t === 'w' ? th.water : (t === 'A' || t === 'B') ? th.site : th.floor[1];
+      c.fillStyle = t === '#' ? th.wallFace : t === 'c' || t === 'p' ? th.crateDark : t === 'd' ? '#8a5a2b' : t === 'v' ? '#2b2740' : t === 'w' ? th.water : (t === 'A' || t === 'B') ? th.site : th.floor[1];
       c.fillRect(x * s, y * s, s, s);
     }
   }
@@ -491,6 +550,8 @@ export class Renderer {
       c.globalAlpha = 1;
     }
 
+    // planks, doors and vent grates: they change during a round, so they're drawn live
+    if (this.dyn && this.dyn.length) this.drawDynamic(g);
     c.drawImage(this.walls, 0, -WALL_H);
 
     // smoke clouds sit on top of the world: lumpy overlapping puffs that drift a little

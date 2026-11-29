@@ -1,13 +1,13 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
 import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
-import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick } from './game.js';
+import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 // A* over the tile grid with a binary heap (maps are ~2.3k tiles, bots repath often)
 export function findPath(sx, sy, gx, gy, avoid, extra) {
   const s = sy * MW + sx, g = gy * MW + gx;
-  if (s === g || solid(gx, gy)) return [];
+  if (s === g || (solid(gx, gy) && tileAt(gx, gy) !== 'd')) return [];
   const N = MW * MH, cost = new Float32Array(N).fill(1e9), from = new Int32Array(N).fill(-1), done = new Uint8Array(N);
   const hn = [], hf = [];
   const push = (n, f) => {
@@ -38,8 +38,8 @@ export function findPath(sx, sy, gx, gy, avoid, extra) {
     const cx = cur % MW, cy = (cur / MW) | 0;
     for (const [dx, dy] of DIRS) {
       const nx = cx + dx, ny = cy + dy;
-      if (solid(nx, ny) || (avoid && avoid(nx, ny))) continue;
-      if (dx && dy && (solid(cx + dx, cy) || solid(cx, cy + dy))) continue;
+      if (!passable(cx, cy, nx, ny) || (avoid && avoid(nx, ny))) continue;
+      if (dx && dy && (!passable(cx, cy, cx + dx, cy) || !passable(cx, cy, cx, cy + dy) || tileAt(nx, ny) === 'd')) continue;
       const ni = ny * MW + nx, c = cost[cur] + (dx && dy ? 1.414 : 1) + (extra ? extra[ni] : 0);
       if (c < cost[ni]) { cost[ni] = c; from[ni] = cur; push(ni, c + h(ni)); }
     }
@@ -57,6 +57,8 @@ function walkClear(x0, y0, x1, y1, g) {
     const x = x0 + dx * i / n, y = y0 + dy * i / n;
     if (solid(Math.floor((x - r) / TILE), Math.floor((y - r) / TILE)) || solid(Math.floor((x + r) / TILE), Math.floor((y - r) / TILE)) ||
       solid(Math.floor((x - r) / TILE), Math.floor((y + r) / TILE)) || solid(Math.floor((x + r) / TILE), Math.floor((y + r) / TILE))) return false;
+    const ct = tileAt(Math.floor(x / TILE), Math.floor(y / TILE));
+    if ((ct === 's' && dy < 0) || (ct === 'n' && dy > 0)) return false; // one-way drops
     if (g && g.fires.length && g.fireAt(x, y)) return false;
   }
   return true;
@@ -64,7 +66,7 @@ function walkClear(x0, y0, x1, y1, g) {
 
 export function resetBot(g, e) {
 
-  const home = g.role(e) === 'def' ? 1.12 : 1; // guards know their ground
+  const home = g.role(e) === 'def' ? 1.04 : 1; // guards know their ground
   const diff = e.botSkill ? e.botSkill : g.player && e.team !== g.player.team ? (DIFFICULTY[g.difficulty] || DIFFICULTY.normal).skill : 1;
   e.ai = {
     ctrl: { mx: 0, my: 0, aimAng: e.ang, fire: false, reload: false, swap: false, throw: null, action: false, power: 1 },
@@ -90,7 +92,7 @@ function coverSpots(siteId, role) {
   const out = [];
   const cx = Math.floor(s.cx / TILE), cy = Math.floor(s.cy / TILE);
   for (let y = cy - 9; y <= cy + 9; y++) for (let x = cx - 9; x <= cx + 9; x++) {
-    if (solid(x, y)) continue;
+    if (solid(x, y) || tileAt(x, y) === 'v') continue;
     const px = (x + .5) * TILE, py = (y + .5) * TILE, d = Math.hypot(px - s.cx, py - s.cy);
     if (d < 1.5 * TILE || d > 8.5 * TILE || !los(px, py, s.cx, s.cy)) continue;
     if (Math.hypot(px - entry.x, py - entry.y) < 3 * TILE) continue;       // not in the doorway

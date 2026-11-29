@@ -102,7 +102,9 @@ function onEvent(type, d) {
       if (e === p) R.shake = Math.max(R.shake, d.wid === 'longshot' ? 9 : d.wid === 'thumper' ? 7 : 2.5);
       break;
     }
-    case 'impact': R.burst(d.x, d.y, 4, '#fff6a8', 180, 4, .25); break;
+    case 'impact': R.burst(d.x, d.y, 4, d.wood ? '#c98a4b' : '#fff6a8', 180, 4, .25); if (d.wood && vol(d.x, d.y) > .4 && Math.random() < .3) sfx.wood(vol(d.x, d.y) * .6); break;
+    case 'break': R.burst(d.x, d.y, 16, '#c98a4b', 380, 9, .6); R.burst(d.x, d.y, 8, '#7a4a24', 240, 6, .5); sfx.splinter(Math.max(.25, vol(d.x, d.y))); R.shake = Math.max(R.shake, 5 * vol(d.x, d.y)); break;
+    case 'door': if (vol(d.x, d.y) > .15) sfx.door(vol(d.x, d.y), d.open); break;
     case 'hit': {
       const e = d.e;
       R.burst(e.x, e.y, 5, TEAM[e.team].light, 200, 5, .3);
@@ -626,7 +628,7 @@ function mapThumb(canvas, def) {
   canvas.height = Math.round(rows.length * s);
   for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[0].length; x++) {
     const t = rows[y][x];
-    c.fillStyle = t === '#' ? th.wallFace : t === 'c' ? th.crateDark : t === 'w' ? th.water : (t === 'A' || t === 'B') ? th.site : th.floor[(x + y) % 2];
+    c.fillStyle = t === '#' ? th.wallFace : t === 'c' || t === 'p' ? th.crateDark : t === 'd' ? '#8a5a2b' : t === 'v' ? '#2b2740' : t === 'w' ? th.water : (t === 'A' || t === 'B') ? th.site : th.floor[(x + y) % 2];
     c.fillRect(x * s, y * s, s + .5, s + .5);
   }
 }
