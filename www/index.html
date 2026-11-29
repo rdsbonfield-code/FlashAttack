@@ -270,6 +270,12 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 #ht-canvas { flex: 1; min-width: 0; max-height: 100%; object-fit: contain; border: 4px solid var(--ink); border-radius: 12px; background: #1a1333; }
 .ht-side { width: 230px; display: flex; flex-direction: column; gap: 8px; } .ht-note { font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; color: #d9d0ff; line-height: 1.35; }
 #pf-heat { background: #c2264a; } #ht-kind .tab { font-size: 12px; padding-left: 8px; padding-right: 8px; }
+#b-orders { position: absolute; display: flex; gap: 5px; }
+#b-orders button { font-size: clamp(10px, 2.8vh, 13px); padding: 5px 8px 6px; border-radius: 10px; border: 3px solid var(--ink); box-shadow: 0 3px 0 var(--ink); color: #fff; opacity: .9; white-space: nowrap; }
+#b-orders [data-o="go"] { background: #2fb86a; } #b-orders [data-o="wait"] { background: #d9a514; } #b-orders [data-o="onme"] { background: #2a9fd6; } #b-orders [data-o="save"] { background: #e0586f; }
+#b-orders button:active, #b-orders button.tap { transform: translateY(2px); box-shadow: none; }
+#b-orders button.on { box-shadow: 0 0 0 3px #fff36b, 0 3px 0 var(--ink); }
+#b-orders.gone { display: none; }
 /* buy screen: teammates */
 .bmates { display: flex; gap: 6px; align-items: center; width: min(760px, 100%); }
 .bm-l { font-size: 13px; color: #d9d0ff; }
@@ -465,6 +471,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
   <button id="b-knife" class="rb" data-press="knife"><b>✕</b>KNIFE</button>
   <button id="b-act" class="btn stroke hidden">PLANT</button>
   <button id="b-ping" class="rb stroke"><b>◎</b>PING</button>
+  <div id="b-orders"><button class="stroke" data-o="go">GO</button><button class="stroke" data-o="wait">WAIT</button><button class="stroke" data-o="onme">ON ME</button><button class="stroke" data-o="save">SAVE</button></div>
   <div id="pwheel" class="hidden"><div class="pw-c"></div><div class="pw o-go stroke" data-o="go">GO</div><div class="pw o-wait stroke" data-o="wait">WAIT</div><div class="pw o-onme stroke" data-o="onme">ON ME</div><div class="pw o-save stroke" data-o="save">SAVE</div></div>
   <button id="b-mute">SFX</button>
   <button id="b-pause" class="stroke" aria-label="Pause">❚❚</button>

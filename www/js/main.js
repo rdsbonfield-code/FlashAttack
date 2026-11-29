@@ -66,6 +66,9 @@ function layoutButtons() {
   const pingTop = 10 * U + ui.safeTop + 36 * Math.min(150 * U / 64, 3.2 * U) + 12 * U;
   Object.assign(pb.style, { width: ps + 'px', height: ps + 'px', top: pingTop + 'px', bottom: 'auto',
     left: (lh ? R.W - 10 * U - ui.safeRight - ps : 10 * U + ui.safeLeft) + 'px', right: 'auto' });
+  // team order buttons in a row beside PING (mirrored for left-handed)
+  { const ob = $('b-orders'), ox = (lh ? R.W - 10 * U - ui.safeRight - ps : 10 * U + ui.safeLeft) + (lh ? -8 * U : ps + 8 * U);
+    Object.assign(ob.style, { top: (pingTop + ps / 2) + 'px', left: lh ? 'auto' : ox + 'px', right: lh ? (R.W - ox) + 'px' : 'auto', transform: 'translateY(-50%)', flexDirection: lh ? 'row-reverse' : 'row' }); }
   ui.radio = { x: lh ? R.W - 10 * U - ui.safeRight : 10 * U + ui.safeLeft, y: pingTop + ps + 22 * U, right: lh };
   // pause sits in the top bar, between the minimap and the scoreboard
   $('b-pause').style.left = (R.W / 2 - 150 * U - 52) + 'px';
@@ -610,6 +613,11 @@ function pingAhead() {
   const p = g.player, dx = Math.cos(p.ang), dy = Math.sin(p.ang);
   const d = Math.max(40, raycast(p.x, p.y, dx, dy, 650) - 20);
   g.ping(p, p.x + dx * d, p.y + dy * d);
+}
+// order buttons: one tap sends GO / WAIT / ON ME / SAVE to your team
+for (const b of $('b-orders').children) {
+  const fire = e => { e.preventDefault(); e.stopPropagation(); if (game && game.order(game.player, b.dataset.o)) { sfx.ping('site'); b.classList.add('tap'); setTimeout(() => b.classList.remove('tap'), 150); } else sfx.deny(); };
+  b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);
 }
 // PING: tap to mark the spot ahead; hold to open the command wheel and push your thumb at GO / WAIT / ON ME / SAVE
 const pw = { on: false, id: null, x: 0, y: 0, t0: 0, open: false, sel: null, done: false, timer: 0 };
@@ -1187,6 +1195,8 @@ function frame(now) {
       // only show what you can use right now: grenades you carry, SWAP with two guns, RELOAD when it would do something
       for (const id of ['flash', 'frag', 'molly', 'smoke']) { const b = $('b-' + id); b.classList.toggle('gone', !p[id]); b.querySelector('.cnt').textContent = p[id]; }
       $('b-swap').classList.toggle('gone', !p.slots[0]);
+      $('b-orders').classList.toggle('gone', !game.cfg.bomb || game.cfg.teamSize < 2 || game.tutorial || !p.alive);
+      { const o = game.orders && game.orders[p.team]; for (const b of $('b-orders').children) b.classList.toggle('on', !!o && o.type === b.dataset.o); }
       const sl = p.slots[p.cur]; $('b-reload').classList.toggle('gone', !(sl.mag < WEAPONS[sl.id].mag && sl.res > 0 && !(p.reloadT > 0)));
       if (buyOpen) $('buy-cash').textContent = '$' + p.money;
     }
