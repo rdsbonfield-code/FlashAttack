@@ -63,7 +63,7 @@ export class Recorder {
       case 'round': this.ev('rnd'); break;
       case 'door': this.ev('door', Math.floor(d.x / 64), Math.floor(d.y / 64), d.open ? 1 : 0); break;
       case 'break': this.ev('break', Math.floor(d.x / 64), Math.floor(d.y / 64)); break;
-      case 'radio': this.ev('radio', I(d.e), d.text, d.team); break;
+      case 'radio': this.ev('radio', I(d.e), d.text, d.team, d.all ? 1 : 0); break;
     }
   }
 
@@ -110,7 +110,7 @@ export class Recorder {
       fires.push(this.fireIds.get(f), r10(f.t));
     }
     this.frames.push({
-      t: r100(g.time), ph: PHASES.indexOf(g.phase), r: g.round, tm: r10(g.timer), s: [g.score[0], g.score[1]], at: g.atkTeam, e, eq: g.ents.map(equipValue),
+      t: r100(g.time), ph: PHASES.indexOf(g.phase), r: g.round, ot: g.ot || 0, tm: r10(g.timer), s: [g.score[0], g.score[1]], at: g.atkTeam, e, eq: g.ents.map(equipValue),
       b: [BOMB.indexOf(b.state), r1(b.x), r1(b.y), r10(b.t || 0), this.idx(b.carrier), b.site || ''],
       bl: g.bullets.flatMap(x => [r1(x.x), r1(x.y), r100(Math.atan2(x.vy, x.vx)), x.team, WEPS.indexOf(x.wid)]),
       n: g.nades.flatMap(x => [NADES.indexOf(x.type), r1(x.x), r1(x.y)]),
@@ -259,7 +259,7 @@ export class ReplayPlayer {
     const span = (f1.t - f0.t) / 100, a = span > 0 && span < .5 ? Math.max(0, Math.min(1, (this.t - f0.t / 100) / span)) : 0;
     const v = this.view, h = this.rep.header;
     v.time = this.t; for (const r of v.radio) r.t -= dt; v.radio = v.radio.filter(r => r.t > 0);
-    v.phase = PHASES[f0.ph]; v.round = f0.r; v.timer = f0.tm / 10 - a * span; v.score = f0.s; v.atkTeam = f0.at;
+    v.phase = PHASES[f0.ph]; v.round = f0.r; v.ot = f0.ot || 0; v.timer = f0.tm / 10 - a * span; v.score = f0.s; v.atkTeam = f0.at;
     const N = 13;
     v.ents.forEach((e, k) => {
       const o = k * N, A = f0.e, B = f1.e;
@@ -332,7 +332,7 @@ export class ReplayPlayer {
       case 'rnd': resetTiles(); break;
       case 'door': setTile(d[0], d[1], d[2] ? 'o' : 'd'); if (vol((d[0] + .5) * 64, (d[1] + .5) * 64) > .15) sfx.door(vol((d[0] + .5) * 64, (d[1] + .5) * 64), !!d[2]); break;
       case 'break': { setTile(d[0], d[1], ','); const x = (d[0] + .5) * 64, y = (d[1] + .5) * 64; R.burst(x, y, 16, '#c98a4b', 380, 9, .6); sfx.splinter(Math.max(.25, vol(x, y))); break; }
-      case 'radio': { const e = E(d[0]); if (e) { v.radio.push({ e, team: d[2], text: d[1], t: 5 }); if (v.radio.length > 6) v.radio.shift(); } break; }
+      case 'radio': { const e = E(d[0]); if (e) { v.radio.push({ e, team: d[2], text: d[1], t: 5, all: !!d[3] }); if (v.radio.length > 6) v.radio.shift(); } break; }
       case 'roundend': { const [w, reason, s0, s1, mvp] = d; const why = { wipe: 'Team eliminated', time: 'Time ran out', defused: 'Charge defused', exploded: 'Charge detonated' }[reason];
         this.onBanner(w === 0 ? 'BLUE WINS THE ROUND' : 'RED WINS THE ROUND', `${why} · ${s0} – ${s1}`, w === 0 ? '#3aa8ff' : '#ff4d6a', 3, mvp); break; }
     }

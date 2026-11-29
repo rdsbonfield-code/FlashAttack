@@ -710,7 +710,7 @@ export class Renderer {
       topLine = g.cfg.arms ? `ARMS RACE  ·  YOUR LEVEL ${lvl + 1}/${ARMS.length}  ·  NEXT: ${lvl + 1 < ARMS.length ? (ARMS[lvl + 1] === 'knife' ? 'KNIFE' : WEAPONS[ARMS[lvl + 1]].name.toUpperCase()) : 'WIN'}` : `DEATHMATCH  ·  FIRST TO ${g.cfg.killTarget}  ·  ${currentMap.name.toUpperCase()}`;
     } else if (!g.cfg.bomb) topLine = `ROUND ${g.round}  ·  1v1 DUEL  ·  FIRST TO ${g.cfg.winScore}  ·  ${g.duelGun ? WEAPONS[g.duelGun].name.toUpperCase() : ''}`;
     else if (g.mode === 'retake') topLine = `ROUND ${g.round}  ·  RETAKES  ·  ${myRole === 'atk' ? 'HOLD' : 'RETAKE'} ${b.site || ''}  ·  ${currentMap.name.toUpperCase()}`;
-    else topLine = `ROUND ${g.round}  ·  ${(myRole === 'atk' ? 'RAIDERS' : 'GUARDS') + '  ·  ' + planLabel(g, p.team) + '  ·  ' + currentMap.name.toUpperCase()}`;
+    else topLine = `${g.ot ? 'OVERTIME · ' : ''}ROUND ${g.round}  ·  ${(myRole === 'atk' ? 'RAIDERS' : 'GUARDS') + '  ·  ' + planLabel(g, p.team) + '  ·  ' + currentMap.name.toUpperCase()}`;
     this.txt(topLine, cx, y0 + 54 * u, 11 * u, '#fff', 'center', .3);
     }
     // announcer callout: big slanted text under the scoreboard
@@ -764,12 +764,12 @@ export class Renderer {
       let ry = ui.radio.y; const right = ui.radio.right, x0 = ui.radio.x;
       const team = (v || p).team;
       for (const r of g.radio) {
-        if (r.team !== team) continue;
+        if (r.team !== team && !r.all) continue;
         const a = Math.min(1, r.t / .6, (5 - r.t) / .15); c.globalAlpha = a;
         c.font = `${11.5 * u}px ${FONT}`;
-        const nm = r.e.name + ':', tw = c.measureText(nm + ' ' + r.text).width + 14 * u, bx = right ? x0 - tw : x0;
-        c.fillStyle = 'rgba(26,19,51,.66)'; rr(c, bx, ry - 10 * u, tw, 20 * u, 7 * u); c.fill();
-        const pc = r.e.persona && PERSONAS[r.e.persona] ? PERSONAS[r.e.persona].color : TEAM[r.team].light;
+        const nm = (r.all ? '[ALL] ' : '') + r.e.name + ':', tw = c.measureText(nm + ' ' + r.text).width + 14 * u, bx = right ? x0 - tw : x0;
+        c.fillStyle = r.all ? 'rgba(60,20,40,.7)' : 'rgba(26,19,51,.66)'; rr(c, bx, ry - 10 * u, tw, 20 * u, 7 * u); c.fill();
+        const pc = r.all ? (r.team === team ? '#9fdcff' : '#ff9aa8') : r.e.persona && PERSONAS[r.e.persona] ? PERSONAS[r.e.persona].color : TEAM[r.team].light;
         this.txt(nm, bx + 7 * u, ry, 11.5 * u, pc, 'left', .25);
         c.font = `${11.5 * u}px ${FONT}`;
         this.txt(r.text, bx + 7 * u + c.measureText(nm + ' ').width, ry, 11.5 * u, r.e.alive ? '#fff' : '#b8b0dc', 'left', .25);

@@ -28,7 +28,7 @@ import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './s
 
 const $ = id => document.getElementById(id);
 // the announcer: spoken (if the device has a voice) and always shown as a callout on screen
-const CALLOUT_COL = { 'Double kill': '#ffb020', 'Triple kill': '#ff7a1a', 'Ace!': '#ff4d6a', 'Last one standing': '#ff9aa8', 'Match point': '#ffd23f', 'Charge planted': '#ff4d6a', 'Victory!': '#ffd23f', 'Defeat': '#ff9aa8' };
+const CALLOUT_COL = { 'Overtime!': '#ff9d2e', 'Double kill': '#ffb020', 'Triple kill': '#ff7a1a', 'Ace!': '#ff4d6a', 'Last one standing': '#ff9aa8', 'Match point': '#ffd23f', 'Charge planted': '#ff4d6a', 'Victory!': '#ffd23f', 'Defeat': '#ff9aa8' };
 function announce(text, opts = {}) {
   speak(text, opts);
   if (S.announcer === false || !game || $('end').classList.contains('hidden') === false) return;
@@ -116,6 +116,7 @@ function onEvent(type, d) {
       closeVote(); if (g.cfg.buy) { sfx.buy(); openBuy(true); } break;
     }
     case 'swap_sides': sideSwapped = true; break;
+    case 'overtime': if (d.n === 1) { announce('Overtime!', { urgent: true }); } break;
     case 'go': {
       openBuy(false); sfx.go(); announce(g.cfg.respawn ? 'Fight!' : g.mode === 'retake' ? 'Retake!' : 'Go go go!', { urgent: true });
       const atk = g.role(p) === 'atk';
@@ -170,7 +171,7 @@ function onEvent(type, d) {
       break;
     }
     case 'ping': if (d.team === p.team) sfx.ping(d.type); break;
-    case 'radio': if (d.team === p.team) sfx.radio(); break;
+    case 'radio': if (d.team === p.team || d.all) sfx.radio(); break;
     case 'levelup': if (d.e === p) { sfx.buy(); if (d.id === 'knife') R.showBanner('KNIFE LEVEL', 'One knife kill wins it', '#ff4d6a', 1.8); else R.text(p.x, p.y - 64, `LEVEL ${d.lvl + 1} · ${WEAPONS[d.id].name.toUpperCase()}`, '#fff36b', 22); } break;
     case 'respawn': if (d.e === p) { sfx.go(); killcam = null; } break;
     case 'gift': if (d.to === p) { sfx.buy(); R.text(p.x, p.y - 60, `${WEAPONS[d.id].name.toUpperCase()} FROM ${d.from.name.toUpperCase()}`, '#8dffb0', 20); } if (buyOpen) refreshBuy(); break;
@@ -314,7 +315,7 @@ function refreshVote() {
 function openVote(n) {
   const g = game, p = g.player, atk = g.role(p) === 'atk';
   voteOpen = true; buildVoteCards();
-  const swapped = g.round === RULES.swapAfter + 1 ? ' · SIDES SWITCHED' : '';
+  const swapped = g.ot ? ` · OVERTIME ${g.ot} · WIN BY 2 · SIDES SWAP EVERY ROUND` : g.round === g.cfg.swapAfter + 1 ? ' · SIDES SWITCHED' : '';
   $('vote-title').innerHTML = `ROUND ${n} · ${atk ? 'RAIDERS' : 'GUARDS'}<small>${g.map.name.toUpperCase()}${swapped} · vote for your team's plan</small>`;
   $('vote-tlabel').textContent = atk ? 'ATTACK PLAN' : 'DEFENCE SETUP';
   $('vote-cash').textContent = `team avg $${teamCash(g, p.team)}`;
@@ -391,7 +392,7 @@ function startMatch(attack, opts = {}) {
   const lu = opts.ranked || opts.cup;
   const prof = b => ({ name: b.name, mmr: b.mmr, look: b.look, style: b.style, skill: skillFor(b.mmr) });
   game.start(attack, opts.map || null, { look: lookOf(), difficulty: opts.ranked ? 'ranked' : opts.cup ? 'cup' : S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim(),
-    mode: opts.mode || 'classic', cfg: opts.cfg, ranked: !!opts.ranked, cup: opts.cup || null,
+    mode: opts.mode || 'classic', cfg: opts.cfg, ranked: !!opts.ranked, cup: opts.cup || null, banter: S.banter !== false && !opts.tutorial,
     teamNames: opts.cup ? [`Team ${myName()}`.toUpperCase(), opts.cup.oppName.toUpperCase()] : opts.ranked ? ['YOUR TEAM', 'ENEMY'] : null,
     bots: lu ? [...lu.team, ...lu.enemy].map(prof) : opts.bots ? opts.bots.map(prof) : null }); killcam = null;
   recorder = opts.tutorial ? null : new Recorder(game); // record the match for replays and highlights

@@ -56,7 +56,7 @@ export class SpecHud {
       el.querySelector('.sp-score').textContent = g.score[t];
     }
     const tm = Math.max(0, Math.ceil(g.timer)), b = g.bomb || {};
-    this.root.querySelector('.sp-round').textContent = g.cfg && g.cfg.respawn ? (g.cfg.arms ? 'ARMS RACE' : 'DEATHMATCH') : `ROUND ${g.round}`;
+    this.root.querySelector('.sp-round').textContent = g.cfg && g.cfg.respawn ? (g.cfg.arms ? 'ARMS RACE' : 'DEATHMATCH') : `${g.ot ? 'OT · ' : ''}ROUND ${g.round}`;
     const clock = this.root.querySelector('.sp-clock');
     clock.textContent = g.phase === 'vote' ? 'VOTE' : g.phase === 'buy' ? 'BUY ' + tm : g.phase === 'end' ? '—' : `${Math.floor(tm / 60)}:${String(tm % 60).padStart(2, '0')}`;
     clock.classList.toggle('armed', b.state === 'planted' && g.phase === 'live');

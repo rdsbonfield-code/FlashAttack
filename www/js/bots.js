@@ -49,8 +49,31 @@ const LINES = {
   read: ['They\'ve read us — probably stacking {site}', 'Careful, they\'ll be waiting on {site} again'],
   readDef: ['They keep holding {site}… hitting the other side', 'They always sit {site}, let\'s avoid it'],
   win: ['GG round', 'Nice round', 'Easy'],
+  // ---- all chat: trash talk and banter (both teams see it) ----
+  glhf: ['glhf', 'gl hf', 'good luck have fun', 'hf all', 'gl, you\'ll need it'],
+  taunt: ['ez', 'sit.', 'too slow', 'nice try', 'get good', 'back to spawn'],
+  taunt_entry: ['Too slow!', 'Run it back, I dare you', 'First in, first win', 'Aim at my head next time'],
+  taunt_sniper: ['One shot. Every time.', 'Saw you from across the map', 'Peek me again, go on', 'Long range delivery'],
+  taunt_lurker: ['Didn\'t see me, did you?', 'Check your back next time', 'Behind you. Always.', 'Hello from the flank'],
+  taunt_support: ['Sorry, had to', 'No hard feelings', 'Flash then click, easy', 'Teamwork!'],
+  taunt_anchor: ['Not on my site', 'This site is closed', 'Try the other site', 'I live here'],
+  rival2: ['Twice now, {name}', 'Again? Really?', 'Two for two'],
+  rival3: ['{name}, I own you', '{n} times now. Want a map?', 'Do you just like dying to me?'],
+  salty: ['lucky', 'wow ok', 'lag!', 'no way that hit', 'crit, seriously?', 'ok fair', 'nice shot tbh'],
+  even: ['Ok, we\'re even', 'Fine. One each.', 'Revenge, I see'],
+  stalk: ['Stop following me {name}!', '{name} again?! Leave me alone', 'Why always me'],
+  clutchAll: ['1v{n}. Write that down.', 'Clip it.', 'Who\'s carrying? Me.'],
+  ninjaAll: ['Should have checked the charge', 'Quiet defuse, loud scream', 'Ninja!'],
+  flawless: ['Flawless.', 'Not even a scratch', 'Clean sweep'],
+  ntAll: ['nt', 'unlucky', 'close one', 'almost'],
+  ggWin: ['gg wp', 'gg', 'gg, well played', 'ggs all'],
+  ggWinCocky: ['gg ez', 'gg, see you next time', 'too easy, gg'],
+  ggLose: ['gg wp', 'gg, rematch?', 'ggs', 'gg, you got lucky'],
+  overtime: ['OVERTIME LET\'S GO', 'Here we go...', 'Sweaty hands', 'No pressure'],
+  mateDown: ['nt, I\'ll get him', 'Unlucky, I got this', 'Avenging you'],
   lostRound: ['Next one', 'Unlucky', 'We go again'],
 };
-export function line(kind, vars = {}) {
-  return pickOne(LINES[kind]).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '').replace('${m}', '$' + (vars.m ?? ''));
+export function line(kind, vars = {}, persona = null) {
+  const k = persona && LINES[kind + '_' + persona] && Math.random() < .7 ? kind + '_' + persona : kind;
+  return pickOne(LINES[k]).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '').replace('${m}', '$' + (vars.m ?? ''));
 }

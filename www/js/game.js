@@ -115,7 +115,7 @@ export class Game {
 
   start(playerAttacks, mapDef, opts = {}) {
     this.difficulty = opts.difficulty || 'normal'; this.tutorial = !!opts.tutorial; this.ranked = !!opts.ranked;
-    this.teamNames = opts.teamNames || null;
+    this.teamNames = opts.teamNames || null; this.banter = opts.banter !== false; this.rival = new Map();
     this.mode = opts.mode || 'classic'; this.cfg = { ...MODES[this.mode], ...(opts.cfg || {}) }; this.cup = opts.cup || null;
     loadMap(mapDef || randomMap()); this.map = currentMap;
     if (this.cfg.oneSite) { const keep = Math.random() < .5 ? 'A' : 'B'; for (const k of Object.keys(SITES)) if (k !== keep) delete SITES[k]; } // wingman: one site only
@@ -275,6 +275,8 @@ export class Game {
   roundStartTalk() {
     const b = this.bomb, P = this.plan;
     if (b.carrier && b.carrier.ai) this.say(b.carrier, 'carrier', {}, { delay: .6 });
+    if (this.round === 1 && this.banter) for (const t of [0, 1]) { const m = this.mate({ team: t }); if (m) this.say(m, 'glhf', { all: true }, { delay: .8 + t * 1.6, force: true }); }
+    if (this.ot && this.otRounds === 1 && this.banter) { const m = this.mate({ team: Math.random() < .5 ? 0 : 1 }); if (m) this.say(m, 'overtime', { all: true }, { delay: 1, force: true }); }
     for (const e of this.ents) {
       if (!e.ai || !e.alive) continue;
       if (e.persona === 'lurker' && this.role(e) === 'atk' && !e.ai.group) this.say(e, 'lurk', { site: P.site === 'A' ? 'B' : 'A' }, { delay: 2.2 });
@@ -749,6 +751,7 @@ export class Game {
       if (by.isPlayer && Math.random() < .45) { const m = this.mate(by); if (m) this.say(m, 'mateKill', {}, { delay: .5 }); }
       else if (by.ai && Math.random() < .3) this.say(by, 'ownKill');
     }
+    if (by && by !== e && by.team !== e.team && !this.tutorial) this.banterKill(e, by);
     for (const t of [0, 1]) { const cl = this.clutch[t]; if (cl && cl.e.ai && !cl.said && cl.vs >= 2) { cl.said = true; this.say(cl.e, 'clutch', {}, { delay: .8 }); } }
     this.feed.push({ a: by ? by.name : '', at: by ? by.team : -1, b: e.name, bt: e.team, wid, t: 6 });
     if (this.feed.length > 5) this.feed.shift();
@@ -921,9 +924,13 @@ export class Game {
       this.emit('levelup', { e: by, lvl: by.armsLvl, id: ARMS[by.armsLvl] });
     }
   }
+  sayGG() {
+    if (!this.banter) return;
+    for (const t of [0, 1]) { const m = this.mate({ team: t }, o => o.ai) || this.ents.find(o => o.ai && o.team === t); if (!m) continue; const won = t === this.winner; this.say(m, won ? (m.persona === 'entry' ? 'ggWinCocky' : 'ggWin') : 'ggLose', { all: true }, { force: true }); }
+  }
   finishMatch(team) {
     if (this.over) return;
-    this.phase = 'end'; this.over = true; this.winner = team;
+    this.phase = 'end'; this.over = true; this.winner = team; this.sayGG();
     // MVP of the match: most kills
     let mvp = null; for (const e of this.ents) if (!mvp || e.kills > mvp.kills) mvp = e;
     if (mvp) mvp.mvps++;
@@ -935,10 +942,14 @@ export class Game {
   say(e, kind, vars = {}, { delay = 0, force = false } = {}) {
     if (!e || e.isPlayer) return;
     if (delay > 0) { this.radioQ.push({ e, kind, vars, at: this.time + delay, force }); return; }
-    if (!force && (this.time < this.radioT[e.team] || this.time < (e.sayT || 0))) return;
+    if (vars.all && !this.banter) return;
+    const all = !!vars.all;
+    if (all && !this.banter) return;
+    if (!force && (this.time < (all ? this.allT || 0 : this.radioT[e.team]) || this.time < (e.sayT || 0))) return;
     if (!force && !e.alive) return;
-    this.radioT[e.team] = this.time + 1.3; e.sayT = this.time + 4;
-    const r = { e, team: e.team, text: line(kind, vars), t: 5 };
+    if (all) this.allT = this.time + 2.2; else this.radioT[e.team] = this.time + 1.3;
+    e.sayT = this.time + (all ? 2 : 4);
+    const r = { e, team: e.team, text: line(kind, vars, e.persona), t: all ? 5.5 : 5, all };
     this.radio.push(r); if (this.radio.length > 8) this.radio.shift();
     this.emit('radio', r);
   }
@@ -946,6 +957,24 @@ export class Game {
     for (const r of this.radio) r.t -= dt;
     while (this.radio.length && this.radio[0].t <= 0) this.radio.shift();
     for (let i = this.radioQ.length - 1; i >= 0; i--) { const q = this.radioQ[i]; if (this.time >= q.at) { this.radioQ.splice(i, 1); this.say(q.e, q.kind, q.vars, { force: q.force }); } }
+  }
+  // all-chat banter around kills; rivalries build up over the match
+  banterKill(e, by) {
+    const human = this.ents.find(o => o.isPlayer); if (!human || !this.banter) return;
+    const key = (a, b) => a.id + '>' + b.id, inc = (a, b) => { const k = key(a, b), n = (this.rival.get(k) || 0) + 1; this.rival.set(k, n); return n; };
+    const nm = human.name && human.name !== 'You' ? human.name : 'buddy';
+    if (e === human && by.ai) {
+      const n = inc(by, e);
+      if (n >= 3 && n % 2 === 1) this.say(by, 'rival3', { all: true, name: nm, n }, { delay: .6, force: true }); // 3rd, 5th, 7th...
+      else if (n === 2) this.say(by, 'rival2', { all: true, name: nm }, { delay: .6 });
+      else if (Math.random() < .55) this.say(by, 'taunt', { all: true }, { delay: .6 });
+      if (Math.random() < .35) { const m = this.mate(human); if (m) this.say(m, 'mateDown', {}, { delay: 1.4 }); }
+    } else if (by === human && e.ai) {
+      const n = inc(by, e), revenge = (this.rival.get(key(e, human)) || 0) > 0 && n === this.rival.get(key(e, human));
+      if (n >= 3 && Math.random() < .7) this.say(e, 'stalk', { all: true, name: nm }, { delay: .7, force: true });
+      else if (revenge && Math.random() < .6) this.say(e, 'even', { all: true }, { delay: .7 });
+      else if (Math.random() < .3) this.say(e, 'salty', { all: true }, { delay: .7, force: true });
+    }
   }
   mate(e, fn = () => true) { const l = this.ents.filter(o => o !== e && o.alive && o.ai && o.team === e.team && fn(o)); return l.length ? pick(l) : null; }
 
@@ -1056,7 +1085,7 @@ export class Game {
   defuse(e) {
     e.defuses++;
     const raidersLeft = this.alive(this.atkTeam).length;
-    if (raidersLeft > 0) { e.ninjas++; this.pay(e, RULES.ninjaBonus); this.emit('ninja', { e, left: raidersLeft }); }
+    if (raidersLeft > 0) { e.ninjas++; this.pay(e, RULES.ninjaBonus); this.emit('ninja', { e, left: raidersLeft }); if (e.ai && this.ents.some(o => o.isPlayer && o.team !== e.team)) this.say(e, 'ninjaAll', { all: true }, { delay: .5, force: true }); }
     this.defuser = e; this.bomb.state = 'defused'; this.emit('defused', { e }); if (this.phase === 'live') this.endRound(1 - this.atkTeam, 'defused'); }
   stepBomb(dt) {
     const b = this.bomb;
@@ -1135,12 +1164,34 @@ export class Game {
       else if (this.read.hold) this.read.def.push(this.read.hold);
     }
     { const w = this.mate({ team: winner }); if (w && Math.random() < .35) this.say(w, 'win', {}, { delay: 1 }); }
+    if (this.banter && !this.tutorial) {
+      const human = this.ents.find(o => o.isPlayer), cl = this.clutch[winner];
+      if (human && winner !== human.team) {
+        if (cl && cl.e.ai && cl.e.alive && cl.vs >= 2) this.say(cl.e, 'clutchAll', { all: true, n: cl.vs }, { delay: 1.2, force: true });
+        else if (this.alive(winner).length === this.ents.filter(o => o.team === winner).length) { const w = this.mate({ team: winner }); if (w) this.say(w, 'flawless', { all: true }, { delay: 1.2 }); }
+      } else if (human && Math.random() < .4) { const l = this.ents.find(o => o.ai && o.team !== human.team); if (l) this.say(l, 'ntAll', { all: true }, { delay: 1.5, force: true }); }
+    }
     this.emit('roundend', { winner, reason, plantBonus });
   }
   afterRound() {
-    if (Math.max(...this.score) >= this.cfg.winScore) {
-      this.over = true; this.winner = this.score[0] > this.score[1] ? 0 : 1;
+    const W = this.cfg.winScore, [a, b] = this.score;
+    // overtime: from (W-1)-(W-1) you have to win by two. Rounds come in pairs, one on each side,
+    // with everyone reset to max money at the start of each pair
+    const ot = this.cfg.bomb && W > 1 && !this.tutorial;
+    if (ot && !this.ot && a === W - 1 && b === W - 1) { this.ot = 1; this.otRounds = 0; }
+    const done = this.ot ? Math.abs(a - b) >= 2 : Math.max(a, b) >= W;
+    if (done) {
+      this.over = true; this.winner = a > b ? 0 : 1; this.sayGG();
       this.emit('matchend', { winner: this.winner });
+      return;
+    }
+    if (this.ot) {
+      // every overtime round: sides swap, everyone gets fresh gear and max money
+      this.otRounds++; this.ot = 1 + Math.floor((this.otRounds - 1) / 2);
+      this.atkTeam = 1 - this.atkTeam; this.lossStreak = [0, 0]; this.deathLog = [];
+      for (const e of this.ents) { e.alive = true; this.resetGear(e, false); e.money = RULES.maxMoney; }
+      this.emit('overtime', { n: this.otRounds });
+      this.newRound();
       return;
     }
     if (this.round === this.cfg.swapAfter) {
