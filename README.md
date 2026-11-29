@@ -9,7 +9,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Line-of-sight fog of war — you only see enemies you actually have eyes on
 - Flashbangs that white out your screen (look away to soften them) and blind bots too
 - Bots that path-find, push sites, plant, rotate, defuse, strafe and throw grenades
-- Twin-stick touch controls (drag to stream fire, tap for single shots, aimable grenades) with light aim assist; keyboard + mouse for desktop
+- Twin-stick touch controls (drag to stream fire, tap for single shots where you're walking, aimable grenades) with light aim assist on drags; keyboard + mouse for desktop
 - Everything is drawn in code and all sound is synthesized — no art or audio assets
 
 ## Controls
