@@ -126,7 +126,7 @@ function onEvent(type, d) {
       if (dist > 1100) break;
       let loud = Math.pow(1 - dist / 1100, 1.4);
       if (e === viewer) loud *= .4; else if (viewer && e.team === viewer.team) loud *= .6;
-      sfx.step(loud, dx / 700, SURFACE_OF[g.map.id] || 'sand', d.foot);
+      sfx.step(loud, dx / 700, g.map.theme.surface || SURFACE_OF[g.map.id] || 'sand', d.foot);
       break;
     }
     case 'flash': {

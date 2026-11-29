@@ -27,7 +27,7 @@ function noise(dur, vol = .3, freq = 2000, q = .7, type = 'lowpass', delay = 0) 
 
 // vol: 0..1 distance falloff supplied by caller
 // Surfaces: [band centre Hz, filter Q, length s, extra crunch]
-const SURFACE = { sand: [900, 1.1, .075, 0], snow: [2400, .9, .09, 1], grass: [1200, .7, .06, 0] };
+const SURFACE = { sand: [900, 1.1, .075, 0], snow: [2400, .9, .09, 1], grass: [1200, .7, .06, 0], wood: [650, 1.6, .08, 0], metal: [3200, 3, .05, 1] };
 
 export const sfx = {
   // one footstep; vol 0..1 by distance, pan -1..1 left/right of the listener

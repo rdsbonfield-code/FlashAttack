@@ -3,7 +3,7 @@
 A chunky, colourful top-down 4v4 tactical shooter for Android and iOS.
 Raiders plant the charge at site A or B; Guards stop them or defuse it. First team to 7 rounds wins, sides swap after round 6 (a 6–6 tie goes to a deciding 13th round).
 
-- Three maps, picked at random each match (never the same one twice in a row): **Dustbowl**, **Frostbite** and **Jungle Ruins**. Raiders walk about the same distance to either site on every map, and neither route runs past the other site
+- Five maps, picked at random each match (never the same one twice in a row): **Dustbowl**, **Frostbite**, **Jungle Ruins**, **Midnight Docks** (night: darker fog, shorter sight for everyone, lamp-lit yards and a channel with three bridges) and **Foundry** (a lava lake with a catwalk through the middle). Raiders walk about the same distance to either site on every map, and neither route runs past the other site
 - 5-second team vote at the start of every round: **economy** (eco / partial / full buy) and **tactic** — raiders pick Push A, Push B, Split or Fake; guards pick Even split, Stack A, Stack B, All A, All B or Mid lurk. Bots on your team follow the result; the enemy bots choose their own plan. Votes are tallied per player (ties broken at random), so more human players could be plugged in later — there is no online multiplayer yet. Keyboard: 1–3 economy, 4+ tactic
 - Weapons: Buzzer SMG, Thumper shotgun, Triad 3-round burst rifle, Lancer rifle, Hammer machine gun (60 rounds, slows you while firing), Longshot sniper, Whisper silenced pistol (replaces your sidearm; bots don't hear it), and a knife everyone carries (KNIFE button / V) that kills outright from behind
 - Enemy bot difficulty (Easy / Normal / Hard) chosen on the menu; your teammates always play at Normal
@@ -71,7 +71,7 @@ App icon source is `www/icon.svg` / `www/icon-1024.png`; the native projects sti
 
 ```
 www/js/config.js   weapons, items, rules
-www/js/maps.js     the three maps (ASCII layouts + colour themes)
+www/js/maps.js     the five maps (ASCII layouts + colour themes)
 www/js/game.js     simulation: movement, bullets, grenades, charge, rounds, economy
 www/js/ai.js       bot navigation and combat
 www/js/render.js   canvas renderer, fog of war, HUD

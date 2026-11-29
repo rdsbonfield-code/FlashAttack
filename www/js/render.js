@@ -68,12 +68,32 @@ export class Renderer {
       c.lineWidth = 14; c.strokeStyle = INK; c.lineJoin = 'round'; c.strokeText(s.id, s.cx, s.cy + 8);
       c.fillStyle = '#fff6dc'; c.fillText(s.id, s.cx, s.cy + 8);
     }
+    // lava glows onto the floor around it
+    if (th.lava) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (tileAt(x, y) !== 'w') continue;
+      const px = (x + .5) * TILE, py = (y + .5) * TILE, gr = c.createRadialGradient(px, py, 10, px, py, 110);
+      gr.addColorStop(0, 'rgba(255,120,40,.22)'); gr.addColorStop(1, 'rgba(255,120,40,0)');
+      c.fillStyle = gr; c.fillRect(px - 110, py - 110, 220, 220);
+    }
+    // night maps: pools of lamp light along the walls
+    if (th.lamps) {
+      const lr = seeded(31); let placed = 0;
+      for (let tries = 0; tries < 4000 && placed < 22; tries++) {
+        const x = 1 + Math.floor(lr() * (MW - 2)), y = 1 + Math.floor(lr() * (MH - 2));
+        if (tileAt(x, y) !== '.' || !(tileAt(x, y - 1) === '#' || tileAt(x - 1, y) === '#' || tileAt(x + 1, y) === '#')) continue;
+        placed++;
+        const px = (x + .5) * TILE, py = (y + .5) * TILE, gr = c.createRadialGradient(px, py, 6, px, py, 170);
+        gr.addColorStop(0, 'rgba(255,214,130,.32)'); gr.addColorStop(.5, 'rgba(255,200,110,.12)'); gr.addColorStop(1, 'rgba(255,200,110,0)');
+        c.fillStyle = gr; c.fillRect(px - 170, py - 170, 340, 340);
+        c.fillStyle = '#fff3c4'; c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.arc(px, py, 6, 0, 7); c.fill(); c.stroke();
+      }
+    }
     // water
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       if (tileAt(x, y) !== 'w') continue;
       const px = x * TILE, py = y * TILE, n = (dx, dy) => tileAt(x + dx, y + dy) === 'w';
       c.fillStyle = th.water; c.fillRect(px, py, TILE, TILE);
-      c.fillStyle = 'rgba(255,255,255,.5)'; rr(c, px + 12 + rnd() * 20, py + 14 + rnd() * 30, 18, 5, 2.5); c.fill();
+      c.fillStyle = th.waterHi || 'rgba(255,255,255,.5)'; rr(c, px + 12 + rnd() * 20, py + 14 + rnd() * 30, 18, 5, 2.5); c.fill();
       c.strokeStyle = INK; c.lineWidth = 5; c.beginPath();
       if (!n(0, -1)) { c.moveTo(px, py); c.lineTo(px + TILE, py); } if (!n(0, 1)) { c.moveTo(px, py + TILE); c.lineTo(px + TILE, py + TILE); }
       if (!n(-1, 0)) { c.moveTo(px, py); c.lineTo(px, py + TILE); } if (!n(1, 0)) { c.moveTo(px + TILE, py); c.lineTo(px + TILE, py + TILE); }
@@ -326,7 +346,7 @@ export class Renderer {
       if (!e.alive) { this.vis.delete(e.id); continue; }
       let a = 1;
       if (v && e.team !== v.team) {
-        const seen = g.canSee(v.x, v.y, e.x, e.y) && Math.hypot(e.x - v.x, e.y - v.y) < 1300;
+        const seen = g.canSee(v.x, v.y, e.x, e.y) && Math.hypot(e.x - v.x, e.y - v.y) < Math.min(1300, (currentMap.theme.vision || 1500) - 60);
         a = Math.max(0, Math.min(1, (this.vis.get(e.id) || 0) + (seen ? dt * 10 : -dt * 5)));
         this.vis.set(e.id, a);
       } else this.vis.set(e.id, 1);
@@ -413,10 +433,10 @@ export class Renderer {
     const f = this.fc, sc = this.scale, W = this.W, H = this.H;
     f.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     f.globalCompositeOperation = 'source-over'; f.clearRect(0, 0, W, H);
-    f.fillStyle = 'rgba(22,14,48,.62)'; f.fillRect(0, 0, W, H);
+    f.fillStyle = currentMap.theme.fog || 'rgba(22,14,48,.62)'; f.fillRect(0, 0, W, H);
     f.globalCompositeOperation = 'destination-out';
     f.beginPath();
-    const N = 540, max = 1500;
+    const N = 540, max = currentMap.theme.vision || 1500;
     for (let i = 0; i < N; i++) {
       const a = i / N * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
       const d = Math.min(max, raycast(v.x, v.y, dx, dy, max) + 30);

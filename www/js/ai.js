@@ -334,7 +334,7 @@ function think(g, e, dt) {
     for (const o of g.ents) {
       if (!o.alive || o.team === e.team) continue;
       const d = Math.hypot(o.x - e.x, o.y - e.y);
-      if (d > 1050 || d >= bd) continue;
+      if (d > Math.min(1050, (currentMap.theme.vision || 1500) - 120) || d >= bd) continue; // bots see less far at night
       const off = Math.abs(angDiff(Math.atan2(o.y - e.y, o.x - e.x), e.ang));
       if (off > 1.8 && d > 240) continue;
       if (!g.canSee(e.x, e.y, o.x, o.y)) continue;
