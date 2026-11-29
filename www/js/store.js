@@ -6,7 +6,24 @@ const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;
 const coin = n => `<i class="coin"></i>${n}`;
 
 export function initStore({ R, sfx, unlock, onChange }) {
-  let shopTab = 'featured', collTab = 'hat', modalItem = null, modalPrice = 0;
+  let shopTab = 'featured', collTab = 'hat', modalItem = null, modalPrice = 0, gunSel = 'lancer';
+  const GUNS = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot'];
+  const GUN_NAME = { pip: 'Pip', whisper: 'Whisper', buzzer: 'Buzzer', thumper: 'Thumper', triad: 'Triad', lancer: 'Lancer', hammer: 'Hammer', longshot: 'Longshot' };
+  const skinOn = w => { const id = INV.equipped.guns[w]; return id && byId(id) ? byId(id).key : lookOf().wrap; };
+  // a row of the 8 guns: pick one to see only its skins
+  function gunPicker(box, show, coll, rerender) {
+    box.classList.toggle('show', show); if (!show) { box.innerHTML = ''; return; }
+    box.innerHTML = '';
+    for (const w of GUNS) {
+      const skins = CATALOG.filter(i => i.cat === 'gun' && i.weapon === w && (coll || (i.price > 0 && !i.unlock))), own = skins.filter(i => owns(i.id)).length;
+      const b = document.createElement('button'); b.className = 'gpick stroke' + (w === gunSel ? ' on' : '');
+      b.innerHTML = `<canvas width="120" height="56"></canvas>${GUN_NAME[w]}<small>${coll ? `${own}/${skins.length} owned` : `${skins.length} skins`}</small>`;
+      R.gunPreview(b.querySelector('canvas'), w, skinOn(w));
+      b.addEventListener('click', () => { sfx.click(); gunSel = w; rerender(); });
+      box.appendChild(b);
+    }
+    const on = box.querySelector('.on'); if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }
 
   // ---------- previews ----------
   const lookWith = it => { const l = lookOf(); return it.cat === 'gun' ? { ...l, guns: { ...l.guns, [it.weapon]: it.key } } : { ...l, [it.cat]: it.key }; };
@@ -59,13 +76,14 @@ export function initStore({ R, sfx, unlock, onChange }) {
   function renderShop() {
     tabs($('shop-tabs'), [{ id: 'featured', name: 'FEATURED' }, ...CATS], shopTab, id => { shopTab = id; renderShop(); });
     const grid = $('shop-grid'); grid.innerHTML = '';
+    gunPicker($('shop-guns'), shopTab === 'gun', false, renderShop);
     if (shopTab === 'featured') {
       const ms = msToNextDay(), h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4);
       $('shop-note').textContent = `Today's deals: 30% off · new items in ${h}h ${m}m · demo shop, no real money`;
       for (const it of featured()) grid.appendChild(card(it, { sale: it.sale }));
     } else {
-      $('shop-note').textContent = 'Tap an item to preview it · demo shop, no real money';
-      for (const it of CATALOG.filter(i => i.cat === shopTab && i.price > 0)) grid.appendChild(card(it, {}));
+      $('shop-note').textContent = shopTab === 'gun' ? `${GUN_NAME[gunSel]} skins · they only change the ${GUN_NAME[gunSel]} and replace your wrap on it` : 'Tap an item to preview it · demo shop, no real money';
+      for (const it of CATALOG.filter(i => i.cat === shopTab && i.price > 0 && !i.unlock && (shopTab !== 'gun' || i.weapon === gunSel))) grid.appendChild(card(it, {}));
     }
     onChange();
   }
@@ -73,9 +91,19 @@ export function initStore({ R, sfx, unlock, onChange }) {
   function renderColl() {
     tabs($('co-tabs'), CATS, collTab, id => { collTab = id; renderColl(); });
     const grid = $('co-grid'); grid.innerHTML = '';
-    const items = CATALOG.filter(i => i.cat === collTab).sort((a, b) => owns(b.id) - owns(a.id) || (a.weapon || '').localeCompare(b.weapon || ''));
+    gunPicker($('co-guns'), collTab === 'gun', true, renderColl);
+    const items = CATALOG.filter(i => i.cat === collTab && (collTab !== 'gun' || i.weapon === gunSel)).sort((a, b) => owns(b.id) - owns(a.id));
+    if (collTab === 'gun') {
+      // "no skin": the gun just uses your all-gun wrap
+      const st = document.createElement('button'), none = !INV.equipped.guns[gunSel];
+      st.className = `item r-common own stock${none ? ' eq' : ''}`;
+      st.innerHTML = `<canvas width="120" height="120"></canvas><span class="nm stroke">No skin</span><span class="rar">Uses your wrap</span><span class="pr">${none ? 'EQUIPPED' : 'TAP TO USE'}</span>`;
+      R.gunPreview(st.querySelector('canvas'), gunSel, lookOf().wrap);
+      st.addEventListener('click', () => { unlock(); unequipGun(gunSel); sfx.buy(); onChange(); renderColl(); });
+      grid.appendChild(st);
+    }
     for (const it of items) grid.appendChild(card(it, { coll: true }));
-    R.preview($('co-hero'), lookOf(), 0);
+    if (collTab === 'gun') R.gunPreview($('co-hero'), gunSel, skinOn(gunSel)); else R.preview($('co-hero'), lookOf(), 0);
     $('co-count').textContent = `${INV.owned.length} / ${CATALOG.length} collected`;
     $('co-equipped').innerHTML = CATS.map(c => `<div><span>${c.name}</span><b>${c.id === 'gun' ? Object.keys(INV.equipped.guns).length + ' equipped' : esc(byId(INV.equipped[c.id]).name)}</b></div>`).join('');
     onChange();
