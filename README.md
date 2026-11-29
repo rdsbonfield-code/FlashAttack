@@ -63,6 +63,12 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 
 New players: tap **TRAINING** on the menu for a 9-step practice session on an empty map with targets (moving, sneaking, shooting, tap shots, grenades, the knife, picking up guns, callouts and planting). You can't die in training and can exit any time.
 
+## Networking groundwork
+
+The simulation runs on a fixed 60 Hz tick, takes each player's input as a small per-tick command, routes every
+other player action (buy, vote, ping, order...) through one logged call, and is deterministic from a seed. See
+[NETWORKING.md](NETWORKING.md) for how a multiplayer server would plug in.
+
 ## Controls
 
 | | Touch | Keyboard / mouse |
@@ -131,6 +137,7 @@ www/js/progress.js missions, login streak, weapon mastery, reward track
 www/js/director.js auto director and free camera (replays now, spectators later)
 www/js/spectator.js esports-style spectator overlay
 www/js/live.js     live ladder matches on the home screen and spectating them
+www/js/rng.js      seeded random numbers for the simulation (deterministic matches)
 ```
 
 The bundled font is Titan One (SIL Open Font License, see `www/fonts/`).
