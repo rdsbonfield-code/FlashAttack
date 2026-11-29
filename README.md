@@ -29,6 +29,9 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Round MVP card (kills, damage, plants, defuses, clutches) and an end-of-match table with kills, deaths, damage per round, accuracy, grenade damage, enemies flashed, clutches and MVPs
 - Home screen with your character, coins and level; PLAY opens a VS BOTS setup where you pick your side (or random), the map (or random) and enemy difficulty
 - Cosmetics: 70 items in five categories (hats, suits, all-gun wraps, per-gun skins — 4 for each of the 8 guns, overriding the wrap on that gun — and kill effects) and four rarities. Earn coins from matches, buy in the SHOP (a daily rotation of four items at 30% off, plus every item by category) and equip in the COLLECTION. Suits always keep a ring of team colour so sides stay readable. Bots wear random outfits. The shop is a demo: coins are free and there is no real money
+- Ranked: a skill rating (start 1000) with tiers Bronze, Silver, Gold, Platinum, Diamond, Master and Champion, each with three divisions. The ladder is 200 bot players with their own names, outfits and records. Matchmaking picks 7 bots near your rating and splits them into the fairest teams; the lobby shows everyone's tier, both team averages and your win chance. Bots play at the skill of their rating. Wins and losses move your rating (Elo, with a small bonus or penalty for how you played), and the bots in your match move too. After each of your matches the bots play 25 matches between themselves; SIMULATE A DAY plays 120 more. The ranked screen shows the players around you, the top 50 and the ladder shape (how many players are in each tier). Quitting a ranked match counts as a loss
+- Awards: 23 achievements (wins, aces, clutches, ninja defuses, 7–0 wins, comebacks, career kill counts, grenade kills, winning on every map, ranked tiers and more). Each pays coins once and unlocks a badge; wear one and it shows on the home screen, your profile and the scoreboard. Resetting stats keeps your awards
+- Economy: teams vote eco, partial, full or FORCE BUY (spend everything on the best you can). Raiders who plant the charge but lose the round get a $600 team bonus
 - Frame-rate setting (30 / 60 / 120; 120 needs a high-refresh screen) and an optional FPS counter
 - A synth music loop on the menu and during the vote/buy phase, silent during rounds so you can hear footsteps
 - Profile (PROFILE on the menu): set your name, earn XP and levels with ranks from Rookie to Legend, and see lifetime stats (win rate, K/D, accuracy, damage per round, MVPs, clutches, plants, defuses and ninja defuses, backstabs, best match), favourite weapons, results per map and recent matches. The end screen shows XP earned and level-ups. Stored on the device
@@ -97,6 +100,8 @@ www/js/cosmetics.js item catalog, inventory, daily shop
 www/js/store.js    shop and collection screens
 www/js/replay.js   match recording, replay playback, highlight detection, replay storage
 www/js/postgame.js post-game summary screen and match history list
+www/js/ranked.js   ranked ladder: 200 bot players, tiers, matchmaking, rating updates
+www/js/achievements.js awards and badges
 ```
 
 The bundled font is Titan One (SIL Open Font License, see `www/fonts/`).

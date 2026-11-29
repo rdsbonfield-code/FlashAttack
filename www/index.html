@@ -195,6 +195,56 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 .home-right { background: rgba(26,19,51,.35); border: 4px solid var(--ink); border-radius: 24px; padding: 6px 6px 8px; display: flex; flex-direction: column; align-items: center; }
 .home-right canvas { width: clamp(120px, 44vh, 220px); height: clamp(120px, 44vh, 220px); }
 .home-right span { font-size: clamp(12px, 3.2vh, 16px); color: var(--gold); }
+
+/* ---------- ranked / awards ---------- */
+.playrow { gap: 10px !important; } .rankbtn { background: linear-gradient(180deg, #ff6b8a, #c2264a) !important; padding-left: 34px !important; padding-right: 34px !important; }
+#open-awards { background: #c58c1a; }
+#ranked { background: linear-gradient(160deg, #2a1f63, #140f28); flex-direction: row; align-items: stretch; gap: 14px; padding: calc(10px + var(--sat)) calc(14px + var(--sar)) 10px calc(14px + var(--sal)); z-index: 12; }
+.rk-left { width: clamp(200px, 32vw, 280px); display: flex; flex-direction: column; align-items: center; gap: clamp(4px, 1.4vh, 10px); justify-content: center; }
+.rk-emblem { width: clamp(70px, 24vh, 120px); height: clamp(78px, 27vh, 134px); background: var(--bc); clip-path: polygon(50% 0, 100% 16%, 100% 62%, 50% 100%, 0 62%, 0 16%); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: clamp(20px, 7vh, 38px); color: #fff; box-shadow: inset 0 -12px 0 rgba(0,0,0,.2); position: relative; }
+.rk-emblem small { font-size: .45em; }
+.rk-tier { font-size: clamp(16px, 5vh, 26px); color: var(--bc); }
+.rk-bar { width: 100% !important; } .rk-bar i { background: var(--bc) !important; }
+.rk-sub, .rk-note { font-family: system-ui, sans-serif; font-weight: 800; font-size: clamp(10px, 2.8vh, 13px); color: #d9d0ff; text-align: center; }
+.rk-note { color: var(--mint); min-height: 1.2em; }
+.rk-form { display: flex; gap: 3px; } .rk-form i { width: 12px; height: 12px; border-radius: 3px; border: 2px solid var(--ink); } .rk-form i.w { background: var(--mint); } .rk-form i.l { background: var(--red); }
+#rk-find { font-size: clamp(18px, 6vh, 28px); padding: 8px 30px 12px; }
+.rk-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rk-list { flex: 1; overflow-y: auto; background: rgba(26,19,51,.6); border: 3px solid var(--ink); border-radius: 14px; padding: 4px 6px; font-family: system-ui, sans-serif; font-weight: 800; font-size: clamp(11px, 3vh, 14px); }
+.rk-row { display: grid; grid-template-columns: 38px 52px 1fr 52px 64px; gap: 6px; align-items: center; padding: 3px 4px; border-radius: 8px; }
+.rk-row:nth-child(odd) { background: rgba(255,255,255,.04); }
+.rk-row.me { background: rgba(255,210,63,.25) !important; color: var(--gold); outline: 2px solid var(--gold); }
+.rk-row .pos { color: #8f88b0; text-align: right; } .rk-row .wl { color: #b8b0dc; text-align: right; font-size: .85em; } .rk-row .m { text-align: right; }
+.tchip, .badge { display: inline-block; font-family: 'Titan One', sans-serif; font-weight: normal; font-size: .78em; line-height: 1; padding: 3px 5px 4px; border-radius: 6px; background: var(--bc); color: #1a1333; border: 2px solid var(--ink); text-align: center; vertical-align: middle; }
+.badge { border-radius: 50% 50% 40% 40%; min-width: 2.6em; padding: 4px 4px 5px; box-shadow: 0 2px 0 var(--ink); }
+.tchip, .badge { text-shadow: none; }
+.badge.sm { font-size: .62em; } .badge.lg { font-size: 1.15em; min-width: 3.2em; padding: 8px 4px 9px; }
+.rk-dist { display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+.rk-drow { display: grid; grid-template-columns: 84px 1fr 70px; gap: 8px; align-items: center; }
+.rk-drow .bar { height: 18px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden; position: relative; } .rk-drow .bar i { display: block; height: 100%; background: var(--bc); }
+.rk-drow .bar b { position: absolute; top: 0; height: 100%; width: 4px; background: #fff; box-shadow: 0 0 0 2px var(--ink); }
+#lobby { background: rgba(20,15,40,.95); gap: clamp(6px, 2vh, 14px); z-index: 14; }
+#lobby h2 { margin: 0; color: var(--gold); font-size: clamp(22px, 7vh, 38px); }
+.lb-teams { display: flex; align-items: center; gap: 12px; width: min(760px, 100%); }
+.lb-team { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.lb-p { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-radius: 10px; border: 3px solid var(--ink); font-family: system-ui, sans-serif; font-weight: 800; font-size: clamp(11px, 3.2vh, 15px); }
+.lb-team.t0 .lb-p { background: rgba(58,168,255,.4); } .lb-team.t1 .lb-p { background: rgba(255,77,106,.4); } .lb-p.me { color: var(--gold); }
+.lb-p canvas { width: clamp(24px, 8vh, 36px); height: clamp(24px, 8vh, 36px); } .lb-p .nm { flex: 1; } .lb-p .m { color: #e6e0ff; }
+.lb-avg { font-family: system-ui, sans-serif; font-weight: 800; font-size: 12px; color: #d9d0ff; text-align: center; }
+.lb-vs { font-size: clamp(22px, 7vh, 36px); color: var(--gold); }
+.lb-odds { font-size: clamp(12px, 3.6vh, 17px); color: #d9d0ff; }
+#awards { background: linear-gradient(160deg, #3a2a8c, #1a1333); justify-content: flex-start; gap: 6px; padding: calc(8px + var(--sat)) calc(12px + var(--sar)) 8px calc(12px + var(--sal)); z-index: 12; }
+.aw-grid { flex: 1; width: 100%; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; align-content: start; }
+.aw { display: flex; align-items: center; gap: 10px; text-align: left; padding: 6px 10px; border-radius: 14px; border: 3px solid var(--ink); background: rgba(26,19,51,.65); font-family: system-ui, sans-serif; font-weight: 800; }
+.aw .t { flex: 1; min-width: 0; } .aw b { display: block; font-family: 'Titan One', sans-serif; font-weight: normal; font-size: 15px; color: #fff; }
+.aw small { display: block; font-size: 11px; color: #d9d0ff; } .aw .rw { font-size: 11px; color: var(--gold); }
+.aw.lock { opacity: .62; } .aw.lock .badge { filter: grayscale(1) brightness(.6); }
+.aw.wear { outline: 3px solid var(--gold); background: rgba(255,210,63,.18); }
+.aw .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; margin-top: 3px; } .aw .bar i { display: block; height: 100%; background: var(--mint); }
+#toasts { position: fixed; top: calc(8px + var(--sat)); left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.toast { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px; border-radius: 14px; border: 3px solid var(--ink); background: #2a1f63; box-shadow: 0 4px 0 var(--ink); color: #fff; font-size: 14px; animation: toastIn .35s ease-out, toastOut .4s ease-in 3.2s forwards; }
+.toast small { display: block; color: var(--gold); font-size: 11px; }
+@keyframes toastIn { from { transform: translateY(-30px); opacity: 0; } } @keyframes toastOut { to { transform: translateY(-30px); opacity: 0; } }
 /* ---------- play setup ---------- */
 #play { background: linear-gradient(160deg, #3a2a8c, #1a1333); gap: clamp(6px, 2vh, 12px); }
 #play h2, #shop h2, #coll h2 { margin: 0; color: var(--gold); font-size: clamp(22px, 6vh, 34px); }
@@ -330,12 +380,13 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
     <div class="home-left">
       <div class="logo">FLASH<span>ATTACK</span></div>
       <div class="tag stroke">4v4 · 5 MAPS · PLANT THE CHARGE · FIRST TO 7</div>
-      <button class="btn stroke playbtn" id="open-play">PLAY<small>vs bots</small></button>
+      <div class="row playrow"><button class="btn stroke playbtn" id="open-play">PLAY<small>vs bots</small></button><button class="btn stroke playbtn rankbtn" id="open-ranked">RANKED<small id="home-tier">Silver</small></button></div>
       <div class="row mini">
         <button id="play-tut" class="mbtn stroke">TRAINING</button>
         <button id="open-shop" class="mbtn stroke">SHOP</button>
         <button id="open-coll" class="mbtn stroke">COLLECTION</button>
         <button id="open-hist" class="mbtn stroke">HISTORY</button>
+        <button id="open-awards" class="mbtn stroke">AWARDS</button>
       </div>
     </div>
     <button class="home-right" id="hero-btn" aria-label="Collection"><canvas id="home-hero" width="320" height="320"></canvas><span class="stroke">CUSTOMISE ▸</span></button>
@@ -431,6 +482,38 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
     <div class="pf-panel"><h3 class="stroke">RECENT MATCHES</h3><div id="pf-history"></div></div>
   </div>
 </div>
+
+
+<div id="ranked" class="screen hidden">
+  <div class="rk-left">
+    <div class="rk-emblem stroke" id="rk-emblem"></div>
+    <div class="rk-tier stroke" id="rk-tier"></div>
+    <div class="pf-bar rk-bar"><i id="rk-bar"></i></div>
+    <div class="rk-sub" id="rk-sub"></div>
+    <div class="rk-form" id="rk-form"></div>
+    <button class="btn stroke" id="rk-find">FIND MATCH</button>
+    <div class="row"><button class="btn violet stroke sbtn" id="rk-back">BACK</button><button class="mbtn stroke" id="rk-sim">SIMULATE A DAY</button></div>
+    <div class="rk-note" id="rk-note"></div>
+  </div>
+  <div class="rk-right">
+    <div class="tabs" id="rk-tabs"><button class="tab stroke on" data-t="near">AROUND YOU</button><button class="tab stroke" data-t="top">TOP 50</button><button class="tab stroke" data-t="dist">LADDER SHAPE</button></div>
+    <div class="rk-list" id="rk-list"></div>
+  </div>
+</div>
+
+<div id="lobby" class="screen hidden">
+  <h2 class="stroke">MATCH FOUND</h2>
+  <div class="lb-teams"><div class="lb-team t0" id="lb-a"></div><div class="lb-vs stroke">VS</div><div class="lb-team t1" id="lb-b"></div></div>
+  <div class="lb-odds stroke" id="lb-odds"></div>
+  <div class="row"><button class="btn violet stroke" id="lb-cancel">LEAVE QUEUE</button><button class="btn stroke" id="lb-go">READY!</button></div>
+</div>
+
+<div id="awards" class="screen hidden">
+  <div class="sh-top"><h2 class="stroke">AWARDS</h2><span class="co-count" id="aw-count"></span><button class="btn blue stroke sbtn" id="aw-back">BACK</button></div>
+  <div class="sh-note">Every award pays coins once and unlocks a badge. Tap an unlocked badge to wear it — it shows on your profile and the scoreboard.</div>
+  <div class="aw-grid" id="aw-grid"></div>
+</div>
+<div id="toasts"></div>
 
 <div id="settings" class="screen hidden">
   <h2 class="stroke">SETTINGS</h2>

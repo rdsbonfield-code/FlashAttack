@@ -90,15 +90,16 @@ export class Game {
   }
 
   start(playerAttacks, mapDef, opts = {}) {
-    this.difficulty = opts.difficulty || 'normal'; this.tutorial = !!opts.tutorial;
+    this.difficulty = opts.difficulty || 'normal'; this.tutorial = !!opts.tutorial; this.ranked = !!opts.bots;
     loadMap(mapDef || randomMap()); this.map = currentMap;
     this.atkTeam = playerAttacks ? 0 : 1;
     const names = shuffle(BOT_NAMES.slice());
     let id = 0;
     for (let team = 0; team < 2; team++) for (let i = 0; i < RULES.teamSize; i++) {
       const isPlayer = team === 0 && i === 0;
+      const prof = !isPlayer && opts.bots ? opts.bots[team * RULES.teamSize + i - 1] : null; // ranked: real ladder players
       const e = {
-        id: id++, team, isPlayer, name: isPlayer ? (opts.name || 'You') : names.pop(), r: 20,
+        id: id++, team, isPlayer, name: isPlayer ? (opts.name || 'You') : prof ? prof.name : names.pop(), r: 20, botSkill: prof ? prof.skill : null, mmr: prof ? prof.mmr : null,
         x: 0, y: 0, vx: 0, vy: 0, ang: 0, hp: 100, armor: 0, alive: true,
         slots: [null, newSlot('pip')], cur: 1, spray: 0, sprayT: 0,
         fireT: 0, reloadT: 0, swapT: 0, flash: 0, frag: 0, molly: 0, smoke: 0, kit: false, blindT: 0, blindMax: 1,
@@ -107,7 +108,7 @@ export class Game {
         // match stats
         shots: 0, hits: 0, dmg: 0, utilDmg: 0, blinds: 0, clutches: 0, mvps: 0, rk: 0, rdmg: 0,
         plants: 0, defuses: 0, ninjas: 0, fakes: 0, backstabs: 0, crits: 0, wkills: {},
-        ...(() => { const l = isPlayer && opts.look ? opts.look : randomLook(); return { skin: l.hat, suit: l.suit, wrap: l.wrap, fx: l.fx, gunSkins: l.guns || {} }; })(),
+        ...(() => { const l = isPlayer && opts.look ? opts.look : prof && prof.look ? prof.look : randomLook(); return { skin: l.hat, suit: l.suit, wrap: l.wrap, fx: l.fx, gunSkins: l.guns || {} }; })(),
       };
       this.ents.push(e);
     }
@@ -806,7 +807,7 @@ export class Game {
     // clutch and MVP for the winning side
     const cl = this.clutch[winner];
     let clutchBy = null;
-    if (cl && cl.e.alive) { cl.e.clutches++; clutchBy = cl; }
+    if (cl && cl.e.alive) { cl.e.clutches++; cl.e.bestClutch = Math.max(cl.e.bestClutch || 0, cl.vs); clutchBy = cl; }
     let mvp = null, best = -1;
     for (const e of this.ents) {
       if (e.team !== winner) continue;

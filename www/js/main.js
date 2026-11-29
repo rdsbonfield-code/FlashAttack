@@ -15,6 +15,8 @@ import { loadMap } from './game.js';
 import { P, recordMatch, recordQuit, resetProfile, levelInfo, rankFor, weaponName, saveProfile } from './profile.js';
 import { MAPS } from './maps.js';
 import { DIFFICULTY } from './config.js';
+import { RK, TIERS, tierOf, skillFor, matchmake, finishRanked, simulateLadder, leaderboard, myPosition, saveRanked } from './ranked.js';
+import { ACH, achById, achProgress, evaluate, badgeHTML } from './achievements.js';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
 const $ = id => document.getElementById(id);
@@ -301,7 +303,7 @@ function startTraining() {
   nextStep();
 }
 function finishTraining() {
-  S.tutorialDone = true; saveSettings(); showTrainingButton();
+  S.tutorialDone = true; saveSettings(); showTrainingButton(); checkAwards();
   setHint(null); $('tut').classList.add('hidden');
   R.showBanner('TRAINING COMPLETE!', 'You\'re ready for a real match', '#39b98a', 2.8); sfx.win();
   tut.finished = true;
@@ -309,7 +311,7 @@ function finishTraining() {
 }
 function goMenu() {
   summaryMode = 'end'; recorder = null;
-  if (game && !game.over && !tut) recordQuit(); // left a match part-way
+  if (game && !game.over && !tut) { recordQuit(); if (game.ranked) finishRanked({ won: false, perf: -4 }); } // left a match part-way (a ranked quit is a loss)
   tut = null; setHint(null); killcam = null;
   $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
   openBuy(false); closeVote();
@@ -326,7 +328,8 @@ function startMatch(attack, opts = {}) {
   game = new Game(onEvent); window.__game = game;
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
-  game.start(attack, opts.map || null, { look: lookOf(), difficulty: S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim() }); killcam = null;
+  game.start(attack, opts.map || null, { look: lookOf(), difficulty: opts.ranked ? 'ranked' : S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim(),
+    bots: opts.ranked ? [...opts.ranked.team, ...opts.ranked.enemy].map(b => ({ name: b.name, mmr: b.mmr, look: b.look, skill: skillFor(b.mmr) })) : null }); killcam = null;
   recorder = opts.tutorial ? null : new Recorder(game); // record the match for replays and highlights
   window.__rec = recorder;
   R.loadMap();
@@ -354,14 +357,27 @@ function showEnd() {
   saveProfile();
   const coins = 50 + (won ? 100 : 0) + me.kills * 5 + me.mvps * 15 + (r.after - r.before) * 200;
   addCoins(coins);
-  showSummary(sum, { mode: 'end', extraLine: `+${r.xp} XP · <span style="color:var(--gold)">+${coins} coins</span>` + (r.after > r.before ? ` · <b>LEVEL UP! ${r.before} → ${r.after}</b>` : ` · level ${lv.level}`),
+  let extra = `+${r.xp} XP · <span style="color:var(--gold)">+${coins} coins</span>` + (r.after > r.before ? ` · <b>LEVEL UP! ${r.before} → ${r.after}</b>` : ` · level ${lv.level}`);
+  if (g.ranked) {
+    const perf = Math.max(-5, Math.min(5, Math.round((me.kills - me.deaths) * .4 + me.mvps * .5)));
+    const rr = finishRanked({ won, perf });
+    if (rr) {
+      const moved = rr.tAfter.label !== rr.tBefore.label, up = rr.after > rr.before;
+      extra += `<br><span style="color:${rr.tAfter.color}">RANKED ${rr.delta > 0 ? '+' : ''}${rr.delta} → ${rr.after} · ${rr.tAfter.label}</span>` + (moved ? ` · <b>${up ? 'PROMOTED!' : 'DEMOTED'}</b>` : '');
+    }
+  }
+  lastRanked = !!g.ranked;
+  const got = checkAwards({ sum, g });
+  if (got.length) extra += `<br><span style="color:var(--gold)">AWARD${got.length > 1 ? 'S' : ''}: ${got.map(a => `${badgeHTML(a, 'sm')} ${a.name}`).join(' · ')}</span>`;
+  showSummary(sum, { mode: 'end', extraLine: extra,
     onReplay: s => openReplay('full', s.id, `${s.map.name} · full match`), onClip: (c, s) => openReplay('clip', c.id, `${c.title} · ${s.map.name}`) });
   refreshHome();
 }
 $('again').addEventListener('click', () => {
   if (summaryMode === 'history') { $('end').classList.add('hidden'); openHistory(); } else goMenu();
 });
-$('end-again').addEventListener('click', () => { $('end').classList.add('hidden'); $('play-start').click(); });
+$('end-again').addEventListener('click', () => { $('end').classList.add('hidden'); if (lastRanked && summaryMode === 'end') { goMenu(); $('open-ranked').click(); $('rk-find').click(); } else $('play-start').click(); });
+let lastRanked = false;
 
 // ---------- match history ----------
 let summaryMode = 'end';
@@ -495,7 +511,8 @@ function renderProfile() {
   const lv = levelInfo(P.xp), rk = rankFor(lv.level);
   R.preview($('pf-canvas'), lookOf(), 0);
   $('pf-name').value = S.name || '';
-  $('pf-rank').innerHTML = `<span style="color:${rk.color}">${rk.name.toUpperCase()}</span> · LEVEL ${lv.level}`;
+  const tr = tierOf(RK.mmr);
+  $('pf-rank').innerHTML = `${P.badge ? badgeHTML(achById(P.badge)) + ' ' : ''}<span style="color:${rk.color}">${rk.name.toUpperCase()}</span> · LEVEL ${lv.level}` + (RK.w + RK.l ? ` · <span style="color:${tr.color}">${tr.label.toUpperCase()}</span>` : '');
   $('pf-bar').style.width = Math.round(lv.into / lv.need * 100) + '%';
   $('pf-xp').textContent = `${lv.into} / ${lv.need} XP to level ${lv.level + 1} · ${P.xp} XP total`;
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
@@ -531,10 +548,12 @@ function refreshHome() {
   const lv = levelInfo(P.xp), rk = rankFor(lv.level);
   $('home-name').textContent = (S.name || 'Player').toUpperCase();
   $('home-level').innerHTML = `LV ${lv.level} · <span style="color:${rk.color}">${rk.name.toUpperCase()}</span>`;
+  $('home-name').innerHTML = esc((S.name || 'Player').toUpperCase()) + (P.badge ? ' ' + badgeHTML(achById(P.badge), 'sm') : '');
+  const t = tierOf(RK.mmr); $('home-tier').textContent = RK.w + RK.l ? `${t.label} · ${RK.mmr}` : 'unranked'; 
   R.preview($('home-mini'), lookOf(), 0);
   refreshCoins();
 }
-const store = initStore({ R, sfx, unlock, onChange: () => { refreshHome(); } });
+const store = initStore({ R, sfx, unlock, onChange: () => { checkAwards(); refreshHome(); } });
 $('open-shop').addEventListener('click', () => { unlock(); sfx.click(); store.openShop(); });
 $('open-coll').addEventListener('click', () => { unlock(); sfx.click(); store.openColl(); });
 $('hero-btn').addEventListener('click', () => { unlock(); sfx.click(); store.openColl(); });
@@ -575,6 +594,94 @@ $('play-start').addEventListener('click', () => {
   const map = S.map && S.map !== 'random' ? MAPS.find(m => m.id === S.map) : null;
   $('play').classList.add('hidden');
   startMatch(attack, { map });
+});
+
+
+// ---------- awards (achievements + badges) ----------
+function toast(html, sub) {
+  const t = document.createElement('div'); t.className = 'toast stroke'; t.innerHTML = `${html}<span>${sub}</span>`;
+  $('toasts').appendChild(t); setTimeout(() => t.remove(), 3800);
+}
+// unlock anything newly earned, pay out its coins and pop a toast
+function checkAwards(extra = {}) {
+  const got = evaluate({ P, S, INV, RK, ...extra });
+  if (!got.length) return got;
+  for (const a of got) { addCoins(a.reward); if (!extra.sum) toast(badgeHTML(a, 'lg'), `<b>${esc(a.name)}</b><small>AWARD UNLOCKED · +${a.reward} coins</small>`); }
+  if (!P.badge) P.badge = got[0].id; // first badge goes straight on
+  saveProfile(); sfx.win(); refreshCoins();
+  return got;
+}
+function renderAwards() {
+  const ctx = { P, S, INV, RK }, n = ACH.filter(a => P.ach[a.id]).length;
+  $('aw-count').textContent = `${n} / ${ACH.length} unlocked`;
+  $('aw-grid').innerHTML = ACH.map(a => {
+    const own = !!P.ach[a.id], pr = achProgress(a, ctx);
+    const bar = !own && pr ? `<div class="bar"><i style="width:${Math.min(100, pr[0] / pr[1] * 100)}%"></i></div><small>${Math.min(pr[0], pr[1])} / ${pr[1]}</small>` : '';
+    return `<button class="aw${own ? '' : ' lock'}${P.badge === a.id ? ' wear' : ''}" data-id="${a.id}">${badgeHTML(a, 'lg')}<span class="t"><b class="stroke">${esc(a.name)}</b><small>${esc(a.desc)}</small>${bar}</span>
+      <span class="rw">${P.badge === a.id ? 'WEARING' : own ? 'WEAR' : `<i class="coin"></i>${a.reward}`}</span></button>`;
+  }).join('');
+}
+$('aw-grid').addEventListener('click', e => {
+  const b = e.target.closest('.aw'); if (!b) return;
+  if (!P.ach[b.dataset.id]) { sfx.deny(); return; }
+  P.badge = P.badge === b.dataset.id ? null : b.dataset.id; saveProfile(); sfx.buy(); renderAwards(); refreshHome();
+});
+$('open-awards').addEventListener('click', () => { unlock(); sfx.click(); checkAwards(); renderAwards(); $('awards').classList.remove('hidden'); });
+$('aw-back').addEventListener('click', () => { sfx.click(); $('awards').classList.add('hidden'); });
+
+// ---------- ranked ----------
+let rkTab = 'near', lobbyMM = null;
+const myName = () => (S.name || 'You').trim() || 'You';
+function renderRanked() {
+  const t = tierOf(RK.mmr), pos = myPosition(), games = RK.w + RK.l;
+  $('ranked').style.setProperty('--bc', t.color);
+  $('rk-emblem').innerHTML = `${t.name[0]}<small>${t.div || '★'}</small>`;
+  $('rk-tier').textContent = games ? t.label.toUpperCase() : 'UNRANKED';
+  $('rk-bar').style.width = Math.round(t.prog * 100) + '%';
+  $('rk-sub').innerHTML = `${RK.mmr} rating · #${pos} of ${RK.bots.length + 1}<br>${RK.w}W – ${RK.l}L · peak ${RK.peak}` + (games ? '' : '<br>Play a match to place on the ladder');
+  $('rk-form').innerHTML = RK.history.slice(0, 10).reverse().map(h => `<i class="${h.won ? 'w' : 'l'}" title="${h.delta > 0 ? '+' : ''}${h.delta}"></i>`).join('');
+  for (const b of $('rk-tabs').children) b.classList.toggle('on', b.dataset.t === rkTab);
+  const lb = leaderboard();
+  const row = (r, i) => { const tt = tierOf(r.mmr); return `<div class="rk-row${r.me ? ' me' : ''}"><span class="pos">#${i + 1}</span><span class="tchip" style="--bc:${tt.color}">${tt.name.slice(0, 4).toUpperCase()} ${tt.div}</span><span>${esc(r.me ? myName() : r.name)}${r.me && P.badge ? ' ' + badgeHTML(achById(P.badge), 'sm') : ''}</span><span class="m">${r.mmr}</span><span class="wl">${r.w}–${r.l}</span></div>`; };
+  if (rkTab === 'top') $('rk-list').innerHTML = lb.slice(0, 50).map(row).join('') + (pos > 50 ? '<div class="rk-row"><span></span><span></span><span>…</span></div>' + row(lb[pos - 1], pos - 1) : '');
+  else if (rkTab === 'near') { const a = Math.max(0, pos - 9); $('rk-list').innerHTML = lb.slice(a, a + 17).map((r, i) => row(r, a + i)).join(''); }
+  else {
+    const counts = TIERS.map(() => 0); for (const r of lb) counts[tierOf(r.mmr).idx]++;
+    const max = Math.max(...counts);
+    $('rk-list').innerHTML = '<div class="rk-dist">' + TIERS.map((T, i) => `<div class="rk-drow" style="--bc:${T.color}"><span class="stroke" style="color:${T.color};font-family:'Titan One'">${T.name}</span><span class="bar"><i style="width:${counts[i] / max * 100}%"></i>${t.idx === i ? `<b style="left:calc(${counts[i] / max * 100}% - 2px)" title="you"></b>` : ''}</span><span>${counts[i]} · ${Math.round(counts[i] / lb.length * 100)}%</span></div>`).join('')
+      + `<div class="rk-sub" style="text-align:left">The ladder is ${RK.bots.length} bot players who keep playing each other between your matches (day ${RK.day}). Your tier is marked in white. Top 1% of players: ${lb[Math.floor(lb.length * .01)].mmr}+ rating.</div></div>`;
+  }
+  if (rkTab === 'near' || rkTab === 'top') { const me = $('rk-list').querySelector('.me'); if (me) me.scrollIntoView({ block: 'center' }); }
+}
+for (const b of $('rk-tabs').children) b.addEventListener('click', () => { sfx.click(); rkTab = b.dataset.t; renderRanked(); });
+$('open-ranked').addEventListener('click', () => {
+  unlock(); sfx.click(); $('rk-note').textContent = '';
+  if (RK.pending) { const r = finishRanked({ won: false, perf: -4 }); if (r) $('rk-note').textContent = `Unfinished match counted as a loss (${r.delta})`; }
+  renderRanked(); $('ranked').classList.remove('hidden');
+});
+$('rk-back').addEventListener('click', () => { sfx.click(); $('ranked').classList.add('hidden'); refreshHome(); });
+$('rk-sim').addEventListener('click', () => {
+  sfx.click(); const r = simulateLadder(120);
+  $('rk-note').innerHTML = `Day ${RK.day}: ${r.matches} bot matches played<br>Biggest climb ${esc(r.riser.name)} +${r.riser.d} · biggest drop ${esc(r.faller.name)} ${r.faller.d}`;
+  renderRanked();
+});
+$('rk-find').addEventListener('click', () => {
+  sfx.click(); lobbyMM = matchmake();
+  const p = (b, me) => { const tt = tierOf(b.mmr); return `<div class="lb-p${me ? ' me' : ''}"><canvas width="72" height="72"></canvas><span class="nm">${esc(me ? myName() : b.name)}</span><span class="tchip" style="--bc:${tt.color}">${tt.name.slice(0, 4).toUpperCase()} ${tt.div}</span><span class="m">${b.mmr}</span></div>`; };
+  $('lb-a').innerHTML = p({ mmr: RK.mmr }, true) + lobbyMM.team.map(b => p(b)).join('') + `<div class="lb-avg">avg ${lobbyMM.teamAvg}</div>`;
+  $('lb-b').innerHTML = lobbyMM.enemy.map(b => p(b)).join('') + `<div class="lb-avg">avg ${lobbyMM.enemyAvg}</div>`;
+  const cv = [...document.querySelectorAll('#lobby canvas')];
+  R.preview(cv[0], lookOf(), 0);
+  [...lobbyMM.team, ...lobbyMM.enemy].forEach((b, i) => R.preview(cv[i + 1], b.look, i < 3 ? 0 : 1));
+  const wc = Math.round(lobbyMM.winChance * 100), win = Math.round(32 * (1 - lobbyMM.winChance)), loss = Math.round(32 * lobbyMM.winChance);
+  $('lb-odds').innerHTML = `Win chance ${wc}% · win about <span style="color:var(--mint)">+${Math.max(6, win)}</span> · lose about <span style="color:#ff9aa8">−${Math.max(6, loss)}</span> · random map and side`;
+  $('lobby').classList.remove('hidden');
+});
+$('lb-cancel').addEventListener('click', () => { sfx.click(); RK.pending = null; saveRanked(); lobbyMM = null; $('lobby').classList.add('hidden'); });
+$('lb-go').addEventListener('click', () => {
+  if (!lobbyMM) return;
+  $('lobby').classList.add('hidden'); $('ranked').classList.add('hidden');
+  startMatch(Math.random() < .5, { ranked: lobbyMM }); lobbyMM = null;
 });
 
 // ---------- skin picker ----------

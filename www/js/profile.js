@@ -7,7 +7,7 @@ const EMPTY = () => ({
   matches: 0, wins: 0, losses: 0, quits: 0, roundsWon: 0, roundsLost: 0,
   kills: 0, deaths: 0, shots: 0, hits: 0, dmg: 0, utilDmg: 0, blinds: 0, crits: 0,
   clutches: 0, mvps: 0, plants: 0, defuses: 0, ninjas: 0, fakes: 0, backstabs: 0,
-  bestKills: 0, xp: 0, wkills: {}, maps: {}, history: [],
+  bestKills: 0, xp: 0, wkills: {}, maps: {}, history: [], ach: {}, badge: null,
 });
 
 export let P = EMPTY();
@@ -44,7 +44,7 @@ export function recordMatch(g, summary = null) {
   return { xp, before, after: levelInfo(P.xp).level, dropped };
 }
 export function recordQuit() { P.quits++; save(); }
-export function resetProfile() { P = EMPTY(); save(); }
+export function resetProfile() { const keep = { ach: P.ach, badge: P.badge }; P = Object.assign(EMPTY(), keep); save(); } // achievements stay earned
 export function saveProfile() { save(); }
 
 export const weaponName = id => id === 'frag' ? 'Frag' : id === 'molly' ? 'Molotov' : id === 'knife' ? 'Knife' : id === 'charge' ? 'Charge' : WEAPONS[id] ? WEAPONS[id].name : id;

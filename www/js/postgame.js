@@ -1,5 +1,7 @@
 // Flash Attack — post-game summary screen (also used for match details from history) and the history list
-import { weaponName } from './profile.js';
+import { weaponName, P } from './profile.js';
+import { tierOf } from './ranked.js';
+import { achById, badgeHTML } from './achievements.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -11,8 +13,8 @@ export function buildSummary(g, res, id) {
   const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
   return {
     id, date: Date.now(), map: { id: g.map.id, name: g.map.name }, won: g.winner === mine,
-    score: [g.score[mine], g.score[1 - mine]], duration: res.duration, difficulty: g.difficulty,
-    players: g.ents.map(e => ({ name: e.name, mine: e.team === mine, me: e.isPlayer, k: e.kills, d: e.deaths, adr: Math.round(e.dmg / rounds),
+    score: [g.score[mine], g.score[1 - mine]], duration: res.duration, difficulty: g.difficulty, badge: P.badge,
+    players: g.ents.map(e => ({ name: e.name, mine: e.team === mine, me: e.isPlayer, mmr: e.mmr || null, k: e.kills, d: e.deaths, adr: Math.round(e.dmg / rounds),
       acc: pct(e.hits, e.shots), util: Math.round(e.utilDmg), fl: e.blinds, cl: e.clutches, mvp: e.mvps }))
       .sort((a, b) => b.mine - a.mine || b.k - a.k),
     rounds: res.rounds,
@@ -31,7 +33,7 @@ export function showSummary(sum, { mode, extraLine = '', onReplay, onClip }) {
   $('end-title').textContent = won ? 'VICTORY!' : 'DEFEAT'; $('end-title').style.color = won ? 'var(--gold)' : 'var(--red)';
   $('end-score').innerHTML = `<span style="color:var(--blue)">${sum.score[0]}</span> – <span style="color:var(--red)">${sum.score[1]}</span>`;
   const when = mode === 'history' ? ' · ' + new Date(sum.date).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
-  $('end-meta').textContent = `${sum.map.name} · ${mmss(sum.duration || 0)} · ${(sum.difficulty || 'normal').toUpperCase()} bots${when}`;
+  $('end-meta').textContent = `${sum.map.name} · ${mmss(sum.duration || 0)} · ${sum.difficulty === 'ranked' ? 'RANKED match' : (sum.difficulty || 'normal').toUpperCase() + ' bots'}${when}`;
   $('end-xp').innerHTML = extraLine;
   $('end-replay').classList.toggle('hidden', !sum.hasReplay);
   $('end-replay').onclick = () => onReplay(sum);
@@ -56,7 +58,7 @@ function body(sum) {
     const cols = [['K', 'k'], ['D', 'd', true], ['ADR', 'adr'], ['ACC', 'acc', false, '%'], ['UTIL', 'util'], ['FLASHED', 'fl'], ['CLUTCH', 'cl'], ['MVP', 'mvp']];
     const best = cols.map(([, k, low]) => { const v = sum.players.map(p => p[k]); return low ? Math.min(...v) : Math.max(...v); });
     return `<table class="pg-table"><tr><th></th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr>` + sum.players.map(p =>
-      `<tr class="t${p.mine ? 0 : 1}${p.me ? ' me' : ''}"><td>${esc(p.name)}</td>` + cols.map(([, k, low, unit], i) => `<td class="${p[k] === best[i] && (p[k] > 0 || low) ? 'best' : ''}">${p[k]}${unit || ''}</td>`).join('') + '</tr>').join('') + '</table>';
+      `<tr class="t${p.mine ? 0 : 1}${p.me ? ' me' : ''}"><td>${esc(p.name)}${p.me && sum.badge ? ' ' + badgeHTML(achById(sum.badge), 'sm') : ''}${p.mmr ? ` <span class="tchip" style="--bc:${tierOf(p.mmr).color}">${tierOf(p.mmr).name.slice(0, 4).toUpperCase()}</span>` : ''}</td>` + cols.map(([, k, low, unit], i) => `<td class="${p[k] === best[i] && (p[k] > 0 || low) ? 'best' : ''}">${p[k]}${unit || ''}</td>`).join('') + '</tr>').join('') + '</table>';
   }
   if (tab === 'rounds') {
     if (!sum.rounds.length) return '<div class="pf-empty">No rounds recorded</div>';
