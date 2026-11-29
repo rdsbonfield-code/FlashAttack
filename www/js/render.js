@@ -4,7 +4,7 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
-import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame } from './px.js';
+import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -13,6 +13,7 @@ export const TEAM = [
 ];
 const FONT = '"Titan One","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif';
 const WALL_H = 18;
+const KICK = w => w === 'hammer' || w === 'thumper' || w === 'longshot' ? 6 : w === 'pip' || w === 'whisper' ? 2.5 : 3.5;
 const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumper: '#c07a3a', triad: '#9b5de5', lancer: '#3aa8ff', hammer: '#ff7a1a', longshot: '#5cf08a' };
 
 function rr(c, x, y, w, h, r) {
@@ -25,7 +26,7 @@ export class Renderer {
     this.cv = canvas; this.c = canvas.getContext('2d');
     this.fog = document.createElement('canvas'); this.fc = this.fog.getContext('2d');
     this.fx = []; this.decals = []; this.marks = []; this.arcs = []; this.zoom = 1; this.shakeOn = true; this.mvp = null; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
-    this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
+    this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.lastArmed = new WeakMap(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.resize(); this.loadMap();
     this.pxWanted = true; this.pxOn = false;
     loadPx().then(ok => { if (ok) this.setPixel(this.pxWanted); });
@@ -343,6 +344,10 @@ export class Renderer {
       c.globalAlpha = alpha;
     }
     // the gun: side-view sprite rotated to the aim, flipped when aiming left, behind the body when aiming away
+    // firing: the trooper kicks back a little against the facing direction (heavier guns kick harder)
+    const kick = (e.recoil || 0) * KICK(wid), fa0 = fr.dir * Math.PI / 4;
+    c.translate(-Math.cos(fa0) * kick, -Math.sin(fa0) * kick * .6);
+    if (af) this.lastArmed.set(e, { fr, S, oy, kick, x: e.x, y: e.y });
     // the gun is held in the hands: it pivots at its grip on a hand point that follows the body's facing,
     // and turns at most ~23 degrees off that facing so it never floats away from the sprite
     const key = 'gun_' + wid, GS = 1.3, fa = fr.dir * Math.PI / 4;
@@ -360,7 +365,7 @@ export class Renderer {
     if (af) {} else if (away) gun();
     c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
     if (e.suit && e.suit !== 'none') this.suitOver(fr, e, size, oy, alpha);
-    if (af) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha);
+    if (af) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha, e.recoil || 0);
     if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
     if (!af && !away) gun();
     // hats sit on the helmet
@@ -389,13 +394,24 @@ export class Renderer {
     const c = this.c; c.globalAlpha = alpha * .6; c.drawImage(sc, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha;
   }
   // colour the held gun: each weapon's accent colour, or the player's gun skin
-  gunOver(fr, wid, wrap, size, oy, alpha) {
+  gunOver(fr, wid, wrap, size, oy, alpha, flash = 0) {
     const sc = this.gunScratch || (this.gunScratch = document.createElement('canvas')); sc.width = sc.height = fr.s;
     const k = sc.getContext('2d'), skin = wrap && wrap !== 'none';
     k.drawImage(fr.gun, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s); k.globalCompositeOperation = 'source-in';
     if (skin) { const o = this.c; this.c = k; this.wrapFill(wrap, 0, 0, fr.s); this.c = o; k.shadowBlur = 0; } else k.fillStyle = GUN_TINT[wid] || '#8a90a8';
     k.fillRect(0, 0, fr.s, fr.s);
-    const c = this.c; c.globalAlpha = alpha * (skin ? .78 : .45); c.drawImage(sc, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha;
+    const c = this.c; c.globalAlpha = alpha * (skin ? .78 : .45); c.drawImage(sc, -size / 2, -size / 2 + oy, size, size);
+    if (flash > .55) { // the gun lights up for a moment as it fires
+      k.globalCompositeOperation = 'source-in'; k.fillStyle = '#fff6a8'; k.fillRect(0, 0, fr.s, fr.s);
+      c.globalAlpha = alpha * (flash - .55) * 1.6; c.drawImage(sc, -size / 2, -size / 2 + oy, size, size);
+    }
+    c.globalAlpha = alpha;
+  }
+  // where to put the muzzle flash for a shot: the barrel tip of the held-gun sprite (null in classic graphics)
+  muzzleAt(e) {
+    const l = this.pxOn && this.lastArmed.get(e); if (!l) return null;
+    const [mx, my] = muzzleOf(l.fr), fa = l.fr.dir * Math.PI / 4;
+    return { x: e.x + (mx - l.fr.s / 2) * l.S, y: e.y + (my - l.fr.s / 2) * l.S + l.oy, a: fa + Math.max(-.4, Math.min(.4, Math.atan2(Math.sin(e.ang - fa), Math.cos(e.ang - fa)))) };
   }
   thrown(e) { this.thr.set(e, this.t); }
   body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t }); }

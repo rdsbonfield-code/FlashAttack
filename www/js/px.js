@@ -134,9 +134,19 @@ export function armedFrame(team, wid, ang, anim, f) {
   const a = set[GUN_POSE[wid] || 'rifle'] || set.rifle || set.pistol; if (!a) return null;
   let m = a.anims[anim]; if (!m || !m.real) { m = a.anims.idle; f = 0; } if (!m) return null;
   const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
-  return { head: headAt(a.file, a.size, Math.floor(f) % m.n, m.row + dir), img: PX.gun[a.file], white: PX.white[a.file], mask: PX.mask[a.file], gun: PX.gunMask[a.file], s: a.size, sx: (Math.floor(f) % m.n) * a.size, sy: (m.row + dir) * a.size, dir };
+  return { file: a.file, head: headAt(a.file, a.size, Math.floor(f) % m.n, m.row + dir), img: PX.gun[a.file], white: PX.white[a.file], mask: PX.mask[a.file], gun: PX.gunMask[a.file], s: a.size, sx: (Math.floor(f) % m.n) * a.size, sy: (m.row + dir) * a.size, dir };
 }
 function headAt(file, S, col, row) {
   const h = PX.head[file], cols = PX.img[file].width / S; if (!h) return [S / 2, 8];
   const i = (row * cols + col) * 2; return [h[i], h[i + 1]];
+}
+// the tip of the held gun in an armed frame: the gun pixel furthest along the facing direction (cached per frame)
+const muzzles = new Map(), maskData = new Map();
+export function muzzleOf(fr) {
+  const key = fr.file + ':' + fr.sx + ':' + fr.sy; if (muzzles.has(key)) return muzzles.get(key);
+  let md = maskData.get(fr.file);
+  if (!md) { const m = PX.gunMask[fr.file], k = m.getContext('2d'); md = { w: m.width, d: k.getImageData(0, 0, m.width, m.height).data }; maskData.set(fr.file, md); }
+  const a = fr.dir * Math.PI / 4, dx = Math.cos(a), dy = Math.sin(a) * .6; let best = -1e9, bx = fr.s / 2 + dx * 12, by = fr.s * .6 + dy * 12;
+  for (let y = 0; y < fr.s; y++) for (let x = 0; x < fr.s; x++) if (md.d[((fr.sy + y) * md.w + fr.sx + x) * 4 + 3]) { const v = x * dx + y * dy; if (v > best) { best = v; bx = x; by = y; } }
+  const r = [bx, by]; muzzles.set(key, r); return r;
 }
