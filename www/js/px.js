@@ -1,0 +1,75 @@
+// Flash Attack — the Pixel graphics pack (art made with PixelLab): loads www/assets/px and draws with it
+const BASE = 'assets/px/';
+export const PX = { ready: false, pack: null, img: {}, white: {} };
+
+function load(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }); }
+// a white silhouette of an image, for hit flashes
+function silhouette(img) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const k = c.getContext('2d');
+  k.drawImage(img, 0, 0); k.globalCompositeOperation = 'source-in'; k.fillStyle = '#fff'; k.fillRect(0, 0, c.width, c.height); return c;
+}
+export async function loadPx() {
+  try {
+    const pack = await (await fetch(BASE + 'pack.json')).json();
+    const files = new Set(['items.png']);
+    for (const ch of Object.values(pack.chars)) files.add(ch.file);
+    for (const t of Object.values(pack.tiles)) files.add(t.file);
+    await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f); }));
+    for (const ch of Object.values(pack.chars)) PX.white[ch.file] = silhouette(PX.img[ch.file]);
+    PX.pack = pack; PX.ready = true;
+  } catch (e) { console.warn('pixel pack unavailable, using classic graphics', e); }
+  return PX.ready;
+}
+
+// one item sprite (gun, grenade, prop), centred at 0,0 unless an anchor is given, scaled to width w
+export function item(c, key, w, ax = .5, ay = .5) {
+  const r = PX.pack && PX.pack.items[key]; if (!r) return false;
+  const k = w / r[2]; c.drawImage(PX.img['items.png'], r[0], r[1], r[2], r[3], -r[2] * k * ax, -r[3] * k * ay, r[2] * k, r[3] * k); return true;
+}
+export function itemSize(key) { const r = PX.pack && PX.pack.items[key]; return r ? [r[2], r[3]] : [1, 1]; }
+
+// a gun wearing a wrap: the sprite with the wrap's colours laid over it, cached per gun + wrap
+const wrapped = new Map();
+export function gunCanvas(key, wrap, wrapFill) {
+  const id = key + '|' + (wrap || ''); if (wrapped.has(id)) return wrapped.get(id);
+  const r = PX.pack.items[key], cv = document.createElement('canvas'); cv.width = r[2]; cv.height = r[3];
+  const k = cv.getContext('2d'); k.imageSmoothingEnabled = false;
+  k.drawImage(PX.img['items.png'], r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+  if (wrap && wrap !== 'none') {
+    k.globalCompositeOperation = 'source-atop'; k.globalAlpha = .62; wrapFill(k, wrap, 0, 0, r[2]); k.shadowBlur = 0; k.fillRect(0, 0, r[2], r[3]);
+    // keep the black outline crisp: put back the darkest pixels of the original
+    k.globalAlpha = 1; k.globalCompositeOperation = 'source-over';
+    const src = document.createElement('canvas'); src.width = r[2]; src.height = r[3]; const s = src.getContext('2d');
+    s.drawImage(PX.img['items.png'], r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
+    const a = s.getImageData(0, 0, r[2], r[3]), b = k.getImageData(0, 0, r[2], r[3]);
+    for (let i = 0; i < a.data.length; i += 4) if (a.data[i + 3] > 0 && a.data[i] + a.data[i + 1] + a.data[i + 2] < 120) { b.data[i] = a.data[i]; b.data[i + 1] = a.data[i + 1]; b.data[i + 2] = a.data[i + 2]; }
+    k.putImageData(b, 0, 0);
+  }
+  wrapped.set(id, cv); return cv;
+}
+
+// trooper frame lookup: 8 directions from the aim angle, animation by state
+export function trooperFrame(team, ang, anim, f) {
+  const ch = PX.pack.chars[team ? 'red' : 'blue'], a = ch.anims[anim] && ch.anims[anim].real ? ch.anims[anim] : ch.anims.idle;
+  const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+  return { img: PX.img[ch.file], white: PX.white[ch.file], s: ch.size, sx: (Math.floor(f) % a.n) * ch.size, sy: (a.row + dir) * ch.size, dir };
+}
+
+// paint the map's ground, walls and water from the wang tilesets (a dual grid: each drawn tile sits on a
+// corner where four map tiles meet, and picks its picture from which of those four are wall / water)
+export function paintTiles(c, mapId, MW, MH, TILE, tileAt) {
+  const P = PX.pack.tiles, wall = P[mapId + '_wall'], liq = P[mapId + '_liquid']; if (!wall) return false;
+  const iw = PX.img[wall.file], il = liq && PX.img[liq.file], s = wall.size;
+  c.imageSmoothingEnabled = false;
+  const isWall = (x, y) => x < 0 || y < 0 || x >= MW || y >= MH || tileAt(x, y) === '#';
+  const isLiq = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && tileAt(x, y) === 'w';
+  const code = f => (x, y) => (f(x - 1, y - 1) ? 8 : 0) | (f(x, y - 1) ? 4 : 0) | (f(x - 1, y) ? 2 : 0) | (f(x, y) ? 1 : 0);
+  const wc = code(isWall), lc = code(isLiq);
+  for (let y = 0; y <= MH; y++) for (let x = 0; x <= MW; x++) {
+    const dx = x * TILE - TILE / 2, dy = y * TILE - TILE / 2, w = wc(x, y), l = lc(x, y);
+    let set = wall, img = iw, i = w;
+    if (!w && l && liq) { set = liq; img = il; i = l; }
+    const p = set.idx[i]; if (p) c.drawImage(img, p[0], p[1], s, s, dx, dy, TILE, TILE);
+  }
+  return true;
+}

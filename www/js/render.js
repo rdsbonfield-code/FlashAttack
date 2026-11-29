@@ -4,6 +4,7 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
+import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -25,6 +26,13 @@ export class Renderer {
     this.fx = []; this.decals = []; this.marks = []; this.arcs = []; this.zoom = 1; this.shakeOn = true; this.mvp = null; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
     this.vis = new Map(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.resize(); this.loadMap();
+    this.pxWanted = true; this.pxOn = false;
+    loadPx().then(ok => { if (ok) this.setPixel(this.pxWanted); });
+  }
+  // Pixel graphics (the PixelLab art pack) or the classic vector look
+  setPixel(on) {
+    this.pxWanted = on; const now = !!(on && PX.ready);
+    if (now !== this.pxOn) { this.pxOn = now; this.buildMap(); }
   }
 
   resize() {
@@ -49,8 +57,10 @@ export class Renderer {
     const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + WALL_H;
     const c = fl.getContext('2d'), rnd = seeded(7);
     c.clearRect(0, 0, w, h);
+    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt);
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), px = x * TILE, py = y * TILE;
+      if (pix) { if (t === 'T' || t === 'D') { c.fillStyle = t === 'T' ? 'rgba(255,140,60,.16)' : 'rgba(60,200,190,.18)'; c.fillRect(px, py, TILE, TILE); } continue; }
       c.fillStyle = th.floor[(x + y) % 2]; c.fillRect(px, py, TILE, TILE);
       if (t === 'T' || t === 'D') { c.fillStyle = t === 'T' ? 'rgba(255,140,60,.16)' : 'rgba(60,200,190,.18)'; c.fillRect(px, py, TILE, TILE); }
       if (t === '.' && rnd() < .16) {
@@ -61,7 +71,7 @@ export class Renderer {
     // vent floors and one-way drops
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), px = x * TILE, py = y * TILE;
-      if (t === 'v') { c.fillStyle = '#2b2740'; c.fillRect(px, py, TILE, TILE); }
+      if (t === 'v') { c.fillStyle = '#2b2740'; c.fillRect(px, py, TILE, TILE); if (pix) { c.save(); c.translate(px + TILE / 2, py + TILE / 2); c.imageSmoothingEnabled = false; item(c, 'vent', TILE); c.restore(); } }
       if (t === 'n' || t === 's') {
         const up = t === 'n';
         c.fillStyle = 'rgba(26,19,51,.22)'; c.fillRect(px, up ? py : py + TILE - 12, TILE, 12); // the lip of the drop
@@ -73,7 +83,8 @@ export class Renderer {
     for (const s of Object.values(SITES)) {
       const x = s.x0 * TILE, y = s.y0 * TILE, sw = (s.x1 - s.x0 + 1) * TILE, sh = (s.y1 - s.y0 + 1) * TILE;
       c.save(); rr(c, x + 6, y + 6, sw - 12, sh - 12, 22); c.clip();
-      c.fillStyle = th.site; c.fillRect(x, y, sw, sh);
+      if (pix) c.globalAlpha = .38;
+      c.fillStyle = th.site; c.fillRect(x, y, sw, sh); c.globalAlpha = 1;
       c.strokeStyle = 'rgba(255,255,255,.28)'; c.lineWidth = 16;
       for (let i = -sh; i < sw; i += 46) { c.beginPath(); c.moveTo(x + i, y + sh); c.lineTo(x + i + sh, y); c.stroke(); }
       c.restore();
@@ -104,7 +115,7 @@ export class Renderer {
     }
     // water
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-      if (tileAt(x, y) !== 'w') continue;
+      if (pix || tileAt(x, y) !== 'w') continue;
       const px = x * TILE, py = y * TILE, n = (dx, dy) => tileAt(x + dx, y + dy) === 'w';
       c.fillStyle = th.water; c.fillRect(px, py, TILE, TILE);
       c.fillStyle = th.waterHi || 'rgba(255,255,255,.5)'; rr(c, px + 12 + rnd() * 20, py + 14 + rnd() * 30, 18, 5, 2.5); c.fill();
@@ -115,7 +126,18 @@ export class Renderer {
     }
     // cast shadows
     c.fillStyle = 'rgba(60,30,90,.22)';
-    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const t = tileAt(x, y); if (t === '#' || t === 'c') c.fillRect(x * TILE + 12, y * TILE + 14, TILE, TILE); }
+    if (!pix) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const t = tileAt(x, y); if (t === '#' || t === 'c') c.fillRect(x * TILE + 12, y * TILE + 14, TILE, TILE); }
+    if (pix) {
+      // flat walls in the tiles already; crates are sprites seen from straight above, with a soft shadow
+      c.imageSmoothingEnabled = false;
+      const key = 'crate_' + currentMap.id;
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (tileAt(x, y) === 'c') {
+        c.fillStyle = 'rgba(20,10,40,.3)'; rr(c, x * TILE + 8, y * TILE + 12, TILE - 8, TILE - 8, 8); c.fill();
+        c.save(); c.translate(x * TILE + TILE / 2, y * TILE + TILE / 2); item(c, key, TILE - 4); c.restore();
+      }
+      wl.getContext('2d').clearRect(0, 0, wl.width, wl.height); this.wallsEmpty = true; return;
+    }
+    this.wallsEmpty = false;
 
     // walls + crates (drawn above characters for a little depth)
     const k = wl.getContext('2d'); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_H); k.lineJoin = 'round'; k.lineCap = 'round';
@@ -152,7 +174,16 @@ export class Renderer {
     const c = this.c, th = currentMap.theme;
     for (const d of this.dyn) {
       const t = tileAt(d.x, d.y), px = d.x * TILE, py = d.y * TILE;
-      if (t === 'p') {
+      if (t === 'p' && this.pxOn) {
+        const hp = g.tileHp && g.tileHp.has(d.x + ',' + d.y) ? g.tileHp.get(d.x + ',' + d.y) / RULES.plankHp : 1;
+        c.save(); c.translate(px + TILE / 2, py + TILE / 2); c.imageSmoothingEnabled = false; item(c, 'planks', TILE); c.restore();
+        if (hp < .99) {
+          c.strokeStyle = INK; c.lineWidth = 3; c.beginPath();
+          const n = hp < .35 ? 4 : hp < .7 ? 2 : 1;
+          for (let i = 0; i < n; i++) { const sx = px + 12 + ((d.x * 17 + i * 23) % 40), sy = py + 8 + ((d.y * 13 + i * 19) % 36); c.moveTo(sx, sy); c.lineTo(sx + 10, sy + 9); c.lineTo(sx + 4, sy + 18); }
+          c.stroke();
+        }
+      } else if (t === 'p') {
         // wooden planks: a low wall of boards, cracking as it takes damage
         const hp = g.tileHp && g.tileHp.has(d.x + ',' + d.y) ? g.tileHp.get(d.x + ',' + d.y) / RULES.plankHp : 1, h = 16;
         c.fillStyle = '#7a4a24'; c.fillRect(px, py + TILE - h, TILE, h);
@@ -174,7 +205,9 @@ export class Renderer {
       } else if (t === 'd' || t === 'o') {
         const open = t === 'o', vertical = tileAt(d.x, d.y - 1) === 'd' || tileAt(d.x, d.y + 1) === 'd' || tileAt(d.x, d.y - 1) === 'o' || tileAt(d.x, d.y + 1) === 'o';
         c.fillStyle = '#a8692f'; c.strokeStyle = INK; c.lineWidth = 4;
-        if (!open) {
+        if (!open && this.pxOn) {
+          c.save(); c.translate(px + TILE / 2, py + TILE / 2); if (vertical) c.rotate(Math.PI / 2); c.imageSmoothingEnabled = false; item(c, 'door', TILE); c.restore();
+        } else if (!open) {
           c.fillRect(px, py - 10, TILE, TILE); c.strokeRect(px + 2, py - 8, TILE - 4, TILE - 4);
           c.fillStyle = '#7a4a24'; c.fillRect(px, py + TILE - 10, TILE, 10);
           c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(px + TILE / 2 + (vertical ? 0 : 18), py + TILE / 2 - 10 + (vertical ? 18 : 0), 4, 0, 7); c.fill();
@@ -183,6 +216,8 @@ export class Renderer {
           if (vertical) { c.fillRect(px + 2, py + 4, 10, TILE - 8); c.strokeRect(px + 2, py + 4, 10, TILE - 8); }
           else { c.fillRect(px + 4, py + 2, TILE - 8, 10); c.strokeRect(px + 4, py + 2, TILE - 8, 10); }
         }
+      } else if (t === 'v' && this.pxOn) {
+        c.globalAlpha = .55; c.save(); c.translate(px + TILE / 2, py + TILE / 2); c.imageSmoothingEnabled = false; item(c, 'vent', TILE); c.restore(); c.globalAlpha = 1;
       } else if (t === 'v') {
         // vent grate over anyone crawling inside
         c.fillStyle = 'rgba(60,58,82,.62)'; c.fillRect(px, py, TILE, TILE);
@@ -221,6 +256,7 @@ export class Renderer {
 
   // ---------- characters ----------
   trooper(e, g, alpha, mine, bare = false) {
+    if (this.pxOn) return this.pxTrooper(e, g, alpha, mine, bare);
     const c = this.c, tc = TEAM[e.team], w = WEAPONS[e.slots[e.cur].id];
     c.save(); c.translate(e.x, e.y); c.globalAlpha = alpha;
     c.fillStyle = 'rgba(40,20,70,.28)'; c.beginPath(); c.ellipse(4, 12, 22, 15, 0, 0, 7); c.fill();
@@ -254,8 +290,44 @@ export class Renderer {
     if (e.hitT > 0) { c.globalAlpha = alpha * .8; c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, 22, 0, 7); c.fill(); c.globalAlpha = alpha; }
     c.restore();
     if (bare) { c.restore(); return; }
-    // overhead info
-    const bw = 46, bh = 9, by = -42;
+    this.overhead(e, g, alpha, mine, -42);
+    c.restore();
+  }
+  // pixel-art trooper: an 8-direction animated sprite, with the gun as its own sprite turned to the exact aim
+  pxTrooper(e, g, alpha, mine, bare) {
+    const c = this.c, wid = e.slots[e.cur].id, w = WEAPONS[wid], S = 2.3; // 1 art pixel = 2.3 world units
+    const moving = Math.hypot(e.vx, e.vy) > 30, crouch = !!e.acting;
+    const anim = crouch ? 'crouch' : moving ? 'walk' : 'idle', f = crouch ? Math.min(3, (e.actT || 0) * 4) : moving ? e.walk * .9 : this.t * 5 + (e.id || 0);
+    const fr = trooperFrame(e.team, e.ang, anim, f), size = fr.s * S, oy = -10;
+    c.save(); c.translate(e.x, e.y); c.globalAlpha = alpha; c.imageSmoothingEnabled = false;
+    c.fillStyle = 'rgba(40,20,70,.3)'; c.beginPath(); c.ellipse(0, 16, 21, 10, 0, 0, 7); c.fill();
+    // the gun: side-view sprite rotated to the aim, flipped when aiming left, behind the body when aiming away
+    const key = 'gun_' + wid, [gw0] = itemSize(key), glen = Math.max(32, (w.len || 30) * 1.05 + 18), gk = glen / gw0;
+    const gun = () => {
+      const cv = gunCanvas(key, (e.gunSkins && e.gunSkins[wid]) || e.wrap, (k, id, x, y, len) => { const o = this.c; this.c = k; this.wrapFill(id, x, y, len); this.c = o; });
+      c.save(); c.translate(0, 4); c.rotate(e.ang); if (Math.cos(e.ang) < 0) c.scale(1, -1);
+      const rc = (e.recoil || 0) * 6; c.drawImage(cv, 4 - rc, -cv.height * gk * .55, cv.width * gk, cv.height * gk); c.restore();
+    };
+    const away = Math.sin(e.ang) < -.35;
+    if (away) gun();
+    c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
+    if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
+    if (!away) gun();
+    // hats sit on the helmet
+    if (e.skin && e.skin !== 'none') { c.save(); c.translate(0, oy - 20); c.rotate(e.ang); c.scale(.72, .72); this.skin(e.skin, alpha); c.restore(); }
+    // the charge on your back
+    if (g.bomb.state === 'carried' && g.bomb.carrier === e) {
+      c.save(); c.translate(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 6); item(c, 'charge', 24); c.restore();
+      c.fillStyle = Math.sin(this.t * 10) > 0 ? '#ff3b3b' : '#7a1d1d'; c.beginPath(); c.arc(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 4, 3.5, 0, 7); c.fill();
+    }
+    if (bare) { c.restore(); return; }
+    if (mine) { c.strokeStyle = '#fff36b'; c.lineWidth = 3; c.globalAlpha = alpha * .8; c.beginPath(); c.ellipse(0, 16, 24, 12, 0, 0, 7); c.stroke(); c.globalAlpha = alpha; }
+    this.overhead(e, g, alpha, mine, -58);
+    c.restore();
+  }
+  // name, health and armour above a trooper, plus flash stars and the plant / defuse ring
+  overhead(e, g, alpha, mine, by) {
+    const c = this.c, bw = 46, bh = 9;
     c.fillStyle = INK; rr(c, -bw / 2 - 3, by - 3, bw + 6, bh + 6, 6); c.fill();
     c.fillStyle = '#463a66'; rr(c, -bw / 2, by, bw, bh, 4); c.fill();
     c.fillStyle = e.hp > 35 ? (e.team === 0 ? '#5cf08a' : '#ff6b7f') : '#ffb020'; rr(c, -bw / 2, by, Math.max(4, bw * e.hp / 100), bh, 4); c.fill();
@@ -266,7 +338,6 @@ export class Renderer {
       c.lineWidth = 7; c.strokeStyle = INK; c.beginPath(); c.arc(0, 0, 31, 0, 7); c.stroke();
       c.lineWidth = 4; c.strokeStyle = '#ffd23f'; c.beginPath(); c.arc(0, 0, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * e.actT / (e.actNeed || 3)); c.stroke();
     }
-    c.restore();
   }
   // hats and accessories, drawn in the trooper's rotated frame (facing +x)
   skin(id, alpha) {
@@ -413,6 +484,11 @@ export class Renderer {
     const old = this.c; this.c = canvas.getContext('2d');
     const c = this.c, w = WEAPONS[wid] || WEAPONS.lancer, L = w.len + 10;
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
+    if (this.pxOn && PX.pack.items['gun_' + wid]) {
+      const cv = gunCanvas('gun_' + wid, style, (k, id, x, y, len) => { this.c = k; this.wrapFill(id, x, y, len); this.c = c; }), k = Math.min(canvas.width * .8 / cv.width, canvas.height * .7 / cv.height);
+      c.imageSmoothingEnabled = false; c.translate(canvas.width / 2, canvas.height / 2); c.rotate(-.25); c.drawImage(cv, -cv.width * k / 2, -cv.height * k / 2, cv.width * k, cv.height * k);
+      this.c = old; return;
+    }
     const k = canvas.width * .78 / L; c.translate(canvas.width / 2, canvas.height / 2); c.rotate(-.35); c.scale(k, k);
     c.lineWidth = 3.2; c.strokeStyle = INK; c.lineJoin = 'round';
     this.wrapFill(style, -L / 2, -6, L); rr(c, -L / 2, -6, L, 12, 4); c.fill(); c.stroke(); c.shadowBlur = 0;
@@ -427,7 +503,7 @@ export class Renderer {
     if (typeof look === 'string') look = { hat: look };
     const old = this.c; this.c = canvas.getContext('2d');
     const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
-    c.translate(canvas.width / 2, canvas.height / 2); c.scale(canvas.width / 118, canvas.width / 118); // room for the gun as it turns
+    c.translate(canvas.width / 2, canvas.height / 2 + (this.pxOn ? canvas.height * .06 : 0)); const k0 = canvas.width / (this.pxOn ? 128 : 118); c.scale(k0, k0); // room for the gun as it turns
     const e = { x: 0, y: 0, ang, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, team, skin: look.hat, suit: look.suit, wrap: look.wrap, gunSkins: look.guns || {}, slots: [{ id: wid }], cur: 0 };
     this.trooper(e, { bomb: {} }, 1, true, true);
     this.c = old;
@@ -441,6 +517,11 @@ export class Renderer {
     const c = this.c; c.save(); c.translate(x, y);
     if (armed) { c.globalAlpha = Math.max(0, pulse) * .5; c.fillStyle = '#ff3b3b'; c.beginPath(); c.arc(0, 0, 26 + (1 - pulse) * 40, 0, 7); c.fill(); c.globalAlpha = 1; }
     c.fillStyle = 'rgba(40,20,70,.28)'; c.beginPath(); c.ellipse(3, 8, 17, 10, 0, 0, 7); c.fill();
+    if (this.pxOn) {
+      c.imageSmoothingEnabled = false; item(c, 'charge', 40);
+      if (armed && pulse > .4) { c.fillStyle = '#ff3b3b'; c.beginPath(); c.arc(0, -4, 4, 0, 7); c.fill(); }
+      c.restore(); return;
+    }
     c.lineWidth = 4; c.strokeStyle = INK; c.fillStyle = '#ffd23f'; rr(c, -14, -11, 28, 22, 6); c.fill(); c.stroke();
     c.fillStyle = '#39344f'; rr(c, -8, -6, 16, 8, 2); c.fill();
     c.fillStyle = armed && pulse > .4 ? '#ff3b3b' : '#7a1d1d'; c.beginPath(); c.arc(0, 6, 3, 0, 7); c.fill();
@@ -468,6 +549,7 @@ export class Renderer {
     const ox = W / 2 - this.cam.x * sc + rand(-1, 1) * shk, oy = H / 2 - this.cam.y * sc + rand(-1, 1) * shk;
 
     c.save(); c.translate(ox, oy); c.scale(sc, sc);
+    c.imageSmoothingEnabled = !this.pxOn; // crisp pixels for the pixel art
     c.drawImage(this.floor, 0, 0);
 
     for (const d of this.decals) { c.globalAlpha = .5; c.fillStyle = d.color; c.beginPath(); c.ellipse(d.x, d.y, d.r, d.r * .8, d.a, 0, 7); c.fill(); }
@@ -505,8 +587,11 @@ export class Renderer {
       c.save(); c.translate(d.x, d.y); c.rotate(d.ang);
       c.globalAlpha = .35 + .3 * pulse; c.fillStyle = '#fff36b'; rr(c, -w.len / 2 - 8, -10, w.len + 16, 20, 10); c.fill();
       c.globalAlpha = 1; c.lineWidth = 4; c.strokeStyle = INK; c.fillStyle = '#39344f';
+      if (this.pxOn) { c.imageSmoothingEnabled = false; item(c, 'gun_' + d.id, Math.max(34, w.len * 1.15 + 22)); }
+      else {
       rr(c, -w.len / 2, -5, w.len, 10, 3); c.fill(); c.stroke();
       c.fillStyle = '#d9d0ff'; c.fillRect(-w.len / 2 + 5, -2, Math.min(12, w.len * .4), 3);
+      }
       c.restore();
       if (g.player.alive && Math.hypot(d.x - g.player.x, d.y - g.player.y) < 200) this.txt(w.name.toUpperCase(), d.x, d.y - 24, 13, '#fff36b', 'center', .3);
     }
@@ -518,6 +603,7 @@ export class Renderer {
     // grenades
     for (const n of g.nades) {
       c.save(); c.translate(n.x, n.y); c.rotate(n.spin);
+      if (this.pxOn && item(c, 'nade_' + n.type, 26)) { c.restore(); continue; }
       c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#b5651d' : n.type === 'smoke' ? '#9aa3b5' : '#5fd068';
       rr(c, -7, -9, 14, 18, 5); c.fill(); c.stroke(); c.fillStyle = '#39344f'; c.fillRect(-4, -12, 8, 4);
       c.restore();
@@ -568,7 +654,7 @@ export class Renderer {
 
     // planks, doors and vent grates: they change during a round, so they're drawn live
     if (this.dyn && this.dyn.length) this.drawDynamic(g);
-    c.drawImage(this.walls, 0, -WALL_H);
+    if (!this.wallsEmpty) c.drawImage(this.walls, 0, -WALL_H);
 
     // smoke clouds sit on top of the world: lumpy overlapping puffs that drift a little
     for (const s of g.smokes) {

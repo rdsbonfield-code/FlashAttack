@@ -1,0 +1,55 @@
+"""Builds www/assets/px (the Pixel graphics pack) from PixelLab output.
+usage: python3 tools/pack_px.py <pixellab out dir>"""
+import json, os, sys
+from PIL import Image
+SRC = sys.argv[1]; DST = os.path.join(os.path.dirname(__file__), '..', 'www', 'assets', 'px'); os.makedirs(DST, exist_ok=True)
+pack = {'chars': {}, 'items': {}, 'tiles': {}}
+DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']  # index = angle / 45deg
+ANIMS = {'idle': 'breathing_idle', 'walk': 'walking', 'crouch': 'crouching'}
+
+def trim(im):
+    bb = im.getbbox(); return im.crop(bb) if bb else im
+
+# ---- troopers: one atlas per team, a row per (anim, direction), a column per frame
+for team in ('blue', 'red'):
+    base = os.path.join(SRC, 'chars', team, 'Idle'); rows = []; meta = {}
+    for key, folder in ANIMS.items():
+        frames_by_dir = []
+        for d in DIRS:
+            p = os.path.join(base, 'animations', folder, d)
+            fr = sorted(os.listdir(p)) if os.path.isdir(p) else []
+            frames_by_dir.append([os.path.join(p, f) for f in fr] or [os.path.join(base, 'rotations', d + '.png')])
+        meta[key] = {'row': len(rows), 'n': max(len(f) for f in frames_by_dir), 'real': any(os.path.isdir(os.path.join(base, 'animations', folder, d)) for d in DIRS)}
+        rows += frames_by_dir
+    S = 48; cols = max(len(r) for r in rows)
+    atlas = Image.new('RGBA', (cols * S, len(rows) * S))
+    for y, r in enumerate(rows):
+        for x in range(cols): atlas.paste(Image.open(r[x % len(r)]).convert('RGBA'), (x * S, y * S))
+    atlas.save(os.path.join(DST, f'trooper_{team}.png'), optimize=True)
+    pack['chars'][team] = {'file': f'trooper_{team}.png', 'size': S, 'anims': meta}
+
+# ---- items: trimmed single sprites
+ITEMS = {'gun_pip': 'gun_pip_1', 'gun_whisper': 'gun_whisper_0', 'gun_buzzer': 'gun_buzzer_1', 'gun_thumper': 'gun_thumper_1',
+         'gun_triad': 'gun_triad_1', 'gun_lancer': 'gun_lancer_1', 'gun_hammer': 'gun_hammer_1', 'gun_longshot': 'gun_longshot_1',
+         'nade_frag': 'nade_frag_0', 'nade_flash': 'nade_flash_0', 'nade_molly': 'nade_molly_0', 'nade_smoke': 'nade_smoke_0',
+         'charge': 'charge_0', 'planks': 'planks_0', 'vent': 'vent_0', 'door': 'door_soft0',
+         'crate_dustbowl': 'crate_dustbowl_soft0', 'crate_frostbite': 'crate_frostbite_soft0', 'crate_ruins': 'crate_ruins_soft0',
+         'crate_docks': 'crate_docks_soft0', 'crate_foundry': 'crate_foundry_soft1'}
+sheet = []; x = 0
+for k, f in ITEMS.items():
+    im = trim(Image.open(os.path.join(SRC, 'img', f + '.png')).convert('RGBA')); sheet.append((k, im, x)); x += im.width + 2
+H = max(im.height for _, im, _ in sheet); S2 = Image.new('RGBA', (x, H))
+for k, im, x0 in sheet: S2.paste(im, (x0, 0)); pack['items'][k] = [x0, 0, im.width, im.height]
+S2.save(os.path.join(DST, 'items.png'), optimize=True)
+
+# ---- tilesets: wang 2x2-corner tiles, indexed by NW*8 + NE*4 + SW*2 + SE (1 = upper terrain)
+for f in sorted(os.listdir(os.path.join(SRC, 'tiles'))):
+    if not f.endswith('.json'): continue
+    name = f[:-5]; m = json.load(open(os.path.join(SRC, 'tiles', f))); idx = [None] * 16
+    for t in m['tileset_data']['tiles']:
+        c = t['corners']; i = sum(b for k, b in (('NW', 8), ('NE', 4), ('SW', 2), ('SE', 1)) if c[k] == 'upper')
+        bb = t['bounding_box']; idx[i] = [bb['x'], bb['y']]
+    Image.open(os.path.join(SRC, 'tiles', name + '.png')).save(os.path.join(DST, f'tiles_{name}.png'), optimize=True)
+    pack['tiles'][name] = {'file': f'tiles_{name}.png', 'size': m['tile_size']['width'], 'idx': idx}
+json.dump(pack, open(os.path.join(DST, 'pack.json'), 'w'), separators=(',', ':'))
+print('packed', {k: len(v) for k, v in pack.items()}, pack['chars'])

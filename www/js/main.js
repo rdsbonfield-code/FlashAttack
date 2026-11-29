@@ -573,7 +573,7 @@ $('b-mute').addEventListener('click', () => { S.sfx = !S.sfx; saveSettings(); se
 const SIZE_NAMES = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' };
 function applySettings() {
   setSfxVolume(S.sfxVol / 100); setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4;
-  setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake; setAnnouncer(S.announcer !== false);
+  setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake; R.setPixel(S.pixel !== false); setAnnouncer(S.announcer !== false);
   input.aimAssist = S.aimAssist; input.leftHanded = S.leftHanded;
   for (const b of document.querySelectorAll('.tog')) { const on = !!S[b.dataset.key]; b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
   for (const b of document.querySelectorAll('.cyc[data-key]')) b.querySelector('b').textContent = b.dataset.key === 'fps' ? `${S.fps} FPS` : SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';

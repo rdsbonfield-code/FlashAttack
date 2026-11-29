@@ -63,6 +63,17 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 
 New players: tap **TRAINING** on the menu for a 9-step practice session on an empty map with targets (moving, sneaking, shooting, tap shots, grenades, the knife, picking up guns, callouts and planting). You can't die in training and can exit any time.
 
+## Graphics
+
+Two looks, switched with **Settings → PIXEL ART**:
+- **Pixel** (default): art generated with [PixelLab](https://pixellab.ai). Each map has two wang tilesets (floor/wall and
+  floor/water or lava) drawn on a dual grid, so wall and water edges join up on their own. Troopers are 8-direction
+  animated sprites (idle, walk, crouch while planting or defusing); the gun is a separate sprite turned to the exact
+  aim and tinted by your gun skin. Crates, planks, doors, vents, grenades and the charge are sprites too.
+- **Classic**: the original drawn-in-code cartoon look.
+
+`tools/pack_px.py <pixellab output>` rebuilds `www/assets/px` (atlases plus `pack.json`) from PixelLab downloads.
+
 ## Networking groundwork
 
 The simulation runs on a fixed 60 Hz tick, takes each player's input as a small per-tick command, routes every
@@ -118,6 +129,8 @@ www/js/maps.js     the five maps (ASCII layouts + colour themes)
 www/js/game.js     simulation: movement, bullets, grenades, charge, rounds, economy
 www/js/ai.js       bot navigation and combat
 www/js/render.js   canvas renderer, fog of war, HUD
+www/js/px.js       the Pixel art pack: loading, tiles, trooper sprites, guns
+www/assets/px/     pixel art made with PixelLab (built by tools/pack_px.py)
 www/js/input.js    touch sticks, keyboard, mouse
 www/js/audio.js    synthesized sound effects
 www/js/main.js     app shell, menus, buy screen
