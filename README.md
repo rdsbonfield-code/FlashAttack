@@ -22,7 +22,9 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Callouts: the PING button (Z) marks the spot ahead of you, or tap the minimap. Pinging near a seen enemy marks them for your team; pinging a site sends your raiders there or rotates your guards; any other spot sends the nearest teammate to check it. Bots call out enemies they spot
 - Kill cam: when you die the camera zooms onto whoever got you, showing their weapon and health left
 - Round MVP card (kills, damage, plants, defuses, clutches) and an end-of-match table with kills, deaths, damage per round, accuracy, grenade damage, enemies flashed, clutches and MVPs
-- Character hats picked on the menu (cap, shades, bandana, crown, horns, mohawk, antenna, halo); bots wear random ones
+- Home screen with your character, coins and level; PLAY opens a VS BOTS setup where you pick your side (or random), the map (or random) and enemy difficulty
+- Cosmetics: 38 items in four categories (hats, suits, weapon wraps, kill effects) and four rarities. Earn coins from matches, buy in the SHOP (a daily rotation of four items at 30% off, plus every item by category) and equip in the COLLECTION. Suits always keep a ring of team colour so sides stay readable. Bots wear random outfits. The shop is a demo: coins are free and there is no real money
+- Frame-rate setting (30 / 60 / 120; 120 needs a high-refresh screen) and an optional FPS counter
 - A synth music loop on the menu and during the vote/buy phase, silent during rounds so you can hear footsteps
 - Profile (PROFILE on the menu): set your name, earn XP and levels with ranks from Rookie to Legend, and see lifetime stats (win rate, K/D, accuracy, damage per round, MVPs, clutches, plants, defuses and ninja defuses, backstabs, best match), favourite weapons, results per map and recent matches. The end screen shows XP earned and level-ups. Stored on the device
 - Pause menu (❚❚ button, Esc or P; pauses itself when the app goes to the background): resume, settings, or quit the match
@@ -86,6 +88,8 @@ www/js/main.js     app shell, menus, buy screen
 www/js/settings.js saved player settings
 www/js/tutorial.js the training steps
 www/js/profile.js  career stats, XP and levels
+www/js/cosmetics.js item catalog, inventory, daily shop
+www/js/store.js    shop and collection screens
 ```
 
 The bundled font is Titan One (SIL Open Font License, see `www/fonts/`).

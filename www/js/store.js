@@ -1,0 +1,117 @@
+// Flash Attack — shop and collection screens (demo store: coins only, no real money)
+import { CATALOG, CATS, RARITY, INV, byId, owns, buy, equip, lookOf, featured, msToNextDay, addCoins } from './cosmetics.js';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const coin = n => `<i class="coin"></i>${n}`;
+
+export function initStore({ R, sfx, unlock, onChange }) {
+  let shopTab = 'featured', collTab = 'hat', modalItem = null, modalPrice = 0;
+
+  // ---------- previews ----------
+  const lookWith = it => ({ ...lookOf(), [it.cat]: it.key });
+  function fxIcon(canvas, key) {
+    const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
+    const cols = ['#ff4d6a', '#ffd23f', '#5cf08a', '#3aa8ff', '#b388ff', '#ff9d2e'];
+    let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const cx = w / 2, cy = h / 2, R0 = w * .36;
+    const star = (x, y, r, col) => { c.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * .45 : r; c.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); } c.closePath(); c.fillStyle = col; c.strokeStyle = '#1a1333'; c.lineWidth = 2.5; c.fill(); c.stroke(); };
+    const heart = (x, y, sz, col) => { const k = sz / 10; c.beginPath(); c.moveTo(x, y + 4 * k); c.bezierCurveTo(x - 12 * k, y - 4 * k, x - 5 * k, y - 12 * k, x, y - 5 * k); c.bezierCurveTo(x + 5 * k, y - 12 * k, x + 12 * k, y - 4 * k, x, y + 4 * k); c.fillStyle = col; c.strokeStyle = '#1a1333'; c.lineWidth = 2.5; c.fill(); c.stroke(); };
+    // a downed trooper silhouette in the middle
+    c.fillStyle = 'rgba(255,255,255,.12)'; c.beginPath(); c.arc(cx, cy, w * .14, 0, 7); c.fill();
+    if (key === 'pop') { c.strokeStyle = '#fff'; c.lineWidth = 4; c.beginPath(); c.arc(cx, cy, R0 * .8, 0, 7); c.stroke(); for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28; c.fillStyle = '#3aa8ff'; c.beginPath(); c.arc(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, 5, 0, 7); c.fill(); } }
+    else if (key === 'confetti') for (let i = 0; i < 22; i++) { const a = rnd() * 6.28, r = rnd() * R0 * 1.2; c.save(); c.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r); c.rotate(rnd() * 3); c.fillStyle = cols[i % 6]; c.fillRect(-4, -4, 8, 8); c.restore(); }
+    else if (key === 'stars') for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; star(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0, 10, '#ffd23f'); }
+    else if (key === 'hearts') for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28 + .3; heart(cx + Math.cos(a) * R0, cy + Math.sin(a) * R0 * .9, 13, i % 2 ? '#ff4d6a' : '#ff9ab1'); }
+    else if (key === 'pixels') for (let i = 0; i < 20; i++) { const a = rnd() * 6.28, r = rnd() * R0 * 1.15; c.fillStyle = i % 3 ? '#3aff9e' : '#14102a'; const z = 6 + rnd() * 6; c.fillRect(cx + Math.cos(a) * r - z / 2, cy + Math.sin(a) * r - z / 2, z, z); }
+    else if (key === 'fireworks') for (let k = 0; k < 3; k++) { const x = cx + (k - 1) * w * .22, y = cy - (k % 2) * h * .12, col = cols[k * 2]; c.strokeStyle = col; c.lineWidth = 3; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28; c.beginPath(); c.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); c.lineTo(x + Math.cos(a) * 20, y + Math.sin(a) * 20); c.stroke(); } }
+  }
+  function drawItem(canvas, it) { if (it.cat === 'fx') fxIcon(canvas, it.key); else R.preview(canvas, lookWith(it), 0); }
+
+  // ---------- cards ----------
+  function card(it, { price, sale, coll }) {
+    const b = document.createElement('button');
+    const own = owns(it.id), eq = INV.equipped[it.cat] === it.id;
+    b.className = `item r-${it.rarity}${own ? ' own' : ''}${eq ? ' eq' : ''}${coll && !own ? ' locked' : ''}`;
+    const tag = eq ? 'EQUIPPED' : own ? (coll ? 'TAP TO EQUIP' : 'OWNED') : sale ? `<s>${it.price}</s> ${coin(sale)}` : coin(price ?? it.price);
+    b.innerHTML = `<canvas width="120" height="120"></canvas><span class="nm stroke">${esc(it.name)}</span><span class="rar">${RARITY[it.rarity].name}</span><span class="pr">${tag}</span>`;
+    drawItem(b.querySelector('canvas'), it);
+    b.addEventListener('click', () => {
+      unlock();
+      if (coll && own) { equip(it.id); sfx.buy(); onChange(); renderColl(); return; }
+      sfx.click(); openModal(it, sale ?? it.price);
+    });
+    return b;
+  }
+  function tabs(box, list, cur, set) {
+    box.innerHTML = '';
+    for (const t of list) {
+      const b = document.createElement('button'); b.className = 'tab stroke' + (t.id === cur ? ' on' : ''); b.textContent = t.name;
+      b.addEventListener('click', () => { sfx.click(); set(t.id); });
+      box.appendChild(b);
+    }
+  }
+
+  // ---------- shop ----------
+  function renderShop() {
+    tabs($('shop-tabs'), [{ id: 'featured', name: 'FEATURED' }, ...CATS], shopTab, id => { shopTab = id; renderShop(); });
+    const grid = $('shop-grid'); grid.innerHTML = '';
+    if (shopTab === 'featured') {
+      const ms = msToNextDay(), h = Math.floor(ms / 36e5), m = Math.floor(ms % 36e5 / 6e4);
+      $('shop-note').textContent = `Today's deals: 30% off · new items in ${h}h ${m}m · demo shop, no real money`;
+      for (const it of featured()) grid.appendChild(card(it, { sale: it.sale }));
+    } else {
+      $('shop-note').textContent = 'Tap an item to preview it · demo shop, no real money';
+      for (const it of CATALOG.filter(i => i.cat === shopTab && i.price > 0)) grid.appendChild(card(it, {}));
+    }
+    onChange();
+  }
+  // ---------- collection ----------
+  function renderColl() {
+    tabs($('co-tabs'), CATS, collTab, id => { collTab = id; renderColl(); });
+    const grid = $('co-grid'); grid.innerHTML = '';
+    const items = CATALOG.filter(i => i.cat === collTab).sort((a, b) => owns(b.id) - owns(a.id));
+    for (const it of items) grid.appendChild(card(it, { coll: true }));
+    R.preview($('co-hero'), lookOf(), 0);
+    $('co-count').textContent = `${INV.owned.length} / ${CATALOG.length} collected`;
+    $('co-equipped').innerHTML = CATS.map(c => `<div><span>${c.name}</span><b>${esc(byId(INV.equipped[c.id]).name)}</b></div>`).join('');
+    onChange();
+  }
+  // ---------- item details / buying ----------
+  function openModal(it, price) {
+    modalItem = it; modalPrice = price;
+    drawItem($('im-canvas'), it);
+    $('im-name').textContent = it.name;
+    $('im-rar').textContent = `${RARITY[it.rarity].name} ${CATS.find(c => c.id === it.cat).name.replace(/S$/, '')}`; $('im-rar').style.color = RARITY[it.rarity].color;
+    $('item-modal').className = `screen r-${it.rarity}`;
+    syncModal();
+  }
+  function syncModal() {
+    const it = modalItem, b = $('im-action');
+    if (!it) return;
+    b.disabled = false;
+    if (INV.equipped[it.cat] === it.id) { b.textContent = 'EQUIPPED'; b.disabled = true; }
+    else if (owns(it.id)) b.textContent = 'EQUIP';
+    else if (INV.coins < modalPrice) { b.innerHTML = `NEED ${coin(modalPrice - INV.coins)} MORE`; b.disabled = true; }
+    else b.innerHTML = `BUY ${coin(modalPrice)}`;
+  }
+  $('im-action').addEventListener('click', () => {
+    const it = modalItem; if (!it) return;
+    if (owns(it.id)) { equip(it.id); sfx.buy(); }
+    else if (buy(it.id, modalPrice)) { sfx.win(); $('im-name').textContent = it.name + ' — yours!'; }
+    else { sfx.deny(); }
+    syncModal(); onChange();
+    if (!$('shop').classList.contains('hidden')) renderShop();
+    if (!$('coll').classList.contains('hidden')) renderColl();
+  });
+  $('im-close').addEventListener('click', () => { sfx.click(); $('item-modal').classList.add('hidden'); modalItem = null; });
+  $('shop-free').addEventListener('click', () => { unlock(); addCoins(1000); sfx.buy(); renderShop(); syncModal(); });
+  $('shop-back').addEventListener('click', () => { sfx.click(); $('shop').classList.add('hidden'); onChange(); });
+  $('co-back').addEventListener('click', () => { sfx.click(); $('coll').classList.add('hidden'); onChange(); });
+  $('co-shop').addEventListener('click', () => { sfx.click(); $('coll').classList.add('hidden'); openShop(); });
+
+  function openShop() { $('shop').classList.remove('hidden'); renderShop(); }
+  function openColl() { $('coll').classList.remove('hidden'); renderColl(); }
+  return { openShop, openColl };
+}

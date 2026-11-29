@@ -170,7 +170,7 @@ export class Renderer {
     for (const s of [-1, 1]) { c.beginPath(); c.ellipse(sw * s * moving - 2, s * 11, 9, 6.5, 0, 0, 7); c.fill(); c.stroke(); }
     // weapon
     const rc = e.recoil * 6, gl = w.len, big = gl > 30;
-    c.fillStyle = '#39344f'; rr(c, 12 - rc, 3, gl + 6, big ? 9 : 8, 3); c.fill(); c.stroke();
+    this.wrapFill(e.wrap, 12 - rc, 3, gl + 6); rr(c, 12 - rc, 3, gl + 6, big ? 9 : 8, 3); c.fill(); c.stroke(); c.shadowBlur = 0;
     c.fillStyle = tc.light; c.fillRect(18 - rc, 5, Math.min(12, gl * .4), 3);
     if (w.pellets > 1) { c.fillStyle = '#39344f'; rr(c, gl + 8 - rc, 1, 9, 13, 3); c.fill(); c.stroke(); }
     if (gl > 44) { c.fillStyle = '#86e9ff'; c.beginPath(); c.arc(26 - rc, 7.5, 5, 0, 7); c.fill(); c.stroke(); }
@@ -184,8 +184,7 @@ export class Renderer {
     if (carrying) { c.fillStyle = Math.sin(this.t * 10) > 0 ? '#ff3b3b' : '#7a1d1d'; c.beginPath(); c.arc(-21, 0, 3.5, 0, 7); c.fill(); }
     // body
     c.fillStyle = tc.main; c.beginPath(); c.arc(0, 0, 20, 0, 7); c.fill(); c.stroke();
-    c.fillStyle = tc.dark; c.beginPath(); c.arc(-2, 0, 13.5, 0, 7); c.fill();
-    c.fillStyle = tc.light; c.beginPath(); c.arc(-5, -5, 5, 0, 7); c.fill();
+    this.suit(e.suit, tc, e.id || 0);
     // visor
     c.fillStyle = INK; rr(c, 6, -10, 10, 20, 5); c.fill();
     c.fillStyle = mine ? '#fff36b' : '#eafcff'; rr(c, 9, -7, 4.5, 14, 2.2); c.fill();
@@ -238,17 +237,105 @@ export class Renderer {
     } else if (id === 'antenna') {
       c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.moveTo(-4, 0); c.lineTo(-20, -16); c.stroke();
       c.fillStyle = '#ff4d6a'; c.beginPath(); c.arc(-21, -17, 5.5, 0, 7); c.fill(); c.lineWidth = 3; c.stroke();
+    } else if (id === 'beanie') {
+      c.fillStyle = '#5cf08a'; c.beginPath(); c.arc(-2, 0, 15, 0, 7); c.fill(); c.stroke();
+      c.strokeStyle = '#2f8f4a'; c.lineWidth = 3; for (const r of [6, 11]) { c.beginPath(); c.arc(-2, 0, r, 0, 7); c.stroke(); }
+      c.fillStyle = '#fff'; c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.arc(-2, 0, 4.5, 0, 7); c.fill(); c.stroke();
+    } else if (id === 'headphones') {
+      c.strokeStyle = INK; c.lineWidth = 7; c.beginPath(); c.arc(-1, 0, 17, -1.6 - .2, 1.6 + .2, true); c.stroke();
+      c.strokeStyle = '#ff4d6a'; c.lineWidth = 4; c.beginPath(); c.arc(-1, 0, 17, -1.6 - .2, 1.6 + .2, true); c.stroke();
+      c.fillStyle = '#39344f'; c.strokeStyle = INK; c.lineWidth = 3; for (const s of [-1, 1]) { rr(c, -6, s * 19 - 6, 12, 12, 4); c.fill(); c.stroke(); }
+    } else if (id === 'party') {
+      c.fillStyle = '#b388ff'; c.beginPath(); c.arc(-2, 0, 11, 0, 7); c.fill(); c.stroke();
+      c.fillStyle = '#ffd23f'; for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28; c.beginPath(); c.arc(-2 + Math.cos(a) * 7, Math.sin(a) * 7, 2, 0, 7); c.fill(); }
+      c.fillStyle = '#ff4d6a'; c.beginPath(); c.arc(-2, 0, 3.5, 0, 7); c.fill(); c.stroke();
+    } else if (id === 'tophat') {
+      c.fillStyle = '#1d1b24'; c.beginPath(); c.arc(-2, 0, 17, 0, 7); c.fill(); c.stroke();
+      c.fillStyle = '#ff4d6a'; c.beginPath(); c.arc(-2, 0, 11, 0, 7); c.fill();
+      c.fillStyle = '#2b2833'; c.beginPath(); c.arc(-2, 0, 9, 0, 7); c.fill(); c.stroke();
+    } else if (id === 'viking') {
+      c.fillStyle = '#b9c3d6'; c.beginPath(); c.arc(-2, 0, 14, 0, 7); c.fill(); c.stroke();
+      c.fillStyle = '#fff6dc'; for (const s of [-1, 1]) { c.beginPath(); c.moveTo(-6, s * 11); c.quadraticCurveTo(-4, s * 28, -16, s * 30); c.lineTo(-8, s * 13); c.closePath(); c.fill(); c.stroke(); }
+      c.strokeStyle = '#8a92a6'; c.lineWidth = 3; c.beginPath(); c.moveTo(-2, -13); c.lineTo(-2, 13); c.stroke();
     } else if (id === 'halo') {
       c.globalAlpha = alpha * (.75 + .25 * Math.sin(this.t * 4)); c.strokeStyle = '#fff36b'; c.lineWidth = 5;
       c.beginPath(); c.arc(-2, 0, 13, 0, 7); c.stroke(); c.globalAlpha = alpha;
     }
   }
-  // draw a trooper into another canvas (menu skin picker)
-  preview(canvas, skinId, team = 0) {
+  // suits: a pattern on the body, always inside a ring of team colour so sides stay readable
+  suit(id, tc, seed) {
+    const c = this.c;
+    c.save(); c.beginPath(); c.arc(0, 0, 17.5, 0, 7); c.clip();
+    if (!id || id === 'none') {
+      c.fillStyle = tc.dark; c.beginPath(); c.arc(-2, 0, 13.5, 0, 7); c.fill();
+    } else if (id === 'stripes') {
+      c.fillStyle = tc.dark; for (let x = -26; x < 26; x += 9) { c.beginPath(); c.moveTo(x, -20); c.lineTo(x + 4, -20); c.lineTo(x + 14, 20); c.lineTo(x + 10, 20); c.fill(); }
+    } else if (id === 'dots') {
+      c.fillStyle = tc.dark; for (let y = -16; y <= 16; y += 8) for (let x = -16 + (y / 8 % 2 ? 4 : 0); x <= 16; x += 8) { c.beginPath(); c.arc(x, y, 2.4, 0, 7); c.fill(); }
+    } else if (id === 'camo') {
+      for (const [x, y, r, col] of [[-8, -6, 7, tc.dark], [6, 7, 6, '#3b2f5c'], [7, -9, 5, tc.dark], [-6, 9, 5, tc.light], [-13, 2, 4, '#3b2f5c'], [12, 0, 4, tc.light]]) { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, r, r * .7, x * .1, 0, 7); c.fill(); }
+    } else if (id === 'checker') {
+      c.fillStyle = tc.dark; for (let y = -18; y < 18; y += 6) for (let x = -18; x < 18; x += 6) if (((x + y) / 6 & 1) === 0) c.fillRect(x, y, 6, 6);
+    } else if (id === 'flames') {
+      c.fillStyle = tc.dark; c.fillRect(-20, -20, 40, 40);
+      for (const [y, col] of [[-8, '#ff4d1a'], [0, '#ffb020'], [8, '#ff4d1a']]) { c.fillStyle = col; c.beginPath(); c.moveTo(-20, y - 5); c.quadraticCurveTo(2, y - 7, 12, y); c.quadraticCurveTo(2, y + 7, -20, y + 5); c.fill(); }
+    } else if (id === 'neon') {
+      c.fillStyle = '#140f2a'; c.fillRect(-20, -20, 40, 40);
+      c.strokeStyle = tc.light; c.lineWidth = 2.5; c.shadowColor = tc.light; c.shadowBlur = 8;
+      c.beginPath(); c.arc(0, 0, 12, 0, 7); c.stroke(); c.beginPath(); c.moveTo(-12, 0); c.lineTo(12, 0); c.stroke(); c.shadowBlur = 0;
+    } else if (id === 'gold') {
+      const gr = c.createLinearGradient(-15, -15, 15, 15); gr.addColorStop(0, '#fff0a0'); gr.addColorStop(.5, '#ffcf3f'); gr.addColorStop(1, '#c98a10');
+      c.fillStyle = gr; c.fillRect(-20, -20, 40, 40);
+    } else if (id === 'galaxy') {
+      c.fillStyle = '#1b1440'; c.fillRect(-20, -20, 40, 40);
+      c.globalAlpha *= .55; c.fillStyle = tc.main; c.beginPath(); c.ellipse(-3, 2, 13, 6, -.5, 0, 7); c.fill(); c.globalAlpha /= .55;
+      c.fillStyle = '#fff'; for (let i = 0; i < 9; i++) { const a = (i * 2.4 + seed) % 6.28, r = 3 + (i * 37 % 13); c.fillRect(Math.cos(a) * r - .8, Math.sin(a) * r - .8, 1.8, 1.8); }
+    }
+    c.restore();
+    // team ring + shine on top of every suit
+    c.strokeStyle = tc.main; c.lineWidth = 3.5; c.beginPath(); c.arc(0, 0, 17.6, 0, 7); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,.55)'; c.beginPath(); c.arc(-5, -6, 4, 0, 7); c.fill();
+  }
+  // weapon wraps: sets the fill for the gun body
+  wrapFill(id, x, y, len) {
+    const c = this.c;
+    if (!id || id === 'none') { c.fillStyle = '#39344f'; return; }
+    if (id === 'gold') { const g = c.createLinearGradient(x, y, x, y + 9); g.addColorStop(0, '#fff0a0'); g.addColorStop(1, '#c98a10'); c.fillStyle = g; return; }
+    if (id === 'rainbow') { const g = c.createLinearGradient(x, 0, x + len, 0); ['#ff4d6a', '#ffb020', '#ffd23f', '#5cf08a', '#3aa8ff', '#b388ff'].forEach((col, i) => g.addColorStop(i / 5, col)); c.fillStyle = g; return; }
+    if (id === 'neon') { c.fillStyle = '#3aff9e'; c.shadowColor = '#3aff9e'; c.shadowBlur = 10; return; }
+    const pat = this.wrapPatterns || (this.wrapPatterns = {});
+    if (!pat[id]) {
+      const t = document.createElement('canvas'); t.width = t.height = 12; const k = t.getContext('2d');
+      const draw = { camo: () => { k.fillStyle = '#5b6b3a'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#2f3a1e'; k.fillRect(1, 2, 5, 3); k.fillRect(7, 7, 4, 4); k.fillStyle = '#8a7a4a'; k.fillRect(6, 1, 4, 3); },
+        ice: () => { k.fillStyle = '#9fe8ff'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#e8fbff'; k.fillRect(0, 0, 12, 3); k.fillRect(3, 7, 4, 2); },
+        candy: () => { k.fillStyle = '#fff'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#ff4d6a'; k.beginPath(); k.moveTo(0, 0); k.lineTo(5, 0); k.lineTo(12, 7); k.lineTo(12, 12); k.closePath(); k.fill(); },
+        carbon: () => { k.fillStyle = '#1d1b24'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#34313f'; k.fillRect(0, 0, 6, 6); k.fillRect(6, 6, 6, 6); },
+        lava: () => { k.fillStyle = '#3a1a14'; k.fillRect(0, 0, 12, 12); k.fillStyle = '#ff5a1f'; k.fillRect(2, 3, 6, 3); k.fillStyle = '#ffd23f'; k.fillRect(4, 4, 2, 1); k.fillStyle = '#ff5a1f'; k.fillRect(8, 8, 3, 3); } };
+      (draw[id] || draw.carbon)(); pat[id] = c.createPattern(t, 'repeat');
+    }
+    c.fillStyle = pat[id];
+  }
+  // kill effects: extra flourish when this player gets a kill
+  killFx(id, x, y) {
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const cols = ['#ff4d6a', '#ffd23f', '#5cf08a', '#3aa8ff', '#b388ff', '#ff9d2e'];
+    if (id === 'confetti') for (let i = 0; i < 26; i++) { const a = rnd(0, 7), s = rnd(120, 420); this.add({ kind: 'square', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 120, color: cols[i % 6], size: rnd(5, 9), life: rnd(.6, 1), drag: 2.2, spin: rnd(-12, 12) }); }
+    else if (id === 'stars') for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28, s = rnd(160, 260); this.add({ kind: 'star', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: '#ffd23f', size: rnd(8, 12), life: .8, drag: 3 }); }
+    else if (id === 'hearts') for (let i = 0; i < 9; i++) { const a = rnd(0, 7), s = rnd(80, 220); this.add({ kind: 'heart', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 90, color: i % 2 ? '#ff4d6a' : '#ff9ab1', size: rnd(9, 13), life: .9, drag: 2.5 }); }
+    else if (id === 'pixels') for (let i = 0; i < 22; i++) { const a = rnd(0, 7), s = rnd(60, 300); this.add({ kind: 'square', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: i % 3 ? '#3aff9e' : '#14102a', size: rnd(6, 12), life: rnd(.4, .8), drag: 4, spin: 0 }); }
+    else if (id === 'fireworks') {
+      for (let k = 0; k < 3; k++) { const cx = x + rnd(-50, 50), cy = y + rnd(-60, 10), col = cols[(Math.random() * 6) | 0];
+        this.ring(cx, cy, 90, col, .5, 8);
+        for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28, s = rnd(220, 320); this.add({ x: cx, y: cy, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: col, size: 5, life: .7, drag: 3 }); } }
+    }
+  }
+  // draw a trooper into another canvas (menus, shop, collection)
+  preview(canvas, look, team = 0, ang = -.5) {
+    if (typeof look === 'string') look = { hat: look };
     const old = this.c; this.c = canvas.getContext('2d');
     const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
-    c.translate(canvas.width / 2 - 6, canvas.height / 2); c.scale(canvas.width / 90, canvas.width / 90);
-    const e = { x: 0, y: 0, ang: -.5, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, team, skin: skinId, slots: [{ id: 'lancer' }], cur: 0 };
+    c.translate(canvas.width / 2, canvas.height / 2); c.scale(canvas.width / 118, canvas.width / 118); // room for the gun as it turns
+    const e = { x: 0, y: 0, ang, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, team, skin: look.hat, suit: look.suit, wrap: look.wrap, slots: [{ id: 'lancer' }], cur: 0 };
     this.trooper(e, { bomb: {} }, 1, true, true);
     this.c = old;
   }
@@ -411,6 +498,12 @@ export class Renderer {
         const r = p.size * (1 - f * f); c.globalAlpha = f; c.lineWidth = p.width * f + 2; c.strokeStyle = p.color; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke();
       } else if (p.kind === 'text') {
         c.globalAlpha = Math.min(1, f * 3); const s = p.size * (1 + Math.max(0, f - .8) * 2); this.txt(p.text, p.x, p.y, s, p.color);
+      } else if (p.kind === 'square' || p.kind === 'star' || p.kind === 'heart') {
+        c.globalAlpha = Math.min(1, f * 2); c.save(); c.translate(p.x, p.y); c.rotate((p.spin || 0) * (p.max - p.life));
+        if (p.kind === 'square') { c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 2, p.size, p.size); }
+        else if (p.kind === 'star') this.star(0, 0, p.size, p.color);
+        else { const s = p.size / 10; c.fillStyle = p.color; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(0, 4 * s); c.bezierCurveTo(-12 * s, -4 * s, -5 * s, -12 * s, 0, -5 * s); c.bezierCurveTo(5 * s, -12 * s, 12 * s, -4 * s, 0, 4 * s); c.fill(); c.stroke(); }
+        c.restore();
       } else if (p.kind === 'slash') {
         c.globalAlpha = f; c.strokeStyle = p.color; c.lineWidth = 7 * f + 2; c.lineCap = 'round';
         c.beginPath(); c.arc(p.x, p.y, p.size, p.a - .9 + (1 - f) * .4, p.a + .9 - (1 - f) * .4); c.stroke();
@@ -656,6 +749,8 @@ export class Renderer {
       }
       c.setLineDash([]); c.globalAlpha = 1;
     }
+
+    if (ui.showFps && ui.fps) this.txt(ui.fps + ' FPS', cx, y0 + 72 * u, 11 * u, ui.fps < 28 ? '#ff4d6a' : '#8dffb0', 'center', .3);
 
     // touch sticks + fire button
     const fh = ui.fireHome;

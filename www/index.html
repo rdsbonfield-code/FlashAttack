@@ -175,6 +175,68 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 
 #rotate { background: var(--violet); z-index: 50; text-align: center; font-size: 26px; display: none; }
 @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+
+/* ---------- home ---------- */
+#menu { justify-content: flex-start; padding-top: calc(8px + var(--sat)); }
+.topbar { display: flex; align-items: center; gap: 10px; width: 100%; z-index: 2; }
+.pcard { display: flex; align-items: center; gap: 8px; background: rgba(26,19,51,.6); border: 3px solid var(--ink); border-radius: 14px; padding: 3px 14px 3px 4px; text-align: left; }
+.pcard canvas { width: 40px; height: 40px; }
+.pcard b { display: block; font-weight: normal; font-size: 16px; } .pcard small { font-size: 11px; color: #d9d0ff; }
+.coins { margin-left: auto; background: rgba(26,19,51,.6); border: 3px solid var(--ink); border-radius: 14px; padding: 6px 14px; font-size: 17px; display: flex; align-items: center; gap: 6px; }
+.coin { display: inline-block; width: .95em; height: .95em; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff3a8, #ffd23f 45%, #d99a10); border: 2px solid var(--ink); vertical-align: -2px; margin-right: 4px; }
+#open-settings { position: static !important; }
+.home { flex: 1; display: flex; align-items: center; justify-content: center; gap: clamp(10px, 4vw, 50px); width: 100%; z-index: 1; }
+.home-left { display: flex; flex-direction: column; align-items: center; gap: clamp(6px, 2vh, 14px); }
+.home .logo { font-size: clamp(40px, 15vh, 104px); }
+.playbtn { font-size: clamp(26px, 8vh, 44px); padding: 10px 70px 14px; }
+.mbtn { font-size: clamp(12px, 3.4vh, 17px); padding: 7px 16px 9px; border-radius: 12px; background: #5a43d6; border: 3px solid var(--ink); box-shadow: 0 3px 0 var(--ink); }
+.mbtn:active { transform: translateY(2px); box-shadow: none; }
+#play-tut { background: #39b98a; } #open-shop { background: #ff9d2e; } #open-coll { background: #3aa8ff; }
+.home-right { background: rgba(26,19,51,.35); border: 4px solid var(--ink); border-radius: 24px; padding: 6px 6px 8px; display: flex; flex-direction: column; align-items: center; }
+.home-right canvas { width: clamp(120px, 44vh, 220px); height: clamp(120px, 44vh, 220px); }
+.home-right span { font-size: clamp(12px, 3.2vh, 16px); color: var(--gold); }
+/* ---------- play setup ---------- */
+#play { background: linear-gradient(160deg, #3a2a8c, #1a1333); gap: clamp(6px, 2vh, 12px); }
+#play h2, #shop h2, #coll h2 { margin: 0; color: var(--gold); font-size: clamp(22px, 6vh, 34px); }
+.opt { display: flex; align-items: center; gap: 12px; } .opt > span { width: 120px; text-align: right; font-size: clamp(12px, 3.2vh, 16px); }
+.seg { display: flex; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; }
+.seg button { font-family: inherit; font-size: clamp(12px, 3.2vh, 16px); padding: 6px 16px 8px; background: #2e2550; border: 0; border-left: 3px solid var(--ink); }
+.seg button:first-child { border-left: 0; } .seg button.on { background: var(--gold); color: var(--ink); }
+.maps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; width: min(820px, 100%); }
+.mapc { background: #2e2550; border: 3px solid var(--ink); border-radius: 12px; padding: 4px 4px 6px; font-size: clamp(10px, 2.8vh, 13px); }
+.mapc canvas { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; display: block; margin-bottom: 3px; background: #1a1333; }
+.mapc.on { background: var(--gold); color: var(--ink); text-shadow: none; box-shadow: 0 0 0 3px #fff36b; }
+/* ---------- shop + collection ---------- */
+#shop, #coll { background: linear-gradient(160deg, #2b1f6e, #1a1333); justify-content: flex-start; gap: 6px; z-index: 12; }
+.sh-top { display: flex; align-items: center; gap: 10px; width: 100%; }
+.sh-top h2 { margin-right: 6px !important; }
+.sbtn { padding: 6px 18px 9px; font-size: 16px; margin-left: auto; }
+#shop-free { font-size: 14px; padding: 5px 10px; border-radius: 10px; background: #39b98a; border: 3px solid var(--ink); } #shop-free small { font-size: 9px; display: block; }
+.tabs { display: flex; gap: 6px; width: 100%; }
+.tab { font-family: inherit; font-size: clamp(11px, 3vh, 15px); padding: 5px 14px 7px; border-radius: 10px; background: #2e2550; border: 3px solid var(--ink); }
+.tab.on { background: var(--gold); color: var(--ink); text-shadow: none; }
+.sh-note { width: 100%; font-family: system-ui, sans-serif; font-weight: 800; font-size: 11px; color: #b9b0e0; }
+.grid { flex: 1; width: 100%; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; align-content: start; padding-bottom: 8px; }
+.item { position: relative; display: flex; flex-direction: column; align-items: center; background: #2e2550; border: 3px solid var(--ink); border-radius: 14px; padding: 4px 4px 6px; box-shadow: inset 0 -5px 0 rgba(0,0,0,.25); }
+.item canvas { width: 76px; height: 76px; }
+.item .nm { font-size: 13px; line-height: 1.1; } .item .rar { font-family: system-ui, sans-serif; font-weight: 800; font-size: 9px; text-transform: uppercase; }
+.item .pr { margin-top: 3px; font-size: 13px; background: var(--ink); border-radius: 8px; padding: 1px 8px; } .item .pr s { opacity: .6; font-size: .8em; margin-right: 2px; }
+.r-common { --rc: #b9c3d6; } .r-rare { --rc: #3aa8ff; } .r-epic { --rc: #b388ff; } .r-legendary { --rc: #ffb020; }
+.item { border-color: var(--rc); background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 35%, #2e2550), #2e2550 70%); } .item .rar { color: var(--rc); }
+.item.own .pr { color: var(--mint); } .item.eq { box-shadow: 0 0 0 3px #fff36b, inset 0 -5px 0 rgba(0,0,0,.25); } .item.eq .pr { background: var(--gold); color: var(--ink); }
+.item.locked canvas { filter: grayscale(.85) brightness(.6); } .item.locked { opacity: .8; }
+#coll { flex-direction: row; align-items: stretch; gap: 12px; }
+.co-left { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: clamp(150px, 26vw, 240px); }
+.co-left canvas { width: 100%; max-width: 220px; aspect-ratio: 1; background: rgba(26,19,51,.5); border: 4px solid var(--ink); border-radius: 20px; }
+.co-eq { width: 100%; font-family: system-ui, sans-serif; font-weight: 800; font-size: 11px; } .co-eq div { display: flex; justify-content: space-between; padding: 2px 4px; } .co-eq span { color: #b9b0e0; } .co-eq b { color: var(--gold); }
+.co-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.co-count { font-size: 13px; color: #d9d0ff; }
+#item-modal { background: rgba(10,6,24,.8); z-index: 30; }
+.im-box { display: flex; align-items: center; gap: 18px; background: #2e2550; border: 4px solid var(--rc, #fff); border-radius: 22px; padding: 14px 22px; max-width: 92vw; }
+.im-box canvas { width: clamp(110px, 40vh, 200px); height: clamp(110px, 40vh, 200px); }
+.im-name { font-size: clamp(20px, 6vh, 32px); } .im-rar { font-size: clamp(12px, 3.4vh, 17px); margin-bottom: 12px; }
+#im-action:disabled { filter: grayscale(.6); opacity: .8; }
+.kb { font-family: system-ui, sans-serif; font-weight: 700; font-size: 10px; color: #b9b0e0; max-width: 620px; text-align: center; }
 </style>
 </head>
 <body>
@@ -216,20 +278,56 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 </div>
 
 <div id="menu" class="screen">
-  <button id="open-settings" class="stroke" aria-label="Settings">⚙</button>
-  <div class="logo">FLASH<span>ATTACK</span></div>
-  <div class="tag stroke">4v4 · 5 MAPS · PLANT THE CHARGE · BLIND 'EM · FIRST TO 7</div>
-  <div class="row mini"><button id="diff" class="stroke">ENEMY BOTS: <b>NORMAL</b> ▸</button><button id="play-tut" class="stroke">TRAINING</button><button id="open-profile" class="stroke">PROFILE</button></div>
-  <div class="row">
-    <div class="skin">
-      <button class="arrow stroke" id="skin-prev">◀</button>
-      <div class="skinbox"><canvas id="skin-canvas" width="180" height="180"></canvas><span id="skin-name" class="stroke">CLASSIC</span></div>
-      <button class="arrow stroke" id="skin-next">▶</button>
-    </div>
-    <button class="btn red stroke" id="play-atk">RAID<small>start attacking</small></button>
-    <button class="btn blue stroke" id="play-def">GUARD<small>start defending</small></button>
+  <div class="topbar">
+    <button id="open-profile" class="pcard stroke"><canvas id="home-mini" width="90" height="90"></canvas><span><b id="home-name">PLAYER</b><small id="home-level">LV 1</small></span></button>
+    <div class="coins stroke" id="home-coins"></div>
+    <button id="open-settings" class="stroke" aria-label="Settings">⚙</button>
   </div>
-  <div class="how">Left thumb moves (push it half-way to sneak silently) · right thumb: drag to aim + fire, tap for one shot · grenades: tap to throw ahead, drag to aim<br>Keyboard: WASD + mouse · Shift sneak · R reload · Q swap · F flash · G frag · H molotov · C smoke · V knife · Esc pause · Z ping (or tap the minimap) · E plant / defuse · B buy</div>
+  <div class="home">
+    <div class="home-left">
+      <div class="logo">FLASH<span>ATTACK</span></div>
+      <div class="tag stroke">4v4 · 5 MAPS · PLANT THE CHARGE · FIRST TO 7</div>
+      <button class="btn stroke playbtn" id="open-play">PLAY<small>vs bots</small></button>
+      <div class="row mini">
+        <button id="play-tut" class="mbtn stroke">TRAINING</button>
+        <button id="open-shop" class="mbtn stroke">SHOP</button>
+        <button id="open-coll" class="mbtn stroke">COLLECTION</button>
+      </div>
+    </div>
+    <button class="home-right" id="hero-btn" aria-label="Collection"><canvas id="home-hero" width="320" height="320"></canvas><span class="stroke">CUSTOMISE ▸</span></button>
+  </div>
+</div>
+
+<div id="play" class="screen hidden">
+  <h2 class="stroke">VS BOTS</h2>
+  <div class="opt"><span class="stroke">SIDE</span><div class="seg" data-key="side"><button data-v="atk">RAIDERS</button><button data-v="def">GUARDS</button><button data-v="rnd">RANDOM</button></div></div>
+  <div class="opt"><span class="stroke">ENEMY BOTS</span><div class="seg" data-key="difficulty"><button data-v="easy">EASY</button><button data-v="normal">NORMAL</button><button data-v="hard">HARD</button></div></div>
+  <div class="maps" id="maps"></div>
+  <div class="row"><button class="btn violet stroke" id="play-back">BACK</button><button class="btn stroke" id="play-start">START</button></div>
+</div>
+
+<div id="shop" class="screen hidden">
+  <div class="sh-top"><h2 class="stroke">SHOP</h2><div class="coins stroke" id="shop-coins"></div><button id="shop-free" class="stroke">+1000 <small>DEMO COINS</small></button><button class="btn blue stroke sbtn" id="shop-back">BACK</button></div>
+  <div class="tabs" id="shop-tabs"></div>
+  <div class="sh-note" id="shop-note"></div>
+  <div class="grid" id="shop-grid"></div>
+</div>
+
+<div id="coll" class="screen hidden">
+  <div class="co-left"><canvas id="co-hero" width="260" height="260"></canvas><div class="co-eq" id="co-equipped"></div></div>
+  <div class="co-right">
+    <div class="sh-top"><h2 class="stroke">COLLECTION</h2><span class="co-count" id="co-count"></span><button class="mbtn stroke" id="co-shop">SHOP</button><button class="btn blue stroke sbtn" id="co-back">BACK</button></div>
+    <div class="tabs" id="co-tabs"></div>
+    <div class="grid" id="co-grid"></div>
+  </div>
+</div>
+
+<div id="item-modal" class="screen hidden">
+  <div class="im-box">
+    <canvas id="im-canvas" width="220" height="220"></canvas>
+    <div class="im-info"><div class="im-name stroke" id="im-name"></div><div class="im-rar stroke" id="im-rar"></div>
+      <div class="row"><button class="btn stroke" id="im-action">BUY</button><button class="btn violet stroke" id="im-close">CLOSE</button></div></div>
+  </div>
 </div>
 
 <div id="end" class="screen hidden">
@@ -280,7 +378,10 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
     <button class="tog stroke" data-key="leftHanded">LEFT-HANDED<b></b></button>
     <button class="cyc stroke" data-key="buttons">BUTTON SIZE<b></b></button>
     <button class="cyc stroke" data-key="stick">STICK SIZE<b></b></button>
+    <button class="cyc stroke" data-key="fps" data-opts="30,60,120">FRAME RATE<b></b></button>
+    <button class="tog stroke" data-key="showFps">SHOW FPS<b></b></button>
   </div>
+  <div class="kb">Keyboard: WASD + mouse · Shift sneak · R reload · Q swap · F flash · G frag · H molotov · C smoke · V knife · Z ping · E plant / defuse · B buy · Esc pause</div>
   <button class="btn blue stroke" id="settings-close">DONE</button>
 </div>
 

@@ -7,9 +7,11 @@ import { Input } from './input.js';
 import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled, setSfxVolume, setMusicVolume } from './audio.js';
 import { S, saveSettings } from './settings.js';
 import { TUTORIAL } from './tutorial.js';
+import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from './cosmetics.js';
+import { initStore } from './store.js';
 import { P, recordMatch, recordQuit, resetProfile, levelInfo, rankFor, weaponName } from './profile.js';
 import { MAPS } from './maps.js';
-import { SKINS, DIFFICULTY } from './config.js';
+import { DIFFICULTY } from './config.js';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
 const $ = id => document.getElementById(id);
@@ -111,6 +113,7 @@ function onEvent(type, d) {
       const e = d.e, tc = TEAM[e.team];
       R.burst(e.x, e.y, 16, tc.main, 320, 9, .55); R.burst(e.x, e.y, 8, '#fff', 260, 6, .4);
       R.ring(e.x, e.y, 70, tc.light, .35, 12);
+      if (d.by && d.by.fx && d.by.fx !== 'pop' && d.by !== e) R.killFx(d.by.fx, e.x, e.y);
       R.decals.push({ x: e.x, y: e.y, r: 26, a: Math.random() * 3, color: tc.dark });
       sfx.kill(Math.max(.3, vol(e.x, e.y)));
       if (d.by === p && e !== p) { R.text(e.x, e.y - 60, '+$' + RULES.killReward, '#8dffb0', 26); buzz(40); }
@@ -305,7 +308,7 @@ function goMenu() {
   tut = null; setHint(null); killcam = null;
   $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
   openBuy(false); closeVote();
-  $('btns').classList.add('hidden'); $('end').classList.add('hidden'); $('menu').classList.remove('hidden');
+  $('btns').classList.add('hidden'); $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); refreshHome();
   game = null;
 }
 function showTrainingButton() { const b = $('play-tut'); b.classList.toggle('new', !S.tutorialDone); b.textContent = S.tutorialDone ? 'TRAINING' : 'NEW? START TRAINING'; }
@@ -317,7 +320,7 @@ function startMatch(attack, opts = {}) {
   game = new Game(onEvent); window.__game = game;
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
-  game.start(attack, opts.map || null, { skin: S.skin, difficulty: S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim() }); killcam = null;
+  game.start(attack, opts.map || null, { look: lookOf(), difficulty: S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim() }); killcam = null;
   R.loadMap();
 }
 function showEnd() {
@@ -339,12 +342,12 @@ function showEnd() {
   $('end').classList.remove('hidden'); $('btns').classList.add('hidden'); openBuy(false); closeVote();
   won ? sfx.win() : sfx.lose();
   // career profile: XP for this match, level-ups
-  const r = recordMatch(g), lv = levelInfo(P.xp);
-  $('end-xp').innerHTML = `+${r.xp} XP` + (r.after > r.before ? ` · <b>LEVEL UP! ${r.before} → ${r.after}</b>` : ` · level ${lv.level} (${lv.into}/${lv.need})`);
-  showProfileButton();
+  const r = recordMatch(g), lv = levelInfo(P.xp), me = g.player;
+  const coins = 50 + (won ? 100 : 0) + me.kills * 5 + me.mvps * 15 + (r.after - r.before) * 200;
+  addCoins(coins);
+  $('end-xp').innerHTML = `+${r.xp} XP · <span style="color:var(--gold)">+${coins} coins</span>` + (r.after > r.before ? ` · <b>LEVEL UP! ${r.before} → ${r.after}</b>` : ` · level ${lv.level} (${lv.into}/${lv.need})`);
+  refreshHome();
 }
-$('play-atk').addEventListener('click', () => startMatch(true));
-$('play-def').addEventListener('click', () => startMatch(false));
 $('again').addEventListener('click', goMenu);
 $('buy-close').addEventListener('click', () => { sfx.click(); openBuy(false); });
 $('buy-undo').addEventListener('click', () => { if (game && game.undoBuy(game.player)) sfx.reload(); else sfx.deny(); refreshBuy(); });
@@ -358,12 +361,13 @@ function applySettings() {
   setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake;
   input.aimAssist = S.aimAssist; input.leftHanded = S.leftHanded;
   for (const b of document.querySelectorAll('.tog')) { const on = !!S[b.dataset.key]; b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
-  for (const b of document.querySelectorAll('.cyc')) b.querySelector('b').textContent = SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';
+  for (const b of document.querySelectorAll('.cyc')) b.querySelector('b').textContent = b.dataset.key === 'fps' ? `${S.fps} FPS` : SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';
   for (const r of document.querySelectorAll('.slide input')) { r.value = S[r.dataset.key]; r.nextElementSibling.textContent = S[r.dataset.key] ? S[r.dataset.key] + '%' : 'OFF'; }
   resize();
 }
 for (const b of document.querySelectorAll('.cyc')) b.addEventListener('click', () => {
-  unlock(); const o = ['s', 'm', 'l']; S[b.dataset.key] = o[(o.indexOf(S[b.dataset.key]) + 1) % 3]; saveSettings(); applySettings(); sfx.click();
+  unlock(); const o = b.dataset.opts ? b.dataset.opts.split(',').map(Number) : ['s', 'm', 'l'];
+  S[b.dataset.key] = o[(o.indexOf(S[b.dataset.key]) + 1) % o.length]; saveSettings(); applySettings(); sfx.click();
 });
 for (const r of document.querySelectorAll('.slide input')) r.addEventListener('input', () => {
   unlock(); S[r.dataset.key] = +r.value; saveSettings(); applySettings();
@@ -414,10 +418,10 @@ input.minimapTap = (x, y) => {
 
 // ---------- profile ----------
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-function showProfileButton() { const lv = levelInfo(P.xp).level; $('open-profile').textContent = `PROFILE · LV ${lv}`; }
+function showProfileButton() { refreshHome(); }
 function renderProfile() {
   const lv = levelInfo(P.xp), rk = rankFor(lv.level);
-  R.preview($('pf-canvas'), S.skin, 0);
+  R.preview($('pf-canvas'), lookOf(), 0);
   $('pf-name').value = S.name || '';
   $('pf-rank').innerHTML = `<span style="color:${rk.color}">${rk.name.toUpperCase()}</span> · LEVEL ${lv.level}`;
   $('pf-bar').style.width = Math.round(lv.into / lv.need * 100) + '%';
@@ -449,24 +453,61 @@ $('pf-reset').addEventListener('click', () => {
 });
 
 // ---------- difficulty ----------
-function showDiff() { $('diff').innerHTML = `ENEMY BOTS: <b>${(DIFFICULTY[S.difficulty] || DIFFICULTY.normal).name.toUpperCase()}</b> ▸`; }
-$('diff').addEventListener('click', () => {
-  unlock(); sfx.click();
-  const keys = Object.keys(DIFFICULTY), i = keys.indexOf(S.difficulty || 'normal');
-  S.difficulty = keys[(i + 1) % keys.length]; saveSettings(); showDiff();
+// ---------- home screen ----------
+function refreshCoins() { for (const id of ['home-coins', 'shop-coins']) $(id).innerHTML = `<i class="coin"></i>${INV.coins}`; }
+function refreshHome() {
+  const lv = levelInfo(P.xp), rk = rankFor(lv.level);
+  $('home-name').textContent = (S.name || 'Player').toUpperCase();
+  $('home-level').innerHTML = `LV ${lv.level} · <span style="color:${rk.color}">${rk.name.toUpperCase()}</span>`;
+  R.preview($('home-mini'), lookOf(), 0);
+  refreshCoins();
+}
+const store = initStore({ R, sfx, unlock, onChange: () => { refreshHome(); } });
+$('open-shop').addEventListener('click', () => { unlock(); sfx.click(); store.openShop(); });
+$('open-coll').addEventListener('click', () => { unlock(); sfx.click(); store.openColl(); });
+$('hero-btn').addEventListener('click', () => { unlock(); sfx.click(); store.openColl(); });
+
+// ---------- match setup: side, difficulty, map ----------
+function mapThumb(canvas, def) {
+  const c = canvas.getContext('2d'), rows = def.rows, th = def.theme, s = canvas.width / rows[0].length;
+  canvas.height = Math.round(rows.length * s);
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[0].length; x++) {
+    const t = rows[y][x];
+    c.fillStyle = t === '#' ? th.wallFace : t === 'c' ? th.crateDark : t === 'w' ? th.water : (t === 'A' || t === 'B') ? th.site : th.floor[(x + y) % 2];
+    c.fillRect(x * s, y * s, s + .5, s + .5);
+  }
+}
+function syncPlay() {
+  for (const seg of document.querySelectorAll('.seg')) for (const b of seg.children) b.classList.toggle('on', String(S[seg.dataset.key]) === b.dataset.v);
+  for (const m of document.querySelectorAll('.mapc')) m.classList.toggle('on', m.dataset.map === (S.map || 'random'));
+}
+function buildMapCards() {
+  const box = $('maps'); if (box.children.length) return;
+  const mk = (id, name, def) => {
+    const b = document.createElement('button'); b.className = 'mapc stroke'; b.dataset.map = id;
+    b.innerHTML = `<canvas width="128" height="72"></canvas>${name}`;
+    const cv = b.querySelector('canvas');
+    if (def) mapThumb(cv, def);
+    else { const c = cv.getContext('2d'); c.fillStyle = '#2e2550'; c.fillRect(0, 0, 128, 72); c.font = '44px "Titan One", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffd23f'; c.fillText('?', 64, 38); }
+    b.addEventListener('click', () => { sfx.click(); S.map = id; saveSettings(); syncPlay(); });
+    box.appendChild(b);
+  };
+  mk('random', 'RANDOM', null);
+  for (const m of MAPS) mk(m.id, m.name.toUpperCase(), m);
+}
+for (const seg of document.querySelectorAll('.seg')) for (const b of seg.children) b.addEventListener('click', () => { unlock(); sfx.click(); S[seg.dataset.key] = b.dataset.v; saveSettings(); syncPlay(); });
+$('open-play').addEventListener('click', () => { unlock(); sfx.click(); buildMapCards(); syncPlay(); $('play').classList.remove('hidden'); });
+$('play-back').addEventListener('click', () => { sfx.click(); $('play').classList.add('hidden'); });
+$('play-start').addEventListener('click', () => {
+  const attack = S.side === 'rnd' ? Math.random() < .5 : S.side !== 'def';
+  const map = S.map && S.map !== 'random' ? MAPS.find(m => m.id === S.map) : null;
+  $('play').classList.add('hidden');
+  startMatch(attack, { map });
 });
 
 // ---------- skin picker ----------
-function showSkin() {
-  const i = Math.max(0, SKINS.findIndex(s => s.id === S.skin));
-  $('skin-name').textContent = SKINS[i].name.toUpperCase();
-  R.preview($('skin-canvas'), SKINS[i].id, 0);
-}
-for (const [id, step] of [['skin-prev', -1], ['skin-next', 1]]) $(id).addEventListener('click', () => {
-  unlock(); sfx.click();
-  const i = Math.max(0, SKINS.findIndex(s => s.id === S.skin));
-  S.skin = SKINS[(i + step + SKINS.length) % SKINS.length].id; saveSettings(); showSkin();
-});
+// carry over the hat picked in older versions
+if (INV.fresh && S.skin && S.skin !== 'none' && byId('hat_' + S.skin)) { INV.owned.push('hat_' + S.skin); INV.equipped.hat = 'hat_' + S.skin; saveInv(); }
 for (const b of document.querySelectorAll('[data-press]')) {
   const fire = e => { e.preventDefault(); input.pressed[b.dataset.press] = true; };
   b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);
@@ -490,8 +531,8 @@ input.onKey = k => {
   }
 };
 window.addEventListener('pointerdown', () => { unlock(); updateMusic(); }, { once: false });
-applySettings(); showSkin(); showDiff(); showTrainingButton(); showProfileButton();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(showSkin);
+applySettings(); showTrainingButton(); refreshHome();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(refreshHome);
 
 // music: menu and end screen loud, vote/buy phase quieter, silent while a round is being played
 function updateMusic() {
@@ -501,10 +542,15 @@ function updateMusic() {
 buildCards();
 
 // ---------- loop ----------
-let last = performance.now(), uiT = 0;
+let last = performance.now(), uiT = 0, fpsN = 0, fpsT = 0, fpsLast = performance.now(), heroAng = -.6;
 const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 function frame(now) {
+  // frame-rate cap (30 / 60 / 120); 120 only if the screen refreshes that fast
+  if (now - last < 1000 / (S.fps || 60) - 2) { requestAnimationFrame(frame); return; }
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
+  fpsN++; fpsT += (now - fpsLast) / 1000; fpsLast = now;
+  if (fpsT >= .5) { ui.fps = Math.round(fpsN / fpsT); fpsN = 0; fpsT = 0; }
+  ui.showFps = S.showFps;
   if (game && paused) { /* frozen: keep the last frame on screen */ }
   else if (game) {
     const p = game.player;
@@ -552,7 +598,10 @@ function frame(now) {
       if (buyOpen) $('buy-cash').textContent = '$' + p.money;
     }
   }
-  else { menuMusicT -= dt; if (menuMusicT <= 0) { menuMusicT = .5; updateMusic(); } }
+  else {
+    menuMusicT -= dt; if (menuMusicT <= 0) { menuMusicT = .5; updateMusic(); }
+    if (!$('menu').classList.contains('hidden')) { heroAng += dt * .9; R.preview($('home-hero'), lookOf(), 0, heroAng); } // your trooper slowly turns on the home screen
+  }
   requestAnimationFrame(frame);
 }
 let menuMusicT = 0;

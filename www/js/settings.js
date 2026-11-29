@@ -4,6 +4,7 @@ const DEFAULTS = {
   musicVol: 60, sfxVol: 80, sfx: true,        // sfx: the in-game SFX quick-mute button
   shake: true, vibrate: true, aimAssist: true, leftHanded: false,
   buttons: 'm', stick: 'm',                   // s / m / l
+  fps: 60, showFps: false, side: 'atk', map: 'random',
   skin: 'none', difficulty: 'normal', tutorialDone: false, name: '',
 };
 
