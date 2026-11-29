@@ -26,7 +26,7 @@ export class Renderer {
     this.cv = canvas; this.c = canvas.getContext('2d');
     this.fog = document.createElement('canvas'); this.fc = this.fog.getContext('2d');
     this.fx = []; this.decals = []; this.marks = []; this.arcs = []; this.zoom = 1; this.shakeOn = true; this.mvp = null; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
-    this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.lastArmed = new WeakMap(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
+    this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.lastArmed = new WeakMap(); this.lastShot = new WeakMap(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.resize(); this.loadMap();
     this.pxWanted = true; this.pxOn = false;
     loadPx().then(ok => { if (ok) this.setPixel(this.pxWanted); });
@@ -332,7 +332,11 @@ export class Renderer {
     else if (moving && spd < RULES.quietSpeed && hasAnim(e.team, 'sneak')) { anim = 'sneak'; f = e.walk * .7; }
     else if (moving) { anim = 'walk'; f = e.walk * .9; }
     // held weapons: the gun is part of the armed sprites; planting, throwing and the unarmed fallback use the plain ones
-    const af = (anim === 'idle' || anim === 'walk' || anim === 'sneak') && armedFrame(e.team, wid, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
+    // firing: the aiming pose (gun raised along the facing), played through on each shot and held briefly after the last one
+    const since = this.lastShot.has(e) ? this.t - this.lastShot.get(e) : 9;
+    let af = null;
+    if (since < .5 && (anim === 'idle' || anim === 'walk' || anim === 'sneak')) { const sf = armedFrame(e.team, wid, e.ang, 'shoot', 0, true); if (sf) af = armedFrame(e.team, wid, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (sf.n - 1) : 1, true); }
+    if (!af) af = (anim === 'idle' || anim === 'walk' || anim === 'sneak') && armedFrame(e.team, wid, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
     const fr = af || trooperFrame(e.team, e.ang, anim, f), size = fr.s * S, oy = -10;
     c.save(); c.translate(e.x, e.y); c.globalAlpha = alpha; c.imageSmoothingEnabled = false;
     // shadow and rings on the ground at the boots (the sprite's feet sit ~36 units below the trooper's centre), under the sprite
@@ -408,6 +412,7 @@ export class Renderer {
     c.globalAlpha = alpha;
   }
   // where to put the muzzle flash for a shot: the barrel tip of the held-gun sprite (null in classic graphics)
+  shot(e) { this.lastShot.set(e, this.t); }
   muzzleAt(e) {
     const l = this.pxOn && this.lastArmed.get(e); if (!l) return null;
     const [mx, my] = muzzleOf(l.fr), fa = l.fr.dir * Math.PI / 4;

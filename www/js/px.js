@@ -129,12 +129,13 @@ export function wallTex(mapId) {
 }
 
 // an armed trooper frame for this weapon (null when there's no armed art for it, or for this animation)
-export function armedFrame(team, wid, ang, anim, f) {
+export function armedFrame(team, wid, ang, anim, f, strict = false) {
   const set = PX.pack && PX.pack.armed && PX.pack.armed[team ? 'red' : 'blue']; if (!set) return null;
   const a = set[GUN_POSE[wid] || 'rifle'] || set.rifle || set.pistol; if (!a) return null;
-  let m = a.anims[anim]; if (!m || !m.real) { m = a.anims.idle; f = 0; } if (!m) return null;
-  const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
-  return { file: a.file, head: headAt(a.file, a.size, Math.floor(f) % m.n, m.row + dir), img: PX.gun[a.file], white: PX.white[a.file], mask: PX.mask[a.file], gun: PX.gunMask[a.file], s: a.size, sx: (Math.floor(f) % m.n) * a.size, sy: (m.row + dir) * a.size, dir };
+  let m = a.anims[anim]; if (!m || !m.real) { if (strict) return null; m = a.anims.idle; f = 0; } if (!m) return null;
+  let dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+  if (anim === 'shoot' && dir === 2 && Math.cos(ang) < 0) dir = 3; // straight down: lean the aim to the side you're pointing
+  return { n: m.n, file: a.file, head: headAt(a.file, a.size, Math.floor(f) % m.n, m.row + dir), img: PX.gun[a.file], white: PX.white[a.file], mask: PX.mask[a.file], gun: PX.gunMask[a.file], s: a.size, sx: (Math.floor(f) % m.n) * a.size, sy: (m.row + dir) * a.size, dir };
 }
 function headAt(file, S, col, row) {
   const h = PX.head[file], cols = PX.img[file].width / S; if (!h) return [S / 2, 8];

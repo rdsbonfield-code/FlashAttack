@@ -133,6 +133,7 @@ function onEvent(type, d) {
     case 'shot': {
       const e = d.e, v = d.silent ? Math.max(0, 1 - Math.hypot(e.x - (viewer || R.cam).x, e.y - (viewer || R.cam).y) / 450) : vol(e.x, e.y);
       sfx.shot(d.wid, v * (e === p ? 1 : .7));
+      R.shot(e);
       const mz = R.muzzleAt(e) || d;
       R.add({ kind: 'muzzle', x: mz.x, y: mz.y, a: mz.a != null ? mz.a : e.ang, size: d.silent ? 9 : d.wid === 'longshot' || d.wid === 'thumper' || d.wid === 'hammer' ? 34 : 22, life: .07 });
       if (e === p) R.shake = Math.max(R.shake, d.wid === 'longshot' ? 9 : d.wid === 'thumper' ? 7 : 2.5);

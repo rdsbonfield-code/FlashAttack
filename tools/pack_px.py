@@ -30,7 +30,7 @@ for team in ('blue', 'red'):
 
 # ---- armed troopers (the gun is part of the pose, drawn in a lime key colour the game recolours)
 pack['armed'] = {}
-ARMED_ANIMS = {'idle': 'breathing_idle', 'walk': 'walking'}
+ARMED_ANIMS = {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot'}
 adir = os.path.join(SRC, 'armed')
 for k in sorted(os.listdir(adir)) if os.path.isdir(adir) else []:
     base = os.path.join(adir, k, 'Idle')
@@ -38,14 +38,20 @@ for k in sorted(os.listdir(adir)) if os.path.isdir(adir) else []:
     rows = []; meta = {}
     for key, folder in ARMED_ANIMS.items():
         fb = []
+        # the shooting pose is generated for the right-hand directions only and mirrored for the left (always matches;
+        # straight down borrows south-east and the game picks the mirrored one when aiming down-left)
+        SRC_DIR = {'south': 'south-east', 'south-west': '~south-east', 'west': '~east', 'north-west': '~north-east'} if key == 'shoot' else {}
         for d in DIRS:
-            p = os.path.join(base, 'animations', folder, d); fr = sorted(os.listdir(p)) if os.path.isdir(p) else []
-            fb.append([os.path.join(p, f) for f in fr] or [os.path.join(base, 'rotations', d + '.png')])
+            sd = SRC_DIR.get(d, d); flip = sd.startswith('~'); sd = sd.lstrip('~')
+            p = os.path.join(base, 'animations', folder, sd); fr = sorted(os.listdir(p)) if os.path.isdir(p) else []
+            fb.append([(os.path.join(p, f), flip) for f in fr] or [(os.path.join(base, 'rotations', d + '.png'), False)])
         meta[key] = {'row': len(rows), 'n': max(len(f) for f in fb), 'real': any(os.path.isdir(os.path.join(base, 'animations', folder, d)) for d in DIRS)}
         rows += fb
     S = 48; cols = max(len(r) for r in rows); atlas = Image.new('RGBA', (cols * S, len(rows) * S))
     for y, r in enumerate(rows):
-        for x in range(cols): atlas.paste(Image.open(r[x % len(r)]).convert('RGBA'), (x * S, y * S))
+        for x in range(cols):
+            f, flip = r[x % len(r)]; im = Image.open(f).convert('RGBA')
+            atlas.paste(im.transpose(Image.FLIP_LEFT_RIGHT) if flip else im, (x * S, y * S))
     atlas.save(os.path.join(DST, f'armed_{k}.png'), optimize=True)
     team, gun = k.split('_'); pack['armed'].setdefault(team, {})[gun] = {'file': f'armed_{k}.png', 'size': S, 'anims': meta}
 
