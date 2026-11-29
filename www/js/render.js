@@ -348,8 +348,9 @@ export class Renderer {
     const key = 'gun_' + wid, GS = 1.3, fa = fr.dir * Math.PI / 4;
     let da = e.ang - fa; da = Math.atan2(Math.sin(da), Math.cos(da));
     const ga = fa + Math.max(-.4, Math.min(.4, da)), hx = Math.cos(fa) * 13, hy = oy + 21 + Math.sin(fa) * 7;
+    const hasArmed = !!armedFrame(e.team, wid, 0, 'idle', 0);
     const gun = () => {
-      if (anim === 'throw') return; // that hand is busy with the grenade
+      if (anim === 'throw' || hasArmed) return; // held-gun art: the gun is in the sprite (or put away while planting) // that hand is busy with the grenade
       const cv = gunCanvas(key, (e.gunSkins && e.gunSkins[wid]) || e.wrap, (k, id, x, y, len) => { const o = this.c; this.c = k; this.wrapFill(id, x, y, len); this.c = o; });
       const gw = cv.width * GS, gh = cv.height * GS, rc = (e.recoil || 0) * 5;
       c.save(); c.translate(hx, hy); c.rotate(ga); if (Math.cos(ga) < 0) c.scale(1, -1);

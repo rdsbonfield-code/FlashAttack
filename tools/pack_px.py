@@ -75,5 +75,10 @@ for f in sorted(os.listdir(os.path.join(SRC, 'tiles'))):
         bb = t['bounding_box']; idx[i] = [bb['x'], bb['y']]
     Image.open(os.path.join(SRC, 'tiles', name + '.png')).save(os.path.join(DST, f'tiles_{name}.png'), optimize=True)
     pack['tiles'][name] = {'file': f'tiles_{name}.png', 'size': m['tile_size']['width'], 'idx': idx}
+import hashlib, time
+h = hashlib.sha1()
+for f in sorted(os.listdir(DST)):
+    if f.endswith('.png'): h.update(open(os.path.join(DST, f), 'rb').read())
+pack['v'] = h.hexdigest()[:10]  # changes whenever any art changes, so apps never show a cached old pack
 json.dump(pack, open(os.path.join(DST, 'pack.json'), 'w'), separators=(',', ':'))
 print('packed', {k: len(v) for k, v in pack.items()}, pack['chars'])

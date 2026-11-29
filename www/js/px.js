@@ -35,12 +35,12 @@ function keyGun(img) {
 export const GUN_POSE = { pip: 'pistol', whisper: 'pistol' }; // everything else is held like a rifle
 export async function loadPx() {
   try {
-    const pack = await (await fetch(BASE + 'pack.json')).json();
+    const pack = await (await fetch(BASE + 'pack.json?t=' + Date.now(), { cache: 'no-store' })).json();
     const files = new Set(['items.png']);
     for (const ch of Object.values(pack.chars)) files.add(ch.file);
     for (const t of Object.values(pack.tiles)) files.add(t.file);
     for (const team of Object.values(pack.armed || {})) for (const a of Object.values(team)) files.add(a.file);
-    await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f); }));
+    await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f + '?v=' + (pack.v || '')); }));
     for (const [team, ch] of Object.entries(pack.chars)) { PX.white[ch.file] = silhouette(PX.img[ch.file]); PX.mask[ch.file] = teamMask(PX.img[ch.file], team === 'red'); }
     for (const [team, guns] of Object.entries(pack.armed || {})) for (const a of Object.values(guns)) {
       const [img, mask] = keyGun(PX.img[a.file]); PX.gun[a.file] = img; PX.gunMask[a.file] = mask;
@@ -116,7 +116,7 @@ export function wallTex(mapId) {
 export function armedFrame(team, wid, ang, anim, f) {
   const set = PX.pack && PX.pack.armed && PX.pack.armed[team ? 'red' : 'blue']; if (!set) return null;
   const a = set[GUN_POSE[wid] || 'rifle'] || set.rifle || set.pistol; if (!a) return null;
-  const m = a.anims[anim]; if (!m || (!m.real && anim !== 'idle')) return null;
+  let m = a.anims[anim]; if (!m || !m.real) { m = a.anims.idle; f = 0; } if (!m) return null;
   const dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
   return { img: PX.gun[a.file], white: PX.white[a.file], mask: PX.mask[a.file], gun: PX.gunMask[a.file], s: a.size, sx: (Math.floor(f) % m.n) * a.size, sy: (m.row + dir) * a.size, dir };
 }
