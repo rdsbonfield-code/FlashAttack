@@ -97,7 +97,7 @@ export class Game {
     for (let team = 0; team < 2; team++) for (let i = 0; i < RULES.teamSize; i++) {
       const isPlayer = team === 0 && i === 0;
       const e = {
-        id: id++, team, isPlayer, name: isPlayer ? 'You' : names.pop(), r: 20,
+        id: id++, team, isPlayer, name: isPlayer ? (opts.name || 'You') : names.pop(), r: 20,
         x: 0, y: 0, vx: 0, vy: 0, ang: 0, hp: 100, armor: 0, alive: true,
         slots: [null, newSlot('pip')], cur: 1, spray: 0, sprayT: 0,
         fireT: 0, reloadT: 0, swapT: 0, flash: 0, frag: 0, molly: 0, smoke: 0, kit: false, blindT: 0, blindMax: 1,

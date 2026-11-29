@@ -140,6 +140,31 @@ th { font-size: .8em; color: #d9d0ff; font-weight: normal; } td.best { color: va
 .slide b { font-weight: normal; min-width: 34px; text-align: right; font-size: .85em; }
 .toggles { gap: clamp(6px, 1.6vh, 10px) !important; }
 .tog, .cyc { padding-top: clamp(6px, 1.8vh, 12px) !important; padding-bottom: clamp(6px, 1.8vh, 12px) !important; }
+#open-profile { z-index: 1; font-size: clamp(12px, 3.2vh, 16px); padding: 6px 16px 8px; border-radius: 12px; background: #3aa8ff; border: 3px solid var(--ink); }
+.xpline { font-size: clamp(12px, 3.4vh, 18px); color: var(--mint); margin-top: -6px; } .xpline b { color: var(--gold); font-weight: normal; }
+#profile { background: linear-gradient(160deg, #3a2a8c, #1a1333); justify-content: flex-start; gap: clamp(6px, 1.8vh, 12px); overflow-y: auto; z-index: 12; }
+.pf-head { display: flex; align-items: center; gap: 14px; width: min(820px, 100%); }
+.pf-skin { background: rgba(26,19,51,.6); border: 4px solid var(--ink); border-radius: 18px; flex: none; }
+.pf-skin canvas { width: clamp(56px, 16vh, 84px); height: clamp(56px, 16vh, 84px); display: block; }
+.pf-id { flex: 1; min-width: 0; }
+#pf-name { font-family: inherit; font-size: clamp(18px, 5.4vh, 28px); color: #fff; background: rgba(26,19,51,.6); border: 3px solid var(--ink); border-radius: 12px; padding: 2px 10px; width: min(300px, 100%); user-select: text; -webkit-user-select: text; }
+.pf-rank { font-size: clamp(13px, 3.6vh, 18px); margin: 2px 0; }
+.pf-bar { height: 10px; border-radius: 5px; background: rgba(26,19,51,.8); border: 2px solid var(--ink); overflow: hidden; width: min(300px, 100%); }
+.pf-bar i { display: block; height: 100%; background: var(--gold); }
+.pf-xp { font-family: system-ui, sans-serif; font-weight: 800; font-size: clamp(10px, 2.6vh, 12px); color: #d9d0ff; margin-top: 2px; }
+.pf-btns { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.pf-btns .btn { padding: 8px 20px 12px; font-size: clamp(14px, 4vh, 20px); }
+.pf-reset { font-size: 11px; padding: 6px 10px; border-radius: 10px; background: rgba(255,77,106,.3); border: 2px solid var(--ink); }
+.pf-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; width: min(820px, 100%); }
+.pf-tile { background: rgba(26,19,51,.6); border: 3px solid var(--ink); border-radius: 12px; padding: 4px 6px 6px; text-align: center; }
+.pf-tile b { display: block; font-weight: normal; font-size: clamp(16px, 4.8vh, 24px); color: #fff; }
+.pf-tile span { font-family: system-ui, sans-serif; font-weight: 800; font-size: clamp(9px, 2.3vh, 11px); color: #d9d0ff; text-transform: uppercase; }
+.pf-panels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(820px, 100%); }
+.pf-panel { background: rgba(26,19,51,.6); border: 3px solid var(--ink); border-radius: 12px; padding: 4px 10px 8px; font-family: system-ui, sans-serif; font-weight: 800; font-size: clamp(10px, 2.6vh, 13px); }
+.pf-panel h3 { margin: 0 0 4px; font-family: 'Titan One', sans-serif; font-weight: normal; font-size: clamp(11px, 3vh, 14px); color: var(--gold); }
+.pf-row { display: flex; justify-content: space-between; gap: 6px; align-items: center; padding: 1px 0; }
+.pf-row .bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; margin: 0 4px; } .pf-row .bar i { display: block; height: 100%; background: var(--mint); }
+.pf-row.w b { color: var(--mint); } .pf-row.l b { color: #ff9aa8; } .pf-empty { color: #8f88b0; }
 #pause { background: rgba(26,19,51,.82); gap: clamp(10px, 3vh, 18px); z-index: 15; }
 #pause h2 { margin: 0; font-size: clamp(34px, 11vh, 64px); color: var(--gold); transform: rotate(-3deg); }
 .pause-sub { font-size: clamp(12px, 3.2vh, 16px); color: #d9d0ff; margin-top: -8px; }
@@ -194,7 +219,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <button id="open-settings" class="stroke" aria-label="Settings">⚙</button>
   <div class="logo">FLASH<span>ATTACK</span></div>
   <div class="tag stroke">4v4 · 5 MAPS · PLANT THE CHARGE · BLIND 'EM · FIRST TO 7</div>
-  <div class="row mini"><button id="diff" class="stroke">ENEMY BOTS: <b>NORMAL</b> ▸</button><button id="play-tut" class="stroke">TRAINING</button></div>
+  <div class="row mini"><button id="diff" class="stroke">ENEMY BOTS: <b>NORMAL</b> ▸</button><button id="play-tut" class="stroke">TRAINING</button><button id="open-profile" class="stroke">PROFILE</button></div>
   <div class="row">
     <div class="skin">
       <button class="arrow stroke" id="skin-prev">◀</button>
@@ -210,6 +235,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 <div id="end" class="screen hidden">
   <h1 class="stroke" id="end-title">VICTORY!</h1>
   <div class="sc stroke" id="end-score"></div>
+  <div class="xpline stroke" id="end-xp"></div>
   <table id="end-table"></table>
   <button class="btn stroke" id="again">PLAY AGAIN</button>
 </div>
@@ -222,6 +248,25 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <div class="pause-sub stroke" id="pause-sub"></div>
   <button class="btn blue stroke" id="pause-resume">RESUME</button>
   <div class="row"><button class="btn violet stroke" id="pause-settings">SETTINGS</button><button class="btn red stroke" id="pause-quit">QUIT MATCH</button></div>
+</div>
+
+<div id="profile" class="screen hidden">
+  <div class="pf-head">
+    <div class="pf-skin"><canvas id="pf-canvas" width="120" height="120"></canvas></div>
+    <div class="pf-id">
+      <input id="pf-name" maxlength="12" placeholder="Your name" autocomplete="off" spellcheck="false">
+      <div class="pf-rank stroke" id="pf-rank"></div>
+      <div class="pf-bar"><i id="pf-bar"></i></div>
+      <div class="pf-xp" id="pf-xp"></div>
+    </div>
+    <div class="pf-btns"><button class="btn blue stroke" id="pf-back">BACK</button><button class="pf-reset stroke" id="pf-reset">RESET STATS</button></div>
+  </div>
+  <div class="pf-tiles" id="pf-tiles"></div>
+  <div class="pf-panels">
+    <div class="pf-panel"><h3 class="stroke">FAVOURITE WEAPONS</h3><div id="pf-weapons"></div></div>
+    <div class="pf-panel"><h3 class="stroke">MAPS</h3><div id="pf-maps"></div></div>
+    <div class="pf-panel"><h3 class="stroke">RECENT MATCHES</h3><div id="pf-history"></div></div>
+  </div>
 </div>
 
 <div id="settings" class="screen hidden">

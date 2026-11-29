@@ -24,6 +24,7 @@ Raiders plant the charge at site A or B; Guards stop them or defuse it. First te
 - Round MVP card (kills, damage, plants, defuses, clutches) and an end-of-match table with kills, deaths, damage per round, accuracy, grenade damage, enemies flashed, clutches and MVPs
 - Character hats picked on the menu (cap, shades, bandana, crown, horns, mohawk, antenna, halo); bots wear random ones
 - A synth music loop on the menu and during the vote/buy phase, silent during rounds so you can hear footsteps
+- Profile (PROFILE on the menu): set your name, earn XP and levels with ranks from Rookie to Legend, and see lifetime stats (win rate, K/D, accuracy, damage per round, MVPs, clutches, plants, defuses and ninja defuses, backstabs, best match), favourite weapons, results per map and recent matches. The end screen shows XP earned and level-ups. Stored on the device
 - Pause menu (❚❚ button, Esc or P; pauses itself when the app goes to the background): resume, settings, or quit the match
 - Settings (⚙ on the menu or in the pause menu): music and sound-effect volume, screen shake, vibration, aim assist, left-handed controls (sticks swapped and buttons mirrored), button size and stick size; all remembered between sessions
 - Everything is drawn in code and all sound is synthesized — no art or audio assets
@@ -84,6 +85,7 @@ www/js/audio.js    synthesized sound effects
 www/js/main.js     app shell, menus, buy screen
 www/js/settings.js saved player settings
 www/js/tutorial.js the training steps
+www/js/profile.js  career stats, XP and levels
 ```
 
 The bundled font is Titan One (SIL Open Font License, see `www/fonts/`).

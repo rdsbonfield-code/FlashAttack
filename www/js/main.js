@@ -7,6 +7,7 @@ import { Input } from './input.js';
 import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled, setSfxVolume, setMusicVolume } from './audio.js';
 import { S, saveSettings } from './settings.js';
 import { TUTORIAL } from './tutorial.js';
+import { P, recordMatch, recordQuit, resetProfile, levelInfo, rankFor, weaponName } from './profile.js';
 import { MAPS } from './maps.js';
 import { SKINS, DIFFICULTY } from './config.js';
 import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
@@ -300,6 +301,7 @@ function finishTraining() {
   setTimeout(() => { if (tut && tut.finished) goMenu(); }, 3000);
 }
 function goMenu() {
+  if (game && !game.over && !tut) recordQuit(); // left a match part-way
   tut = null; setHint(null); killcam = null;
   $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
   openBuy(false); closeVote();
@@ -315,7 +317,7 @@ function startMatch(attack, opts = {}) {
   game = new Game(onEvent); window.__game = game;
   R.whiteT = 0; R.banner = null;
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
-  game.start(attack, opts.map || null, { skin: S.skin, difficulty: S.difficulty || 'normal', tutorial: !!opts.tutorial }); killcam = null;
+  game.start(attack, opts.map || null, { skin: S.skin, difficulty: S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim() }); killcam = null;
   R.loadMap();
 }
 function showEnd() {
@@ -332,10 +334,14 @@ function showEnd() {
   ];
   const best = cols.map(([, f, low]) => { const v = rows.map(f); return low ? Math.min(...v) : Math.max(...v); });
   $('end-table').innerHTML = '<tr><th></th>' + cols.map(c => `<th>${c[0]}</th>`).join('') + '</tr>' + rows.map(e =>
-    `<tr class="t${e.team}${e.isPlayer ? ' me' : ''}"><td>${e.isPlayer ? 'You' : e.name}</td>` +
+    `<tr class="t${e.team}${e.isPlayer ? ' me' : ''}"><td>${esc(e.name)}</td>` +
     cols.map(([, f, low, unit], i) => { const v = f(e); return `<td class="${v === best[i] && (v > 0 || low) ? 'best' : ''}">${v}${unit || ''}</td>`; }).join('') + '</tr>').join('');
   $('end').classList.remove('hidden'); $('btns').classList.add('hidden'); openBuy(false); closeVote();
   won ? sfx.win() : sfx.lose();
+  // career profile: XP for this match, level-ups
+  const r = recordMatch(g), lv = levelInfo(P.xp);
+  $('end-xp').innerHTML = `+${r.xp} XP` + (r.after > r.before ? ` · <b>LEVEL UP! ${r.before} → ${r.after}</b>` : ` · level ${lv.level} (${lv.into}/${lv.need})`);
+  showProfileButton();
 }
 $('play-atk').addEventListener('click', () => startMatch(true));
 $('play-def').addEventListener('click', () => startMatch(false));
@@ -406,6 +412,42 @@ input.minimapTap = (x, y) => {
   return true;
 };
 
+// ---------- profile ----------
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+function showProfileButton() { const lv = levelInfo(P.xp).level; $('open-profile').textContent = `PROFILE · LV ${lv}`; }
+function renderProfile() {
+  const lv = levelInfo(P.xp), rk = rankFor(lv.level);
+  R.preview($('pf-canvas'), S.skin, 0);
+  $('pf-name').value = S.name || '';
+  $('pf-rank').innerHTML = `<span style="color:${rk.color}">${rk.name.toUpperCase()}</span> · LEVEL ${lv.level}`;
+  $('pf-bar').style.width = Math.round(lv.into / lv.need * 100) + '%';
+  $('pf-xp').textContent = `${lv.into} / ${lv.need} XP to level ${lv.level + 1} · ${P.xp} XP total`;
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+  const rounds = P.roundsWon + P.roundsLost;
+  const tiles = [
+    [P.matches, 'Matches'], [pct(P.wins, P.matches), 'Win rate'], [P.deaths ? (P.kills / P.deaths).toFixed(2) : P.kills || '—', 'K / D'],
+    [P.kills, 'Kills'], [pct(P.hits, P.shots), 'Accuracy'], [rounds ? Math.round(P.dmg / rounds) : '—', 'Dmg / round'],
+    [P.mvps, 'MVPs'], [P.clutches, 'Clutches'], [P.plants, 'Plants'], [`${P.defuses}<small style="font-size:.5em"> (${P.ninjas} ninja)</small>`, 'Defuses'],
+    [P.backstabs, 'Backstabs'], [P.bestKills, 'Best kills'],
+  ];
+  $('pf-tiles').innerHTML = tiles.map(([v, l]) => `<div class="pf-tile"><b>${v}</b><span>${l}</span></div>`).join('');
+  const ws = Object.entries(P.wkills).sort((a, b) => b[1] - a[1]).slice(0, 4), wmax = ws.length ? ws[0][1] : 1;
+  $('pf-weapons').innerHTML = ws.length ? ws.map(([w, n]) => `<div class="pf-row"><span>${weaponName(w)}</span><span class="bar"><i style="width:${n / wmax * 100}%"></i></span><span>${n}</span></div>`).join('') : '<div class="pf-empty">Get some kills first</div>';
+  const ms = Object.values(P.maps).sort((a, b) => b.played - a.played);
+  $('pf-maps').innerHTML = ms.length ? ms.map(m => `<div class="pf-row"><span>${esc(m.name)}</span><span>${m.won}/${m.played} won</span></div>`).join('') : '<div class="pf-empty">No matches yet</div>';
+  $('pf-history').innerHTML = P.history.length ? P.history.slice(0, 5).map(h => `<div class="pf-row ${h.won ? 'w' : 'l'}"><span>${esc(h.map)}</span><b>${h.won ? 'W' : 'L'} ${h.score}</b><span>${h.k}/${h.d}</span></div>`).join('') : '<div class="pf-empty">No matches yet</div>';
+}
+let resetArmed = false;
+$('open-profile').addEventListener('click', () => { unlock(); sfx.click(); resetArmed = false; $('pf-reset').textContent = 'RESET STATS'; renderProfile(); $('profile').classList.remove('hidden'); });
+$('pf-back').addEventListener('click', () => { sfx.click(); $('profile').classList.add('hidden'); });
+$('pf-name').addEventListener('input', () => { S.name = $('pf-name').value.replace(/[^\p{L}\p{N} _.-]/gu, '').slice(0, 12); saveSettings(); });
+$('pf-name').addEventListener('keydown', e => e.stopPropagation()); // typing a name shouldn't trigger game keys
+$('pf-reset').addEventListener('click', () => {
+  sfx.click();
+  if (!resetArmed) { resetArmed = true; $('pf-reset').textContent = 'TAP AGAIN TO ERASE'; return; }
+  resetProfile(); resetArmed = false; $('pf-reset').textContent = 'RESET STATS'; renderProfile(); showProfileButton();
+});
+
 // ---------- difficulty ----------
 function showDiff() { $('diff').innerHTML = `ENEMY BOTS: <b>${(DIFFICULTY[S.difficulty] || DIFFICULTY.normal).name.toUpperCase()}</b> ▸`; }
 $('diff').addEventListener('click', () => {
@@ -448,7 +490,7 @@ input.onKey = k => {
   }
 };
 window.addEventListener('pointerdown', () => { unlock(); updateMusic(); }, { once: false });
-applySettings(); showSkin(); showDiff(); showTrainingButton();
+applySettings(); showSkin(); showDiff(); showTrainingButton(); showProfileButton();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(showSkin);
 
 // music: menu and end screen loud, vote/buy phase quieter, silent while a round is being played
