@@ -8,6 +8,7 @@
 import { WEAPONS, RULES } from './config.js';
 import { Game, SITES, loadMap, resetTiles, setTile } from './game.js';
 import { MODES } from './modes.js';
+import { Director, FreeCam } from './director.js';
 import { MAPS } from './maps.js';
 import { planLabel } from './strategy.js';
 
@@ -190,6 +191,7 @@ export class ReplayPlayer {
     this.t0 = rep.frames.length ? rep.frames[0].t / 100 : 0;
     this.t1 = rep.frames.length ? rep.frames[rep.frames.length - 1].t / 100 : 0;
     this.t = this.t0; this.speed = 1; this.playing = true; this.evI = 0; this.noFog = false;
+    this.camMode = 'auto'; this.director = new Director(); this.free = new FreeCam();
     // the view: a Game-shaped object the renderer can draw (uses Game's canSee/smokeR/role)
     const v = this.view = Object.create(Game.prototype);
     Object.assign(v, { ents: [], bullets: [], nades: [], fires: [], smokes: [], drops: [], pings: [], feed: [], score: [0, 0], round: 1, phase: 'live', timer: 0,
@@ -214,7 +216,7 @@ export class ReplayPlayer {
     const T = this.t * 100, E = this.rep.events; let i = 0;
     resetTiles(); this.view.radio = [];
     while (i < E.length && E[i][0] < T) { const k = E[i][1]; if (k === 'plan') this.applyPlan(E[i][2]); else if (k === 'rnd') resetTiles(); else if (k === 'door') setTile(E[i][2], E[i][3], E[i][4] ? 'o' : 'd'); else if (k === 'break') setTile(E[i][2], E[i][3], ','); i++; }
-    this.evI = i; this.R.fx.length = 0; this.R.decals.length = 0; this.R.banner = null; this.R.vis.clear();
+    this.evI = i; this.director.reset(); this.R.fx.length = 0; this.R.decals.length = 0; this.R.banner = null; this.R.vis.clear();
     this.build(0);
   }
   applyPlan(json) { try { const o = JSON.parse(json); this.view.teamPlan = o.tp; Object.assign(this.view.plan, o.plan); } catch (e) { /* ignore */ } }
@@ -232,6 +234,18 @@ export class ReplayPlayer {
     const E = this.rep.events, T = this.t * 100;
     while (this.evI < E.length && E[this.evI][0] <= T) this.play(E[this.evI++]);
     this.build(dt);
+    // the director peeks 3 seconds ahead for kills that are about to happen
+    const v = this.view, up = [];
+    for (let j = this.evI; j < E.length && E[j][0] <= T + 300; j++) if (E[j][1] === 'kill') up.push({ e: v.ents[E[j][2]], by: v.ents[E[j][3]], dt: (E[j][0] - T) / 100 });
+    const W = this.mapDef.rows[0].length * 64, H = this.mapDef.rows.length * 64, f = this.free; f.x = Math.max(200, Math.min(W - 200, f.x)); f.y = Math.max(150, Math.min(H - 150, f.y));
+    const subj = this.director.update(v, this.playing ? dt * this.speed : 0, up);
+    if (this.camMode === 'auto' && subj) v.player = subj;
+  }
+  get subject() { return this.camMode === 'auto' ? this.director.cur || this.view.player : this.view.player; }
+  setMode(m) {
+    if (m === 'player' && this.camMode === 'auto' && this.director.cur) this.follow = this.view.ents.indexOf(this.director.cur);
+    if (m === 'free') { const s = this.subject || this.view.ents[0]; this.free.place(s.x, s.y); this.free.zoom = .85; }
+    this.camMode = m;
   }
 
   // rebuild the view at time this.t, interpolating entity positions between snapshots
@@ -290,9 +304,9 @@ export class ReplayPlayer {
     const cam = v.player || R.cam, vol = (x, y) => Math.max(0, 1 - Math.hypot(x - cam.x, y - cam.y) / 1500);
     const TEAMCOL = [['#3aa8ff', '#9fdcff', '#1f6fd1'], ['#ff4d6a', '#ffa3b1', '#c4264a']];
     switch (type) {
-      case 'shot': { const e = E(d[0]), w = WEPS[d[1]]; if (!e) break; e.recoil = 1; R.add({ kind: 'muzzle', x: d[2], y: d[3], a: e.ang, size: d[4] ? 9 : w === 'longshot' || w === 'thumper' || w === 'hammer' ? 34 : 22, life: .07 }); sfx.shot(w, (d[4] ? .4 : 1) * vol(e.x, e.y)); break; }
-      case 'hit': { const e = E(d[0]); if (!e) break; e.hitT = .12; R.burst(e.x, e.y, 5, TEAMCOL[e.team][1], 200, 5, .3); if ((R.vis.get(e.id) ?? 1) > .3) R.text(e.x, e.y - 34, (d[2] ? 'CRIT ' : '') + d[1], d[2] ? '#ffd23f' : '#fff', d[2] ? 30 : 22); break; }
-      case 'kill': { const e = E(d[0]), by = E(d[1]); if (!e) break; const tc = TEAMCOL[e.team];
+      case 'shot': { const e = E(d[0]), w = WEPS[d[1]]; if (!e) break; this.director.event('shot', e); e.recoil = 1; R.add({ kind: 'muzzle', x: d[2], y: d[3], a: e.ang, size: d[4] ? 9 : w === 'longshot' || w === 'thumper' || w === 'hammer' ? 34 : 22, life: .07 }); sfx.shot(w, (d[4] ? .4 : 1) * vol(e.x, e.y)); break; }
+      case 'hit': { const e = E(d[0]); if (!e) break; this.director.event('hit', e, E(d[3])); e.hitT = .12; R.burst(e.x, e.y, 5, TEAMCOL[e.team][1], 200, 5, .3); if ((R.vis.get(e.id) ?? 1) > .3) R.text(e.x, e.y - 34, (d[2] ? 'CRIT ' : '') + d[1], d[2] ? '#ffd23f' : '#fff', d[2] ? 30 : 22); break; }
+      case 'kill': { const e = E(d[0]), by = E(d[1]); if (!e) break; this.director.event('kill', e, by); const tc = TEAMCOL[e.team];
         R.burst(e.x, e.y, 16, tc[0], 320, 9, .55); R.burst(e.x, e.y, 8, '#fff', 260, 6, .4); R.ring(e.x, e.y, 70, tc[1], .35, 12);
         R.decals.push({ x: e.x, y: e.y, r: 26, a: 1, color: tc[2] }); if (by && by.fx && by.fx !== 'pop' && by !== e) R.killFx(by.fx, e.x, e.y); sfx.kill(Math.max(.3, vol(e.x, e.y))); break; }
       case 'flash': R.ring(d[0], d[1], 260, '#fff', .45, 26); R.burst(d[0], d[1], 18, '#fff', 520, 8, .45); sfx.flash(Math.max(.25, vol(d[0], d[1])), false); break;
@@ -305,9 +319,9 @@ export class ReplayPlayer {
       case 'ninja': this.onBanner('NINJA DEFUSE!', `${E(d[0]) ? E(d[0]).name : ''} with ${d[1]} raider${d[1] > 1 ? 's' : ''} alive`, '#39b98a', 2.2); break;
       case 'beep': v.bomb.pulse = 1; sfx.beep(Math.max(.15, vol(d[0], d[1]))); break;
       case 'stab': { const e = E(d[0]); if (!e) break; R.add({ kind: 'slash', x: e.x, y: e.y, a: e.ang, size: 46, color: '#fff', life: .18 }); d[1] >= 0 ? sfx.stab(vol(e.x, e.y)) : sfx.slash(vol(e.x, e.y)); if (d[2]) R.text(e.x, e.y - 50, 'BACKSTAB!', '#ff4d6a', 28); break; }
-      case 'throw': { const e = E(d[0]); if (e && vol(e.x, e.y) > .3) sfx.throw(); break; }
+      case 'throw': { const e = E(d[0]); this.director.event('nade', e); if (e && vol(e.x, e.y) > .3) sfx.throw(); break; }
       case 'step': { const e = E(d[0]); if (!e) break; const dist = Math.hypot(e.x - cam.x, e.y - cam.y); if (dist < 1100) sfx.step(Math.pow(1 - dist / 1100, 1.4) * .7, (e.x - cam.x) / 700, this.mapDef.theme.surface || 'sand', !!d[1]); break; }
-      case 'defusing': sfx.defuseStart(.6); break;
+      case 'defusing': sfx.defuseStart(.6); this.director.event('defuse', E(d[0])); break;
       case 'go': this.onBanner('GO GO GO!', `Round ${v.round}`, '#39b98a', 1.2); sfx.go(); break;
       case 'plan': this.applyPlan(d[0]); break;
       case 'rnd': resetTiles(); break;

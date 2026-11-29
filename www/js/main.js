@@ -482,6 +482,7 @@ async function openReplay(kind, id, title) {
     R.showBanner(t, sub, col, dur);
     if (mvp) { const [name, line] = mvp.split('|'); R.mvp = { name, team: 0, line }; if (R.banner) R.banner.mvp = true; } else R.mvp = null;
   } });
+  if (kind === 'clip') replayer.camMode = 'player'; // a highlight is about you; full replays start on the auto director
   $('rv-title').textContent = title;
   $('rv-marks').innerHTML = replayer.rounds.map(r => `<i style="left:${(r.t - replayer.t0) / Math.max(1, replayer.t1 - replayer.t0) * 100}%"></i>`).join('');
   $('rv').classList.remove('hidden');
@@ -499,15 +500,42 @@ function syncReplayUI() {
   $('rv-fill').style.width = (f * 100) + '%';
   $('rv-time').textContent = `R${r.view.round} · ${Math.floor((r.t - r.t0) / 60)}:${String(Math.floor((r.t - r.t0) % 60)).padStart(2, '0')}`;
   $('rv-play').textContent = r.playing ? '❚❚' : '▶';
-  $('rv-who').textContent = r.followed.name;
+  for (const b of $('rv-modes').children) b.classList.toggle('on', b.dataset.cm === r.camMode);
+  const s = r.subject;
+  $('rv-who').textContent = r.camMode === 'free' ? 'FREE CAM' : s ? (s.isPlayer ? 'You' : s.name) : '';
+  $('rv-why').textContent = r.camMode === 'auto' ? r.director.reason : r.camMode === 'free' ? 'drag · pinch · tap a player' : 'following';
+  $('rv-fog').style.display = r.camMode === 'free' ? 'none' : '';
   $('rv-fog').textContent = r.noFog ? 'FOG OFF' : 'FOG ON'; $('rv-fog').classList.toggle('off', r.noFog);
   $('rv-speed').textContent = r.speed + '×';
 }
 $('rv-exit').addEventListener('click', () => { sfx.click(); closeReplay(); });
 $('rv-play').addEventListener('click', () => { const r = replayer; if (!r) return; if (r.t >= r.t1) r.seek(r.t0); r.playing = !r.playing; syncReplayUI(); });
 $('rv-speed').addEventListener('click', () => { const r = replayer; if (!r) return; const o = [.5, 1, 2, 4]; r.speed = o[(o.indexOf(r.speed) + 1) % o.length]; syncReplayUI(); });
-$('rv-prev').addEventListener('click', () => { if (replayer) { replayer.cycleFollow(-1); R.vis.clear(); syncReplayUI(); } });
-$('rv-next').addEventListener('click', () => { if (replayer) { replayer.cycleFollow(1); R.vis.clear(); syncReplayUI(); } });
+$('rv-prev').addEventListener('click', () => { if (replayer) { replayer.setMode('player'); replayer.cycleFollow(-1); R.vis.clear(); syncReplayUI(); } });
+$('rv-next').addEventListener('click', () => { if (replayer) { replayer.setMode('player'); replayer.cycleFollow(1); R.vis.clear(); syncReplayUI(); } });
+for (const b of $('rv-modes').children) b.addEventListener('click', () => { if (!replayer) return; sfx.click(); replayer.setMode(b.dataset.cm); R.vis.clear(); syncReplayUI(); });
+// free camera: drag to pan, pinch / scroll to zoom, tap a player to follow them
+{
+  const pts = new Map(); let moved = 0, pinch0 = 0;
+  canvas.addEventListener('pointerdown', e => { if (!replayer || replayer.camMode !== 'free') return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } });
+  canvas.addEventListener('pointermove', e => {
+    const p = pts.get(e.pointerId); if (!p || !replayer) return;
+    if (pts.size === 1) { replayer.free.pan(e.clientX - p.x, e.clientY - p.y, R.scale); moved += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y); }
+    p.x = e.clientX; p.y = e.clientY;
+    if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0) replayer.free.zoomBy(d / pinch0); pinch0 = d; moved += 10; }
+  });
+  const up = e => {
+    if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0;
+    if (replayer && replayer.camMode === 'free' && moved < 8 && !pts.size) {
+      // tap: follow whoever is under your finger
+      const wx = R.cam.x + (e.clientX - R.W / 2) / R.scale, wy = R.cam.y + (e.clientY - R.H / 2) / R.scale;
+      const hit = replayer.view.ents.find(o => o.alive && Math.hypot(o.x - wx, o.y - wy) < 40);
+      if (hit) { replayer.follow = replayer.view.ents.indexOf(hit); replayer.setMode('player'); syncReplayUI(); }
+    }
+  };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => { if (replayer && replayer.camMode === 'free') { e.preventDefault(); replayer.free.zoomBy(e.deltaY < 0 ? 1.1 : .9); } }, { passive: false });
+}
 $('rv-fog').addEventListener('click', () => { if (replayer) { replayer.noFog = !replayer.noFog; syncReplayUI(); } });
 {
   const bar = $('rv-bar'); let drag = false;
@@ -1098,7 +1126,9 @@ function frame(now) {
   if (replayer) {
     replayer.update(dt);
     const v = replayer.view;
-    const rui = { replay: true, viewer: replayer.noFog ? null : v.player, camTarget: v.player, sticks: [], touch: false, safeTop: ui.safeTop, safeLeft: ui.safeLeft, safeRight: ui.safeRight, safeBottom: ui.safeBottom, fps: ui.fps, showFps: false };
+    const cm = replayer.camMode, D = replayer.director;
+    const camPoint = cm === 'auto' ? D.point : cm === 'free' ? { x: replayer.free.x, y: replayer.free.y } : null;
+    const rui = { replay: true, viewer: cm === 'free' || replayer.noFog ? null : v.player, camTarget: v.player, camPoint, camSnap: cm === 'free', camZoom: cm === 'auto' ? D.zoom : cm === 'free' ? replayer.free.zoom : 1, sticks: [], touch: false, safeTop: ui.safeTop, safeLeft: ui.safeLeft, safeRight: ui.safeRight, safeBottom: ui.safeBottom, fps: ui.fps, showFps: false };
     R.draw(v, rui, dt);
     rvUiT -= dt; if (rvUiT <= 0) { rvUiT = .15; syncReplayUI(); }
   }

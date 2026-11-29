@@ -451,7 +451,7 @@ export class Renderer {
   draw(g, ui, dt) {
     this.t += dt;
     // zoom (kill cam) works by scaling this.scale for the whole frame
-    const base = this.scale; this.zoom += ((ui.killcam ? 1.3 : 1) - this.zoom) * Math.min(1, dt * 5); this.scale = base * this.zoom;
+    const base = this.scale; this.zoom += ((ui.killcam ? 1.3 : ui.camZoom || 1) - this.zoom) * Math.min(1, dt * (ui.camZoom ? 2.5 : 5)); this.scale = base * this.zoom;
     const c = this.c, W = this.W, H = this.H, sc = this.scale, v = ui.viewer;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = INK; c.fillRect(0, 0, W, H);
@@ -459,9 +459,10 @@ export class Renderer {
     // camera
     let tx = this.cam.x, ty = this.cam.y;
     const ct = ui.camTarget || v; // replays can follow someone with the fog off
-    if (ct) { tx = ct.x + Math.cos(ct.ang) * 90; ty = ct.y + Math.sin(ct.ang) * 90; }
+    if (ui.camPoint) { tx = ui.camPoint.x; ty = ui.camPoint.y; }
+    else if (ct) { tx = ct.x + Math.cos(ct.ang) * 90; ty = ct.y + Math.sin(ct.ang) * 90; }
     else if (g.bomb.state === 'planted') { tx = g.bomb.x; ty = g.bomb.y; }
-    const k = Math.min(1, dt * 6); this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k;
+    const k = Math.min(1, dt * (ui.camSnap ? 30 : ui.camPoint ? 3.2 : 6)); this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k;
     this.shake = Math.max(0, this.shake - dt * 30);
     const shk = this.shakeOn ? this.shake : 0;
     const ox = W / 2 - this.cam.x * sc + rand(-1, 1) * shk, oy = H / 2 - this.cam.y * sc + rand(-1, 1) * shk;

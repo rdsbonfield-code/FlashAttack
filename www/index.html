@@ -406,6 +406,9 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 .rvb { font-family: inherit; font-size: 13px; padding: 6px 12px; border-radius: 10px; background: rgba(26,19,51,.85); border: 3px solid var(--ink); }
 .rvb.big { font-size: 16px; width: 48px; } #rv-fog.off { background: #ff9d2e; }
 .rv-bottom { position: absolute; bottom: calc(10px + var(--sab)); left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); display: flex; align-items: center; gap: 8px; }
+.rv-modes { display: flex; border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; }
+.rv-modes button { font-size: 12px; padding: 6px 9px 7px; background: rgba(26,19,51,.85); color: #fff; } .rv-modes button + button { border-left: 2px solid var(--ink); } .rv-modes button.on { background: var(--gold); color: var(--ink); text-shadow: none; }
+.rv-whobox { display: flex; flex-direction: column; align-items: center; min-width: 96px; line-height: 1.05; } .rv-whobox small { font-family: system-ui, sans-serif; font-weight: 800; font-size: 10px; color: #d9d0ff; white-space: nowrap; }
 .rv-bar { position: relative; flex: 1; height: 18px; border-radius: 9px; background: rgba(26,19,51,.85); border: 3px solid var(--ink); overflow: hidden; touch-action: none; }
 .rv-bar #rv-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gold); }
 #rv-marks { position: absolute; inset: 0; } #rv-marks i { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.55); }
@@ -530,7 +533,8 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 <div id="rv" class="hidden">
   <div class="rv-top">
     <div class="rv-title stroke" id="rv-title"></div>
-    <div class="rv-cam"><span class="rv-lbl stroke">WATCHING</span><button class="rvb stroke" id="rv-prev">◀</button><span class="stroke" id="rv-who"></span><button class="rvb stroke" id="rv-next">▶</button><button class="rvb stroke" id="rv-fog">FOG ON</button></div>
+    <div class="rv-cam"><div class="rv-modes" id="rv-modes"><button class="stroke" data-cm="auto">AUTO</button><button class="stroke" data-cm="player">PLAYER</button><button class="stroke" data-cm="free">FREE</button></div>
+      <button class="rvb stroke" id="rv-prev">◀</button><span class="rv-whobox"><span class="stroke" id="rv-who"></span><small id="rv-why"></small></span><button class="rvb stroke" id="rv-next">▶</button><button class="rvb stroke" id="rv-fog">FOG ON</button></div>
   </div>
   <div class="rv-bottom">
     <button class="rvb stroke" id="rv-exit">✕ EXIT</button><button class="rvb big stroke" id="rv-play">❚❚</button><button class="rvb stroke" id="rv-speed">1×</button>
