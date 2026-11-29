@@ -4,7 +4,7 @@ import { Game, angDiff, rand, raycast } from './game.js';
 import { TILE } from './config.js';
 import { Renderer, TEAM } from './render.js';
 import { Input } from './input.js';
-import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled } from './audio.js';
+import { sfx, unlock, setMuted, muted, setMusic, setMusicEnabled, setSfxVolume, setMusicVolume } from './audio.js';
 import { S, saveSettings } from './settings.js';
 import { TUTORIAL } from './tutorial.js';
 import { MAPS } from './maps.js';
@@ -24,11 +24,12 @@ input.bindNade($('b-smoke'), 'smoke');
 
 // Right-thumb cluster: the fire button sits bottom-right, the rest arc around it
 function layoutButtons() {
-  const u = R.u, size = Math.round(54 * u);
-  const fx = R.W - 118 * u - ui.safeRight, fy = R.H - 112 * u - ui.safeBottom;
-  ui.fireHome = { x: fx, y: fy, r: 44 * u };
+  const k = { s: .85, m: 1, l: 1.16 }[S.buttons] || 1, u = R.u * k, size = Math.round(54 * u), lh = !!S.leftHanded;
+  // the right-thumb cluster; left-handed mirrors it into the bottom-left corner
+  const fx = lh ? 118 * u + ui.safeLeft : R.W - 118 * u - ui.safeRight, fy = R.H - 112 * u - ui.safeBottom;
+  ui.fireHome = { x: fx, y: fy, r: 44 * u }; ui.leftHanded = lh;
   const place = (id, dx, dy) => {
-    const b = $(id); Object.assign(b.style, { width: size + 'px', height: size + 'px', left: (fx + dx * u - size / 2) + 'px', top: (fy + dy * u - size / 2) + 'px', right: 'auto', bottom: 'auto' });
+    const b = $(id); Object.assign(b.style, { width: size + 'px', height: size + 'px', left: (fx + (lh ? -dx : dx) * u - size / 2) + 'px', top: (fy + dy * u - size / 2) + 'px', right: 'auto', bottom: 'auto' });
   };
   place('b-frag', -114, -6);
   place('b-molly', -158, -92);
@@ -38,12 +39,18 @@ function layoutButtons() {
   place('b-swap', 80, -86);
   place('b-knife', 80, -170);
   // PING sits just under the minimap
-  const pb = $('b-ping'), ps = Math.round(46 * u);
-  Object.assign(pb.style, { width: ps + 'px', height: ps + 'px', left: (10 * u + ui.safeLeft) + 'px', top: (10 * u + ui.safeTop + 36 * Math.min(150 * u / 64, 3.2 * u) + 12 * u) + 'px', right: 'auto', bottom: 'auto' });
+  const U = R.u, pb = $('b-ping'), ps = Math.round(46 * U);
+  const pingTop = 10 * U + ui.safeTop + 36 * Math.min(150 * U / 64, 3.2 * U) + 12 * U;
+  Object.assign(pb.style, { width: ps + 'px', height: ps + 'px', top: pingTop + 'px', bottom: 'auto',
+    left: lh ? 'auto' : (10 * U + ui.safeLeft) + 'px', right: lh ? (10 * U + ui.safeRight) + 'px' : 'auto' });
+  // pause sits in the top bar, between the minimap and the scoreboard
+  $('b-pause').style.left = (R.W / 2 - 150 * U - 52) + 'px';
+  // left-handed: the knife moves to the right edge under PING, clear of the minimap
+  if (lh) Object.assign($('b-knife').style, { left: (R.W - 10 * U - ui.safeRight - size) + 'px', top: (pingTop + ps + 12 * U) + 'px' });
 }
 
 function resize() {
-  R.resize(); input.radius = 52 * R.u;
+  R.resize(); input.radius = ({ s: 42, m: 52, l: 64 }[S.stick] || 52) * R.u; ui.stickR = input.radius;
   const cs = getComputedStyle($('probe'));
   ui.safeTop = parseFloat(cs.paddingTop) || 0; ui.safeRight = parseFloat(cs.paddingRight) || 0;
   ui.safeBottom = parseFloat(cs.paddingBottom) || 0; ui.safeLeft = parseFloat(cs.paddingLeft) || 0;
@@ -336,17 +343,52 @@ $('again').addEventListener('click', goMenu);
 $('buy-close').addEventListener('click', () => { sfx.click(); openBuy(false); });
 $('buy-undo').addEventListener('click', () => { if (game && game.undoBuy(game.player)) sfx.reload(); else sfx.deny(); refreshBuy(); });
 $('b-buy').addEventListener('click', () => { sfx.click(); openBuy(true); });
-$('b-mute').addEventListener('click', () => { S.sfx = !S.sfx; saveSettings(); applySettings(); });
+$('b-mute').addEventListener('click', () => { S.sfx = !S.sfx; saveSettings(); setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4; });
 
 // ---------- settings ----------
+const SIZE_NAMES = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' };
 function applySettings() {
-  setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4;
-  setMusicEnabled(S.music); R.shakeOn = S.shake;
+  setSfxVolume(S.sfxVol / 100); setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4;
+  setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake;
+  input.aimAssist = S.aimAssist; input.leftHanded = S.leftHanded;
   for (const b of document.querySelectorAll('.tog')) { const on = !!S[b.dataset.key]; b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
+  for (const b of document.querySelectorAll('.cyc')) b.querySelector('b').textContent = SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';
+  for (const r of document.querySelectorAll('.slide input')) { r.value = S[r.dataset.key]; r.nextElementSibling.textContent = S[r.dataset.key] ? S[r.dataset.key] + '%' : 'OFF'; }
+  resize();
 }
+for (const b of document.querySelectorAll('.cyc')) b.addEventListener('click', () => {
+  unlock(); const o = ['s', 'm', 'l']; S[b.dataset.key] = o[(o.indexOf(S[b.dataset.key]) + 1) % 3]; saveSettings(); applySettings(); sfx.click();
+});
+for (const r of document.querySelectorAll('.slide input')) r.addEventListener('input', () => {
+  unlock(); S[r.dataset.key] = +r.value; saveSettings(); applySettings();
+  if (r.dataset.key === 'sfxVol') sfx.click();
+});
 for (const b of document.querySelectorAll('.tog')) b.addEventListener('click', () => { unlock(); S[b.dataset.key] = !S[b.dataset.key]; saveSettings(); applySettings(); sfx.click(); });
 $('open-settings').addEventListener('click', () => { unlock(); sfx.click(); $('settings').classList.remove('hidden'); });
 $('settings-close').addEventListener('click', () => { sfx.click(); $('settings').classList.add('hidden'); });
+
+// ---------- pause ----------
+let paused = false, quitArmed = false;
+function setPaused(on) {
+  if (!game || game.over) on = false;
+  paused = on; quitArmed = false;
+  $('pause-quit').textContent = tut ? 'EXIT TRAINING' : 'QUIT MATCH';
+  $('pause-sub').textContent = game ? (tut ? 'Training' : `${game.map.name} · Round ${game.round} · ${game.score[0]} – ${game.score[1]}`) : '';
+  $('pause').classList.toggle('hidden', !on);
+  if (!on) $('settings').classList.add('hidden');
+  input.keys = {}; input.mouse.down = false; input.actionHeld = false; // nothing stays held across a pause
+  for (const s of [input.move, input.aim]) { s.on = false; s.dx = s.dy = 0; s.id = null; }
+  last = performance.now();
+}
+$('b-pause').addEventListener('click', () => { unlock(); sfx.click(); setPaused(true); });
+$('pause-resume').addEventListener('click', () => { sfx.click(); setPaused(false); });
+$('pause-settings').addEventListener('click', () => { sfx.click(); $('settings').classList.remove('hidden'); });
+$('pause-quit').addEventListener('click', () => {
+  sfx.click();
+  if (!quitArmed && !tut) { quitArmed = true; $('pause-quit').textContent = 'TAP AGAIN TO QUIT'; return; }
+  setPaused(false); goMenu();
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && game && !game.over) setPaused(true); }); // app sent to the background
 
 // ---------- callouts ----------
 function pingAhead() {
@@ -396,6 +438,7 @@ for (const b of document.querySelectorAll('[data-press]')) {
 input.onKey = k => {
   if (k === 'b' && game && game.phase === 'buy') openBuy(!buyOpen);
   if (k === 'm') $('b-mute').click();
+  if ((k === 'escape' || k === 'p') && game && !game.over) setPaused(!paused);
   if (k === 'z') pingAhead();
   // vote from the keyboard: 1-3 economy, 4 onward tactic
   if (game && game.phase === 'vote' && /^[1-9]$/.test(k)) {
@@ -420,7 +463,8 @@ let last = performance.now(), uiT = 0;
 const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 function frame(now) {
   const dt = Math.min(1 / 30, (now - last) / 1000); last = now;
-  if (game) {
+  if (game && paused) { /* frozen: keep the last frame on screen */ }
+  else if (game) {
     const p = game.player;
     if (killcam && (killcam.t -= dt) <= 0) killcam = null;
     viewer = p.alive ? p : killcam ? killcam.by : game.ents.find(e => e.alive && e.team === p.team) || null;

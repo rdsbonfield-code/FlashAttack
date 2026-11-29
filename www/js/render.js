@@ -456,7 +456,8 @@ export class Renderer {
     let x = W / 2 + Math.cos(a) * t;
     let y = H / 2 + Math.sin(a) * t + 8 * u;
     const fh = this.fireHome; // keep arrows clear of the right-thumb buttons
-    if (fh && x > fh.x - 200 * u && y > fh.y - 232 * u) x = fh.x - 215 * u; // slide left, out of the button cluster
+    if (fh && fh.x > W / 2 && x > fh.x - 200 * u && y > fh.y - 232 * u) x = fh.x - 215 * u; // slide out of the button cluster
+    if (fh && fh.x < W / 2 && x < fh.x + 200 * u && y > fh.y - 232 * u) x = fh.x + 215 * u;
     c.save(); c.translate(x, y);
     c.save(); c.rotate(a); c.fillStyle = color; c.strokeStyle = INK; c.lineWidth = 3 * u; c.lineJoin = 'round';
     c.beginPath(); c.moveTo(30 * u, 0); c.lineTo(16 * u, -11 * u); c.lineTo(16 * u, 11 * u); c.closePath(); c.fill(); c.stroke(); c.restore();
@@ -650,7 +651,7 @@ export class Renderer {
       c.lineWidth = 5 * u; c.strokeStyle = '#fff36b'; c.setLineDash([10 * u, 8 * u]);
       if (ui.hint === 'fire' && ui.fireHome && !(ui.fire && ui.fire.on)) { c.globalAlpha = .5 + .5 * pulse; c.beginPath(); c.arc(ui.fireHome.x, ui.fireHome.y, ui.fireHome.r + (8 + pulse * 8) * u, 0, 7); c.stroke(); }
       if (ui.hint === 'move' && !(ui.sticks && ui.sticks[0].on)) {
-        const hx = W * .17, hy = H * .66; c.globalAlpha = .5 + .5 * pulse; c.beginPath(); c.arc(hx, hy, 52 * u, 0, 7); c.stroke();
+        const hx = ui.leftHanded ? W * .83 : W * .17, hy = H * .66; c.globalAlpha = .5 + .5 * pulse; c.beginPath(); c.arc(hx, hy, 52 * u, 0, 7); c.stroke();
         c.globalAlpha = 1; this.txt('DRAG HERE', hx, hy, 14 * u, '#fff36b', 'center', .3);
       }
       c.setLineDash([]); c.globalAlpha = 1;
@@ -673,9 +674,10 @@ export class Renderer {
     }
     for (const s of ui.sticks || []) {
       if (!s.on) continue;
-      c.globalAlpha = .35; c.fillStyle = '#fff'; c.beginPath(); c.arc(s.ox, s.oy, 52 * u, 0, 7); c.fill();
+      const sr = ui.stickR || 52 * u;
+      c.globalAlpha = .35; c.fillStyle = '#fff'; c.beginPath(); c.arc(s.ox, s.oy, sr, 0, 7); c.fill();
       c.globalAlpha = .9; c.lineWidth = 4 * u; c.strokeStyle = INK; c.stroke();
-      c.fillStyle = s.hot ? '#ff4d6a' : '#fff'; c.beginPath(); c.arc(s.ox + s.dx * 52 * u, s.oy + s.dy * 52 * u, 24 * u, 0, 7); c.fill(); c.stroke();
+      c.fillStyle = s.hot ? '#ff4d6a' : '#fff'; c.beginPath(); c.arc(s.ox + s.dx * sr, s.oy + s.dy * sr, sr * .46, 0, 7); c.fill(); c.stroke();
       c.globalAlpha = 1;
     }
 

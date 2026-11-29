@@ -5,13 +5,15 @@ export let muted = false;
 export function unlock() {
   if (!ac) {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); master = ac.createGain(); master.gain.value = .5; master.connect(ac.destination);
+    ac = new AC(); master = ac.createGain(); master.gain.value = muted ? 0 : .5 * sfxVol; master.connect(ac.destination);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ac.state === 'suspended') ac.resume();
 }
-export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : .5; }
+let sfxVol = 1;
+export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : .5 * sfxVol; }
+export function setSfxVolume(v) { sfxVol = v; if (master) master.gain.value = muted ? 0 : .5 * v; }
 
 function env(g, t, a, d, vol) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
 function tone(type, f0, f1, dur, vol = .3, delay = 0) {
@@ -99,7 +101,7 @@ export const sfx = {
 };
 
 // ---------- music: a looping 4-bar synth groove for the menu and buy phase; silent during rounds ----------
-const mus = { on: true, want: null, gain: null, timer: null, next: 0, step: 0, stopT: null };
+const mus = { on: true, vol: 1, want: null, gain: null, timer: null, next: 0, step: 0, stopT: null };
 const midi = m => 440 * Math.pow(2, (m - 69) / 12);
 const CHORDS = [[48, 55, 60, 64], [43, 50, 55, 59], [45, 52, 57, 60], [41, 48, 53, 57]]; // C  G  Am  F
 const STEP = 60 / 112 / 4; // 16th notes at 112 bpm
@@ -127,7 +129,7 @@ export function setMusic(level) {
   mus.want = level;
   if (!ac) return;
   if (!mus.gain) { mus.gain = ac.createGain(); mus.gain.gain.value = 0; mus.gain.connect(ac.destination); }
-  const target = mus.on && level ? (level === 'menu' ? .2 : .1) : 0;
+  const target = mus.on && level ? (level === 'menu' ? .2 : .1) * mus.vol : 0;
   mus.gain.gain.setTargetAtTime(target, ac.currentTime, .35);
   if (target > 0) {
     if (mus.stopT) { clearTimeout(mus.stopT); mus.stopT = null; }
@@ -140,3 +142,4 @@ export function setMusic(level) {
   }
 }
 export function setMusicEnabled(on) { mus.on = on; setMusic(mus.want); }
+export function setMusicVolume(v) { mus.vol = v; mus.on = v > 0; setMusic(mus.want); }

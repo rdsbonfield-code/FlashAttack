@@ -52,7 +52,7 @@ export class Input {
     for (const t of e.changedTouches) {
       if (phase === 0) {
         if (this.minimapTap && this.minimapTap(t.clientX, t.clientY)) continue; // tapped the minimap: that's a ping
-        const s = t.clientX < window.innerWidth / 2 ? this.move : this.aim;
+        const s = (t.clientX < window.innerWidth / 2) !== !!this.leftHanded ? this.move : this.aim; // left-handed swaps the halves
         if (s.on) continue;
         Object.assign(s, { on: true, id: t.identifier, ox: t.clientX, oy: t.clientY, dx: 0, dy: 0, hot: false, t0: now, moved: 0 });
       } else {
@@ -139,7 +139,7 @@ export class Input {
       if (a.on && a.moved >= DEAD) {
         if (al >= DEAD) {          // dragging: aim that way and keep firing
           let ang = Math.atan2(a.dy, a.dx);
-          if (nearest != null && Math.abs(diff(nearest, ang)) < .2) ang += diff(nearest, ang) * .5; // gentle aim assist
+          if (this.aimAssist !== false && nearest != null && Math.abs(diff(nearest, ang)) < .2) ang += diff(nearest, ang) * .5; // gentle aim assist
           c.aimAng = ang; c.fire = true;
         }                          // pulled back to the middle: hold fire, keep aim
       } else if (a.on && now - a.t0 > TAP_MS) {

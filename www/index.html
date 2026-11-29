@@ -133,6 +133,17 @@ th { font-size: .8em; color: #d9d0ff; font-weight: normal; } td.best { color: va
 .tog { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; border: 4px solid var(--ink); background: #2f8f7a; font-size: clamp(13px, 3.4vh, 18px); box-shadow: 0 4px 0 var(--ink); }
 .tog b { font-weight: normal; padding: 2px 10px; border-radius: 8px; background: var(--ink); font-size: .8em; }
 .tog.off { background: #4a4560; }
+.cyc { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; border: 4px solid var(--ink); background: #5a43d6; font-size: clamp(13px, 3.4vh, 18px); box-shadow: 0 4px 0 var(--ink); }
+.cyc b { font-weight: normal; padding: 2px 10px; border-radius: 8px; background: var(--ink); font-size: .8em; }
+.slide { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 14px; border: 4px solid var(--ink); background: #2f8f7a; font-size: clamp(12px, 3.2vh, 17px); box-shadow: 0 4px 0 var(--ink); }
+.slide input { flex: 1; min-width: 60px; accent-color: var(--gold); height: 24px; }
+.slide b { font-weight: normal; min-width: 34px; text-align: right; font-size: .85em; }
+.toggles { gap: clamp(6px, 1.6vh, 10px) !important; }
+.tog, .cyc { padding-top: clamp(6px, 1.8vh, 12px) !important; padding-bottom: clamp(6px, 1.8vh, 12px) !important; }
+#pause { background: rgba(26,19,51,.82); gap: clamp(10px, 3vh, 18px); z-index: 15; }
+#pause h2 { margin: 0; font-size: clamp(34px, 11vh, 64px); color: var(--gold); transform: rotate(-3deg); }
+.pause-sub { font-size: clamp(12px, 3.2vh, 16px); color: #d9d0ff; margin-top: -8px; }
+#b-pause { position: absolute; top: calc(10px + var(--sat)); width: 40px; height: 40px; border-radius: 12px; background: rgba(26,19,51,.6); font-size: 14px; letter-spacing: -2px; border: 2px solid rgba(255,255,255,.4); }
 td, th { padding: 3px 14px; text-align: left; } td:nth-child(n+2), th:nth-child(n+2) { text-align: center; }
 tr.t0 td { background: rgba(58,168,255,.45); } tr.t1 td { background: rgba(255,77,106,.45); } tr.me td { color: var(--gold); }
 td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 8px 8px 0; }
@@ -157,6 +168,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
   <button id="b-act" class="btn stroke hidden">PLANT</button>
   <button id="b-ping" class="rb stroke"><b>◎</b>PING</button>
   <button id="b-mute">SFX</button>
+  <button id="b-pause" class="stroke" aria-label="Pause">❚❚</button>
 </div>
 
 <div id="vote" class="screen hidden">
@@ -192,7 +204,7 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
     <button class="btn red stroke" id="play-atk">RAID<small>start attacking</small></button>
     <button class="btn blue stroke" id="play-def">GUARD<small>start defending</small></button>
   </div>
-  <div class="how">Left thumb moves (push it half-way to sneak silently) · right thumb: drag to aim + fire, tap for one shot · grenades: tap to throw ahead, drag to aim<br>Keyboard: WASD + mouse · Shift sneak · R reload · Q swap · F flash · G frag · H molotov · C smoke · V knife · Z ping (or tap the minimap) · E plant / defuse · B buy</div>
+  <div class="how">Left thumb moves (push it half-way to sneak silently) · right thumb: drag to aim + fire, tap for one shot · grenades: tap to throw ahead, drag to aim<br>Keyboard: WASD + mouse · Shift sneak · R reload · Q swap · F flash · G frag · H molotov · C smoke · V knife · Esc pause · Z ping (or tap the minimap) · E plant / defuse · B buy</div>
 </div>
 
 <div id="end" class="screen hidden">
@@ -205,13 +217,24 @@ td:first-child { border-radius: 8px 0 0 8px; } td:last-child { border-radius: 0 
 <div id="tut" class="hidden"><div class="tut-step stroke" id="tut-step"></div><div id="tut-text"></div><div class="tut-keys" id="tut-keys"></div><div class="tut-dots" id="tut-dots"></div></div>
 <button id="tut-skip" class="hidden stroke">EXIT TRAINING ✕</button>
 
+<div id="pause" class="screen hidden">
+  <h2 class="stroke">PAUSED</h2>
+  <div class="pause-sub stroke" id="pause-sub"></div>
+  <button class="btn blue stroke" id="pause-resume">RESUME</button>
+  <div class="row"><button class="btn violet stroke" id="pause-settings">SETTINGS</button><button class="btn red stroke" id="pause-quit">QUIT MATCH</button></div>
+</div>
+
 <div id="settings" class="screen hidden">
   <h2 class="stroke">SETTINGS</h2>
   <div class="toggles">
-    <button class="tog stroke" data-key="music">MUSIC<b></b></button>
-    <button class="tog stroke" data-key="sfx">SOUND EFFECTS<b></b></button>
+    <label class="slide stroke">MUSIC<input type="range" min="0" max="100" step="5" data-key="musicVol"><b></b></label>
+    <label class="slide stroke">SOUND EFFECTS<input type="range" min="0" max="100" step="5" data-key="sfxVol"><b></b></label>
     <button class="tog stroke" data-key="shake">SCREEN SHAKE<b></b></button>
     <button class="tog stroke" data-key="vibrate">VIBRATION<b></b></button>
+    <button class="tog stroke" data-key="aimAssist">AIM ASSIST<b></b></button>
+    <button class="tog stroke" data-key="leftHanded">LEFT-HANDED<b></b></button>
+    <button class="cyc stroke" data-key="buttons">BUTTON SIZE<b></b></button>
+    <button class="cyc stroke" data-key="stick">STICK SIZE<b></b></button>
   </div>
   <button class="btn blue stroke" id="settings-close">DONE</button>
 </div>
