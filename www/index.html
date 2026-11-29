@@ -282,6 +282,12 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 .gpick canvas { width: 46px; height: 22px; } .gpick small { font-family: system-ui, sans-serif; font-weight: 800; font-size: 9px; color: #d9d0ff; }
 .gpick.on { background: var(--gold); color: var(--ink); text-shadow: none; } .gpick.on small { color: #3b2f5c; }
 .item.stock .pr { color: #d9d0ff; }
+#ir { position: fixed; inset: 0; z-index: 9; cursor: pointer; box-shadow: inset 0 0 0 6px rgba(255,77,106,.85); }
+.ir-tag { position: absolute; top: calc(10px + var(--sat)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 14px; border-radius: 12px; border: 3px solid var(--ink); background: #ff4d6a; box-shadow: 0 4px 0 var(--ink); white-space: nowrap; }
+.ir-tag span { font-size: 12px; } .ir-tag b { font-weight: normal; font-size: 20px; color: #fff36b; } .ir-tag small { font-size: 13px; }
+.ir-tag span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #fff; margin-right: 6px; animation: hintp .6s infinite alternate; }
+.ir-bar { position: absolute; left: 50%; transform: translateX(-50%); top: calc(52px + var(--sat)); width: 200px; height: 5px; border-radius: 3px; background: rgba(26,19,51,.6); overflow: hidden; } .ir-bar i { display: block; height: 100%; background: #fff36b; }
+.ir-skip { position: absolute; right: calc(14px + var(--sar)); bottom: calc(14px + var(--sab)); font-size: 15px; padding: 8px 16px 10px; border-radius: 12px; border: 3px solid var(--ink); background: rgba(26,19,51,.85); box-shadow: 0 3px 0 var(--ink); }
 /* buy screen: teammates */
 .bmates { display: flex; gap: 6px; align-items: center; width: min(760px, 100%); }
 .bm-l { font-size: 13px; color: #d9d0ff; }
@@ -656,6 +662,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
   <div class="aw-grid" id="aw-grid"></div>
 </div>
 <div id="toasts"></div>
+<div id="ir" class="hidden"><div class="ir-tag stroke"><span>INSTANT REPLAY</span><b id="ir-title"></b><small id="ir-who"></small></div><div class="ir-bar"><i id="ir-bar"></i></div><button class="ir-skip stroke">SKIP ▶</button></div>
 
 <div id="hud-edit" class="hidden">
   <div class="he-bar"><span class="stroke" id="he-label">Drag a button to move it · pick one to resize</span>
@@ -710,6 +717,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
     <button class="tog stroke" data-key="showFps">SHOW FPS<b></b></button>
     <button class="tog stroke" data-key="announcer">ANNOUNCER<b></b></button>
     <button class="tog stroke" data-key="banter">BOT BANTER<b></b></button>
+    <button class="tog stroke" data-key="instantReplay">INSTANT REPLAYS<b></b></button>
     <button class="cyc stroke" id="open-hudedit">EDIT HUD LAYOUT<b>▸</b></button>
   </div>
   <div class="kb">Keyboard: WASD + mouse · Shift sneak · R reload · Q swap · F flash · G frag · H molotov · C smoke · V knife · Z ping · E plant / defuse · B buy · Esc pause</div>

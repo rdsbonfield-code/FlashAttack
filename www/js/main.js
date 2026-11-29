@@ -9,7 +9,7 @@ import { S, saveSettings } from './settings.js';
 import { TUTORIAL } from './tutorial.js';
 import { INV, CATALOG, byId, lookOf, addCoins, owns, buy, equip, saveInv } from './cosmetics.js';
 import { initStore } from './store.js';
-import { Recorder, ReplayPlayer, store as replayStore } from './replay.js';
+import { Recorder, ReplayPlayer, store as replayStore, cutClip } from './replay.js';
 import { SpecHud } from './spectator.js';
 import { buildSummary, showSummary, showHistory } from './postgame.js';
 import { loadMap } from './game.js';
@@ -233,9 +233,11 @@ function onEvent(type, d) {
       { const mp = Math.max(...g.score) === g.cfg.winScore - 1 && g.score[0] !== g.score[1] ? 'Match point. ' : '';
         announce(d.reason === 'defused' ? 'Charge defused. ' + (won ? 'Round won' : 'Round lost') : d.reason === 'exploded' ? (won ? 'Target destroyed' : 'Charge detonated') : (won ? 'Round won' : 'Round lost'), { urgent: true });
         if (mp && !(g.score[0] >= g.cfg.winScore || g.score[1] >= g.cfg.winScore)) setTimeout(() => announce('Match point'), 1600); }
-      won ? sfx.win() : sfx.lose(); break;
+      won ? sfx.win() : sfx.lose();
+      if (S.instantReplay !== false && recorder && !tut && !matchWillEnd(g)) irPending = { at: performance.now() + 1700 };
+      break;
     }
-    case 'matchend': R.banner = null; R.mvp = null; showEnd(); break;
+    case 'matchend': irPending = null; R.banner = null; R.mvp = null; showEnd(); break;
   }
 }
 
@@ -371,6 +373,7 @@ function finishTraining() {
   setTimeout(() => { if (tut && tut.finished) goMenu(); }, 3000);
 }
 function goMenu() {
+  endIR(); irPending = null;
   summaryMode = 'end'; recorder = null;
   if (game && !game.over && !tut) { recordQuit(); if (game.ranked) finishRanked({ won: false, perf: -4 }); if (game.cup) reportMine(false, [game.score[0], Math.max(5, game.score[1])]); } // left a match part-way (a ranked quit is a loss)
   tut = null; setHint(null); killcam = null;
@@ -1033,6 +1036,51 @@ for (const b of $('ht-kind').children) b.addEventListener('click', () => { sfx.c
 $('pf-heat').addEventListener('click', () => { sfx.click(); renderHeat(); $('heat').classList.remove('hidden'); });
 $('ht-back').addEventListener('click', () => { sfx.click(); $('heat').classList.add('hidden'); });
 
+// ---------- instant replay ----------
+// After a round: your multi-kill if you got one, otherwise the kill that ended the round.
+let ir = null, irPending = null;
+function matchWillEnd(g) {
+  const W = g.cfg.winScore, [a, b] = g.score;
+  if (!g.cfg.winScore) return true;
+  if (g.ot) return Math.abs(a - b) >= 2;
+  if (a === W - 1 && b === W - 1 && g.cfg.bomb) return false;
+  return Math.max(a, b) >= W;
+}
+function startIR() {
+  const g = game; if (!g || !recorder) return;
+  const ev = recorder.events;
+  let i0 = ev.length - 1; while (i0 >= 0 && ev[i0][1] !== 'rnd') i0--;
+  const kills = ev.slice(i0 + 1).filter(e => e[1] === 'kill');
+  if (!kills.length) return;
+  const pi = g.ents.indexOf(g.player), mine = kills.filter(e => e[3] === pi && e[2] !== pi && g.ents[e[2]].team !== g.player.team);
+  let t0, t1, title, follow;
+  if (mine.length >= 2) {
+    t0 = mine[0][0] / 100 - 2.5; t1 = mine[mine.length - 1][0] / 100 + 1.3; if (t1 - t0 > 10) t0 = t1 - 10;
+    title = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'ACE!'][Math.min(4, mine.length)]; follow = pi;
+  } else {
+    const k = kills[kills.length - 1]; t0 = k[0] / 100 - 3; t1 = k[0] / 100 + 1.3;
+    follow = k[3] >= 0 ? k[3] : k[2]; title = k[4] === 'knife' ? 'KNIFE KILL' : 'FINAL KILL';
+  }
+  t1 = Math.min(t1, g.time);
+  const rep = { v: 1, header: { ...recorder.header, fires: recorder.fireTable }, frames: recorder.frames, events: ev.filter(e => e[1] !== 'roundend' && e[1] !== 'radio') };
+  const clip = cutClip(rep, t0, t1, title);
+  if (clip.frames.length < 8) return;
+  const rp = new ReplayPlayer(clip, { R, sfx, onBanner: () => {} });
+  rp.camMode = 'player'; rp.follow = Math.max(0, follow); rp.speed = .8;
+  const who = g.ents[rp.follow];
+  ir = { p: rp, btns: !$('btns').classList.contains('hidden') };
+  R.banner = null; R.mvp = null;
+  $('ir-title').textContent = title; $('ir-who').textContent = who ? (who.isPlayer ? 'You' : who.name) : '';
+  $('ir').classList.remove('hidden'); $('btns').classList.add('hidden'); openBuy(false);
+}
+function endIR() {
+  if (!ir) return;
+  const back = ir.btns; ir = null;
+  $('ir').classList.add('hidden'); if (back && game) $('btns').classList.remove('hidden');
+  R.fx.length = 0; R.vis.clear();
+}
+$('ir').addEventListener('click', () => { sfx.click(); endIR(); });
+
 // ---------- weekend cup ----------
 let cupPick = [];
 function openCup() { cupPick = []; renderCup(); $('cup').classList.remove('hidden'); }
@@ -1153,6 +1201,16 @@ function frame(now) {
     R.draw(v, rui, dt);
     rvUiT -= dt; if (rvUiT <= 0) { rvUiT = .1; syncReplayUI(); }
   }
+  else if (game && ir) {
+    // instant replay: the match waits while the clip plays
+    const rp = ir.p;
+    rp.viewArea = { w: R.W / R.scale, h: (R.H - 90) / R.scale, dy: 0 };
+    rp.update(dt);
+    const v = rp.view, D = rp.director;
+    R.draw(v, { replay: true, spectator: true, viewer: null, camTarget: v.player, camPoint: D.point, camZoom: D.zoom, sticks: [], touch: false, safeTop: ui.safeTop, safeLeft: ui.safeLeft, safeRight: ui.safeRight, safeBottom: ui.safeBottom, fps: ui.fps, showFps: false }, dt);
+    $('ir-bar').style.width = Math.min(100, (rp.t - rp.t0) / Math.max(.1, rp.t1 - rp.t0) * 100) + '%';
+    if (rp.t >= rp.t1 || !rp.playing) endIR();
+  }
   else if (game && paused) { /* frozen: keep the last frame on screen */ }
   else if (game) {
     const p = game.player;
@@ -1178,6 +1236,7 @@ function frame(now) {
     for (const id of ['flash', 'frag', 'molly', 'smoke']) $('b-' + id).classList.toggle('aiming', !!(input.nade && input.nade.type === id));
     game.update(dt);
     if (recorder && !game.over) recorder.sample();
+    if (irPending && performance.now() >= irPending.at) { irPending = null; if (game.phase === 'end' && !paused) startIR(); }
     // training: check the current step after the simulation moves on
     if (tut && !tut.finished && TUTORIAL[tut.i] && game) {
       if (tut.wait > 0) { if ((tut.wait -= dt) <= 0) nextStep(); }
