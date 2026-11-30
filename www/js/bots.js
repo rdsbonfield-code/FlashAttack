@@ -81,6 +81,11 @@ const LINES = {
   overtime: ['OVERTIME LET\'S GO', 'Here we go...', 'Sweaty hands', 'No pressure'],
   mateDown: ['nt, I\'ll get him', 'Unlucky, I got this', 'Avenging you'],
   lostRound: ['Next one', 'Unlucky', 'We go again'],
+  ecoWhyEco: ['Save this one, full buy next round', 'Eco round, keep your cash', 'Save up, we go big next round'],
+  ecoWhyForce: ['Spend it all, money\'s no good after this', 'Buy everything, no point saving', 'Force it, cash is useless after this'],
+  ecoWhyFull: ['Full buy, let\'s go', 'Rifles and armour, full buy', 'We\'re rich, full buy'],
+  ecoWhyPartial: ['SMGs and vests this round', 'Light buy, SMGs and armour', 'Half buy, vests and SMGs'],
+  ecoAntiEco: ['They\'re on pistols, SMGs are fine', 'They\'re broke, no need for rifles', 'Eco round for them, SMGs will do'],
 };
 export function line(kind, vars = {}, persona = null) {
   const k = persona && LINES[kind + '_' + persona] && Math.random() < .7 ? kind + '_' + persona : kind;

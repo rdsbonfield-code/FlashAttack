@@ -5,7 +5,7 @@ import { MAPS } from './maps.js';
 import { botThink, resetBot, hear, onArrive } from './ai.js';
 import { resetKnow, stepKnow, share, forget, track, STEP_HEAR } from './knowledge.js';
 import { winChance } from './odds.js';
-import { DEF_SLOTS, recommendEco, autoTactic, tally } from './strategy.js';
+import { DEF_SLOTS, recommendEco, enemyEco, autoTactic, tally } from './strategy.js';
 import { randomLook } from './cosmetics.js';
 import { PERSONA_IDS, where, line } from './bots.js';
 import { MODES, ARMS, giveLoadout, roamPoints, respawnSpot } from './modes.js';
@@ -330,6 +330,8 @@ export class Game {
   }
   resolveVotes() {
     this.phase = 'buy'; this.timer = RULES.buyTime; // buying needs the buy phase open
+    // what each team thinks the other is doing: enemyEcoGuess[t] is team t's read of its opponent (see strategy.js enemyEco)
+    this.enemyEcoGuess = [enemyEco(this, 0), enemyEco(this, 1)];
     for (const team of [0, 1]) {
       const role = this.role({ team }), humans = this.ents.some(o => o.isPlayer && o.team === team);
       // a bot team remembers how its last round went on this side
@@ -339,8 +341,13 @@ export class Game {
       let tac = humans ? tally(this.voteCounts(team, 'tac'), auto) : this.readHuman(team, auto);
       if (this.cfg.oneSite) { const only = Object.keys(SITES)[0]; tac = role === 'atk' ? 'push' + only : 'all' + only; }
       this.teamPlan[team] = { eco, tac };
-      for (const e of this.ents) if (e.team === team && !e.isPlayer) this.botBuy(e, eco);
+      const bots = this.ents.filter(e => e.team === team && !e.isPlayer);
+      for (const e of bots) this.botBuy(e, eco, 'gun');
+      this.botGifts(team, eco); // (after the guns, before the vests and grenades eat the givers' money)
+      for (const e of bots) this.botBuy(e, eco, 'rest');
       this.teamDrops(team, eco);
+      this.teamGear(team, eco);
+      if (humans) this.explainBuy(team, eco);
       role === 'atk' ? this.applyAttack(team, tac) : this.applyDefense(team, tac);
       if (role === 'def' && eco !== 'eco') this.teamKits(team); // (not on a save round)
     }
@@ -412,6 +419,41 @@ export class Game {
       if (b.money >= ITEMS.kit.price + 200 && this.buy(b, 'kit')) have++; // (keep a little back)
     }
   }
+  // how many teammates (not counting e) already have a main gun / grenade of this kind
+  teamOwns(e, id) { return this.ents.filter(o => o !== e && o.team === e.team && (o.slots[0] && o.slots[0].id === id || o[id] > 0)).length; }
+  // bot-to-bot drops: on a full or force call the richest bot buys a gun for a teammate bot that still has no main
+  // gun (Lancer, else Triad, else Buzzer), as long as it keeps $650 for itself. One gift per receiver.
+  botGifts(team, eco) {
+    if (eco !== 'full' && eco !== 'force') return;
+    const bots = this.ents.filter(o => o.team === team && o.ai && !o.isPlayer && o.alive);
+    for (const r of bots.filter(o => !o.slots[0]).sort((a, b) => a.money - b.money)) {
+      const giver = bots.filter(b => b !== r && b.money >= WEAPONS.buzzer.price + 650).sort((a, b) => b.money - a.money)[0];
+      if (!giver) break;
+      for (const id of ['lancer', 'triad', 'buzzer']) {
+        if (giver.money - WEAPONS[id].price < 650 || !this.buyFor(giver, r, id, true)) continue;
+        this.say(giver, 'gave', { gun: WEAPONS[id].name }, { force: true, delay: .4 });
+        this.say(r, 'thanks', {}, { force: true, delay: 1 });
+        break;
+      }
+    }
+  }
+  // team-level gear pass after the individual buys: every bot on a full buy has a flash if it can pay, the support
+  // has a smoke (the shop caps smokes at 1 per player), no team ends up with more than 2 molotovs
+  teamGear(team, eco) {
+    if (eco !== 'full') return;
+    const bots = this.ents.filter(o => o.team === team && o.ai && !o.isPlayer && o.alive);
+    for (const b of bots) if (b.money >= ITEMS.flash.price && b.flash < 1) this.buy(b, 'flash');
+    for (const b of bots) if (b.persona === 'support' && b.smoke < 1) this.buy(b, 'smoke');
+  }
+  // one bot on a team with a human says why the team is buying what it is buying
+  explainBuy(team, eco) {
+    if (this.round === 1 || this.round === this.cfg.swapAfter + 1) return; // pistol rounds explain themselves
+    const m = this.mate({ team });
+    if (!m) return;
+    const foe = this.enemyEcoGuess[team];
+    const anti = foe === 'eco' && (eco === 'partial' || (eco === 'full' && random() < .4));
+    this.say(m, anti ? 'ecoAntiEco' : { eco: 'ecoWhyEco', force: 'ecoWhyForce', full: 'ecoWhyFull', partial: 'ecoWhyPartial' }[eco], {}, { delay: .3, force: true });
+  }
   // teammates sort out guns for each other
   teamDrops(team, eco) {
     if (eco === 'eco') return;
@@ -470,9 +512,19 @@ export class Game {
     if (e.isPlayer) this.emit('buy', { id });
     return true;
   }
-  botBuy(e, eco = 'full') {
-    if (eco === 'eco') return; // saving up
+  // part: undefined = the whole buy; 'gun' = just the main gun (so bots can gift each other before spending on the
+  // rest); 'rest' = everything after the gun. resolveVotes runs 'gun', botGifts, then 'rest'.
+  botBuy(e, eco = 'full', part) {
+    const gunPart = part !== 'rest', restPart = part !== 'gun';
+    const foe = this.enemyEcoGuess ? this.enemyEcoGuess[e.team] : 'full';
+    if (eco === 'eco') {
+      if (part === 'rest') return;
+      // stacked eco: against a full buy we still save for next round's full buy (3700), but spend any $500+ above that on a Whisper
+      if (foe === 'full' && this.round !== 1 && this.round !== this.cfg.swapAfter + 1 && e.money - 3700 >= WEAPONS.whisper.price) this.buy(e, 'whisper');
+      return;
+    }
     if (this.round === 1 || this.round === this.cfg.swapAfter + 1) {
+      if (part === 'rest') return;
       // pistol round ($800): each play style spends it its own way
       const atk = this.role(e) === 'atk';
       const kit = e.persona === 'anchor' || e.persona === 'sniper' ? ['vest'] : e.persona === 'lurker' ? ['whisper', 'flash']
@@ -482,28 +534,33 @@ export class Game {
     }
     if (eco === 'force') {
       // everything on the table: the best gun this money buys, then armour, then whatever's left
-      if (!e.slots[0]) for (const w of ['lancer', 'triad', 'thumper', 'buzzer']) if (this.buy(e, w)) break;
+      if (gunPart && !e.slots[0]) for (const w of ['lancer', 'triad', 'thumper', 'buzzer']) if (this.buy(e, w)) break;
+      if (!restPart) return;
       if (!e.slots[0] && e.money >= 500) this.buy(e, 'whisper');
       this.buy(e, 'vest');
       for (const it of ['flash', 'frag', 'smoke', 'flash']) this.buy(e, it);
       return;
     }
-    if (!e.slots[0]) {
+    if (gunPart && !e.slots[0]) {
       const m = e.money;
       const smg = ['buzzer', 'thumper', 'buzzer'];
-      const r = random();
-      const opts = eco === 'partial' ? (m >= 2150 ? smg : [])
-        : e.persona === 'sniper' && m >= 4700 && r < .8 ? ['longshot'] : e.persona === 'entry' && m >= 3350 ? ['lancer', 'triad', 'lancer']
-        : m >= 4850 && r < .2 ? ['longshot'] : m >= 4350 && r < .3 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
+      const r = random(), r2 = random();
+      // at most one Longshot per team; against a team on an eco, non-snipers go for cheap kill-reward guns half the time
+      const ls = !this.teamOwns(e, 'longshot'), cheap = foe === 'eco' && e.persona !== 'sniper' && r2 < .5 && m >= 1500;
+      const opts = cheap ? ['buzzer', 'thumper'] : eco === 'partial' ? (m >= 2150 ? smg : [])
+        : e.persona === 'sniper' && ls && m >= 4700 && r < .8 ? ['longshot'] : e.persona === 'entry' && m >= 3350 ? ['lancer', 'triad', 'lancer']
+        : ls && m >= 4850 && r < .2 ? ['longshot'] : m >= 4350 && r < .3 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
       if (opts.length) this.buy(e, pick(opts));
     }
+    if (!restPart) return;
     this.buy(e, 'vest');
     if (eco === 'partial') { if (random() < .4) this.buy(e, 'flash'); return; }
-    if (e.persona === 'support') { for (const it of ['flash', 'smoke', 'flash', 'molly']) this.buy(e, it); }
-    if (e.persona === 'anchor') { this.buy(e, 'kit'); this.buy(e, 'molly'); }
+    const molly = () => { if (this.teamOwns(e, 'molly') < 2) this.buy(e, 'molly'); }; // team cap: 2 molotovs
+    if (e.persona === 'support') { for (const it of ['flash', 'smoke', 'flash']) this.buy(e, it); molly(); }
+    if (e.persona === 'anchor') { this.buy(e, 'kit'); molly(); }
     if (random() < .6) this.buy(e, 'flash');
     if (random() < .4) this.buy(e, 'frag');
-    if (random() < .35) this.buy(e, 'molly');
+    if (random() < .35) molly();
     if (random() < .45) this.buy(e, 'smoke');
     if (random() < .5) this.buy(e, 'kit');
   }
