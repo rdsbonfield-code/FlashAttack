@@ -48,13 +48,18 @@ for k in sorted(os.listdir(adir)) if os.path.isdir(adir) else []:
         # the shooting pose is generated for the right-hand directions only and mirrored for the left (always matches;
         # straight down borrows south-east and the game picks the mirrored one when aiming down-left)
         SRC_DIR = {'south': 'south-east', 'south-west': '~south-east', 'west': '~east', 'north-west': '~north-east'} if key == 'shoot' else {}
+        # left-facing directions that weren't made are mirrors of the right-facing ones; a missing south borrows south-east
+        if folder:
+            for d_, m_ in (('west', '~east'), ('south-west', '~south-east'), ('north-west', '~north-east'), ('south', 'south-east')):
+                if not os.path.isdir(os.path.join(base_dir, 'animations', folder, d_)): SRC_DIR.setdefault(d_, m_)
+                elif d_ in SRC_DIR and key == 'shoot' and d_ == 'south': SRC_DIR.pop(d_)
         for d in DIRS:
             sd = SRC_DIR.get(d, d); flip = sd.startswith('~'); sd = sd.lstrip('~')
             p = os.path.join(base, 'animations', folder, sd); fr = sorted(os.listdir(p)) if os.path.isdir(p) else []
             fb.append([(os.path.join(p, f), flip) for f in fr] or [(os.path.join(base, 'rotations', d + '.png'), False)])
         meta[key] = {'row': len(rows), 'n': max(len(f) for f in fb), 'real': any(os.path.isdir(os.path.join(base, 'animations', folder, d)) for d in DIRS)}
         rows += fb
-    S = 48; cols = max(len(r) for r in rows); atlas = Image.new('RGBA', (cols * S, len(rows) * S))
+    S = Image.open(rows[0][0][0]).size[0]; cols = max(len(r) for r in rows); atlas = Image.new('RGBA', (cols * S, len(rows) * S))   # 48 or 64 px cells
     for y, r in enumerate(rows):
         for x in range(cols):
             f, flip = r[x % len(r)]; im = Image.open(f).convert('RGBA')
@@ -68,6 +73,11 @@ def build(base_dir, anims, out_name):
     rows = []; meta = {}
     for key, folder in anims.items():
         SRC_DIR = {'south': 'south-east', 'south-west': '~south-east', 'west': '~east', 'north-west': '~north-east'} if key == 'shoot' else {}
+        # left-facing directions that weren't made are mirrors of the right-facing ones; a missing south borrows south-east
+        if folder:
+            for d_, m_ in (('west', '~east'), ('south-west', '~south-east'), ('north-west', '~north-east'), ('south', 'south-east')):
+                if not os.path.isdir(os.path.join(base_dir, 'animations', folder, d_)): SRC_DIR.setdefault(d_, m_)
+                elif d_ in SRC_DIR and key == 'shoot' and d_ == 'south': SRC_DIR.pop(d_)
         fb = []
         for d in DIRS:
             sd = SRC_DIR.get(d, d); flip = sd.startswith('~'); sd = sd.lstrip('~')
@@ -76,7 +86,7 @@ def build(base_dir, anims, out_name):
             fb.append([(os.path.join(p, f), flip) for f in fr] or [(os.path.join(base_dir, 'rotations', d + '.png'), False)])
         meta[key] = {'row': len(rows), 'n': max(len(f) for f in fb), 'real': bool(folder) and any(os.path.isdir(os.path.join(base_dir, 'animations', folder, d)) for d in DIRS)}
         rows += fb
-    S = 48; cols = max(len(r) for r in rows); atlas = Image.new('RGBA', (cols * S, len(rows) * S))
+    S = Image.open(rows[0][0][0]).size[0]; cols = max(len(r) for r in rows); atlas = Image.new('RGBA', (cols * S, len(rows) * S))   # 48 or 64 px cells
     for y, r in enumerate(rows):
         for x in range(cols):
             f, flip = r[x % len(r)]; im = Image.open(f).convert('RGBA')
@@ -102,7 +112,7 @@ for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
 # finished skins (one character, a set per gun, finished in the PixelLab workbench): SRC/hand/<skin>/<gun>/ with the
 # matching gun-pixel masks in SRC/hand_mask/<skin>/<gun>/ (same layout) for gun skins and the firing flash
 GUN_IDS = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot']
-HELD = {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot', 'crouch': 'crouching', 'death': 'falling_backward', 'throw': 'throw_object'}
+HELD = {'idle': 'idle', 'walk': 'walk_armed', 'shoot': 'shoot', 'crouch': 'crouch', 'death': 'death', 'throw': 'throw'}
 hdir = os.path.join(SRC, 'hand')
 for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
     root = os.path.join(hdir, sk); parts = {}
