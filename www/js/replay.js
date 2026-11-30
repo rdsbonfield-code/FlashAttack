@@ -29,7 +29,7 @@ export class Recorder {
     const g = game;
     this.header = {
       map: g.map.id, mapName: g.map.name, difficulty: g.difficulty, playerIdx: g.ents.indexOf(g.player), mode: g.mode, cfg: g.cfg, sites: Object.keys(SITES), duelGun: g.duelGun || null, teamNames: g.teamNames || null,
-      ents: g.ents.map(e => ({ id: e.id, name: e.name, team: e.team, isPlayer: e.isPlayer, persona: e.persona || null, skin: e.skin, suit: e.suit, wrap: e.wrap, fx: e.fx, gunSkins: e.gunSkins || {} })),
+      ents: g.ents.map(e => ({ id: e.id, name: e.name, team: e.team, isPlayer: e.isPlayer, persona: e.persona || null, char: e.char, skin: e.skin, suit: e.suit, wrap: e.wrap, fx: e.fx, gunSkins: e.gunSkins || {} })),
     };
     const orig = g.emit;
     g.emit = (t, d) => { try { this.event(t, d); } catch (err) { /* never let recording break the match */ } return orig(t, d); };

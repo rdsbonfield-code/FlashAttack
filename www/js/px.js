@@ -151,3 +151,50 @@ export function muzzleOf(fr) {
   for (let y = 0; y < fr.s; y++) for (let x = 0; x < fr.s; x++) if (md.d[((fr.sy + y) * md.w + fr.sx + x) * 4 + 3]) { const v = x * dx + y * dy; if (v > best) { best = v; bx = x; by = y; } }
   const r = [bx, by]; muzzles.set(key, r); return r;
 }
+
+// ---------------- character skins ----------------
+// Atlases load only when someone in the match wears that skin with that gun. Each is baked once per team: the magenta
+// key parts become the team colour (keeping their shading) and the lime gun becomes gunmetal, with a mask kept for tints.
+const TEAMCOL = [[58, 168, 255], [255, 77, 106]];
+const skinFiles = new Map(); // file -> { img, baked: [blue, red], gun, head, loading }
+function bakeSkin(rec, team) {
+  const img = rec.img, c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const k = c.getContext('2d');
+  k.drawImage(img, 0, 0); const d = k.getImageData(0, 0, c.width, c.height), a = d.data, [tr, tg, tb] = TEAMCOL[team];
+  let md = null, gm = null;
+  if (!rec.gun) { gm = document.createElement('canvas'); gm.width = c.width; gm.height = c.height; md = gm.getContext('2d').createImageData(c.width, c.height); }
+  for (let i = 0; i < a.length; i += 4) {
+    if (!a[i + 3]) continue; const r = a[i], g = a[i + 1], b = a[i + 2], lum = r * .3 + g * .59 + b * .11;
+    if (r > g + 40 && b > g + 20 && r > 70) { const s = Math.min(1.25, lum / 120 + .25); a[i] = Math.min(255, tr * s); a[i + 1] = Math.min(255, tg * s); a[i + 2] = Math.min(255, tb * s); }
+    else if (g > 80 && g > r * 1.15 && g > b * 1.35) { const v = Math.min(255, lum * .62); a[i] = v; a[i + 1] = v; a[i + 2] = Math.min(255, v * 1.12 + 10); if (md) md.data[i] = md.data[i + 1] = md.data[i + 2] = md.data[i + 3] = 255; }
+  }
+  k.putImageData(d, 0, 0);
+  if (gm) { gm.getContext('2d').putImageData(md, 0, 0); rec.gun = gm; PX.gunMask[rec.file] = gm; }
+  if (!rec.head) { rec.head = headAnchors(c, 48); PX.head[rec.file] = rec.head; PX.img[rec.file] = c; }
+  return c;
+}
+function skinAtlas(file, team) {
+  let rec = skinFiles.get(file);
+  if (!rec) {
+    rec = { file, img: null, baked: [null, null], gun: null, head: null }; skinFiles.set(file, rec);
+    load('assets/px/' + file + '?v=' + (PX.pack.v || '')).then(img => { rec.img = img; }).catch(() => { rec.failed = true; });
+    return null;
+  }
+  if (!rec.img) return null;
+  return rec.baked[team] || (rec.baked[team] = bakeSkin(rec, team));
+}
+export function hasSkin(sk) { return !!(PX.pack && PX.pack.skins && PX.pack.skins[sk]); }
+// a frame of a skin: part 'base' (unarmed anims) or a weapon id. null while it loads, or if that art doesn't exist.
+export function skinFrame(sk, part, team, ang, anim, f) {
+  const s = PX.pack && PX.pack.skins && PX.pack.skins[sk], p = s && s.parts[part]; if (!p) return null;
+  const m = p.anims[anim]; if (!m || (!m.real && anim !== 'idle')) return null;
+  const img = skinAtlas(p.file, team); if (!img) return null;
+  let dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
+  if (anim === 'shoot' && dir === 2 && Math.cos(ang) < 0) dir = 3;
+  const col = Math.floor(f) % m.n, row = m.row + dir, rec = skinFiles.get(p.file);
+  return { skin: true, n: m.n, file: p.file, img, gun: part === 'base' ? null : rec.gun, head: headAt(p.file, p.size, col, row), s: p.size, sx: col * p.size, sy: row * p.size, dir };
+}
+// start loading a skin's art ahead of time (the match's characters, the menu preview)
+export function warmSkin(sk, parts, teams = [0, 1]) {
+  const s = PX.pack && PX.pack.skins && PX.pack.skins[sk]; if (!s) return;
+  for (const part of parts) { const p = s.parts[part]; if (p) for (const t of teams) skinAtlas(p.file, t); }
+}

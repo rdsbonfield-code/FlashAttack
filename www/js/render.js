@@ -4,7 +4,7 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
-import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf } from './px.js';
+import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -334,10 +334,17 @@ export class Renderer {
     // held weapons: the gun is part of the armed sprites; planting, throwing and the unarmed fallback use the plain ones
     // firing: the aiming pose (gun raised along the facing), played through on each shot and held briefly after the last one
     const since = this.lastShot.has(e) ? this.t - this.lastShot.get(e) : 9;
-    let af = null;
-    if (since < .5 && (anim === 'idle' || anim === 'walk' || anim === 'sneak')) { const sf = armedFrame(e.team, wid, e.ang, 'shoot', 0, true); if (sf) af = armedFrame(e.team, wid, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (sf.n - 1) : 1, true); }
-    if (!af) af = (anim === 'idle' || anim === 'walk' || anim === 'sneak') && armedFrame(e.team, wid, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
-    const fr = af || trooperFrame(e.team, e.ang, anim, f), size = fr.s * S, oy = -10;
+    let af = null, sf0 = null;
+    const sk = hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null, held = anim === 'idle' || anim === 'walk' || anim === 'sneak';
+    if (sk) {
+      // character skin: the same character in every pose; falls back to the older art while its sprites load
+      if (since < .5 && held) { const t0 = skinFrame(sk, wid, e.team, e.ang, 'shoot', 0); if (t0) af = skinFrame(sk, wid, e.team, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (t0.n - 1) : 1); }
+      if (!af && held) af = skinFrame(sk, wid, e.team, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
+      if (!held) sf0 = skinFrame(sk, 'base', e.team, e.ang, anim, f);
+    }
+    if (!af && !sf0 && since < .5 && held) { const sf = armedFrame(e.team, wid, e.ang, 'shoot', 0, true); if (sf) af = armedFrame(e.team, wid, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (sf.n - 1) : 1, true); }
+    if (!af && !sf0) af = held && armedFrame(e.team, wid, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
+    const fr = af || sf0 || trooperFrame(e.team, e.ang, anim, f), size = fr.s * S, oy = -10;
     c.save(); c.translate(e.x, e.y); c.globalAlpha = alpha; c.imageSmoothingEnabled = false;
     // shadow and rings on the ground at the boots (the sprite's feet sit ~36 units below the trooper's centre), under the sprite
     const fy = 35;
@@ -357,7 +364,7 @@ export class Renderer {
     const key = 'gun_' + wid, GS = 1.3, fa = fr.dir * Math.PI / 4;
     let da = e.ang - fa; da = Math.atan2(Math.sin(da), Math.cos(da));
     const ga = fa + Math.max(-.4, Math.min(.4, da)), hx = Math.cos(fa) * 13, hy = oy + 21 + Math.sin(fa) * 7;
-    const hasArmed = !!armedFrame(e.team, wid, 0, 'idle', 0);
+    const hasArmed = !!sk || !!armedFrame(e.team, wid, 0, 'idle', 0);
     const gun = () => {
       if (anim === 'throw' || hasArmed) return; // held-gun art: the gun is in the sprite (or put away while planting) // that hand is busy with the grenade
       const cv = gunCanvas(key, (e.gunSkins && e.gunSkins[wid]) || e.wrap, (k, id, x, y, len) => { const o = this.c; this.c = k; this.wrapFill(id, x, y, len); this.c = o; });
@@ -368,9 +375,9 @@ export class Renderer {
     const away = fr.dir >= 5 && fr.dir <= 7;
     if (af) {} else if (away) gun();
     c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
-    if (e.suit && e.suit !== 'none') this.suitOver(fr, e, size, oy, alpha);
+    if (e.suit && e.suit !== 'none' && fr.mask) this.suitOver(fr, e, size, oy, alpha);
     if (af) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha, e.recoil || 0);
-    if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
+    if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white || this.whiteOf(fr), fr.white ? fr.sx : 0, fr.white ? fr.sy : 0, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
     if (!af && !away) gun();
     // hats sit on the helmet
     if (e.skin && e.skin !== 'none') { const hx = (fr.head[0] - fr.s / 2) * S, hy = (fr.head[1] - fr.s / 2) * S + oy + 9; c.save(); c.translate(hx, hy); c.rotate(e.ang); c.scale(.72, .72); this.skin(e.skin, alpha); c.restore(); }
@@ -397,6 +404,11 @@ export class Renderer {
     k.globalCompositeOperation = 'source-in'; k.fillStyle = pats[key]; k.fillRect(0, 0, fr.s, fr.s);
     const c = this.c; c.globalAlpha = alpha * .6; c.drawImage(sc, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha;
   }
+  // a white silhouette of one frame (hit flash) for art without a prebuilt one
+  whiteOf(fr) {
+    const sc = this.whiteScratch || (this.whiteScratch = document.createElement('canvas')); sc.width = sc.height = fr.s;
+    const k = sc.getContext('2d'); k.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s); k.globalCompositeOperation = 'source-in'; k.fillStyle = '#fff'; k.fillRect(0, 0, fr.s, fr.s); return sc;
+  }
   // colour the held gun: each weapon's accent colour, or the player's gun skin
   gunOver(fr, wid, wrap, size, oy, alpha, flash = 0) {
     const sc = this.gunScratch || (this.gunScratch = document.createElement('canvas')); sc.width = sc.height = fr.s;
@@ -419,16 +431,17 @@ export class Renderer {
     return { x: e.x + (mx - l.fr.s / 2) * l.S, y: e.y + (my - l.fr.s / 2) * l.S + l.oy, a: fa + Math.max(-.4, Math.min(.4, Math.atan2(Math.sin(e.ang - fa), Math.cos(e.ang - fa)))) };
   }
   thrown(e) { this.thr.set(e, this.t); }
-  body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t }); }
+  body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t, sk: hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null }); }
   drawBodies(g) {
     const c = this.c; c.imageSmoothingEnabled = false;
     this.bodies = this.bodies.filter(b => !b.e.alive);
     for (const b of this.bodies) {
       if (b.e.alive) continue;
       const S = 2.3, real = hasAnim(b.team, 'death'), n = real ? animLen(b.team, 'death') : 1, f = Math.min(n - 1, (this.t - b.t0) * 12);
-      const fr = trooperFrame(b.team, b.ang, real ? 'death' : 'idle', f), size = fr.s * S;
+      const sfr = b.sk && skinFrame(b.sk, 'base', b.team, b.ang, 'death', Math.min(6, (this.t - b.t0) * 12));
+      const fr = sfr || trooperFrame(b.team, b.ang, real ? 'death' : 'idle', f), size = fr.s * S;
       c.save(); c.translate(b.x, b.y); c.globalAlpha = .9;
-      if (!real) { c.rotate(Math.PI / 2); c.globalAlpha = .6; }
+      if (!real && !sfr) { c.rotate(Math.PI / 2); c.globalAlpha = .6; }
       c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 - 10, size, size);
       c.restore();
     }
@@ -619,7 +632,7 @@ export class Renderer {
     const old = this.c; this.c = canvas.getContext('2d');
     const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
     c.translate(canvas.width / 2, canvas.height / 2 + (this.pxOn ? canvas.height * .06 : 0)); const k0 = canvas.width / (this.pxOn ? 128 : 118); c.scale(k0, k0); // room for the gun as it turns
-    const e = { x: 0, y: 0, ang, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, team, skin: look.hat, suit: look.suit, wrap: look.wrap, gunSkins: look.guns || {}, slots: [{ id: wid }], cur: 0 };
+    const e = { x: 0, y: 0, ang, vx: 0, vy: 0, walk: 0, recoil: 0, hitT: 0, team, char: look.char, skin: look.hat, suit: look.suit, wrap: look.wrap, gunSkins: look.guns || {}, slots: [{ id: wid }], cur: 0 };
     this.trooper(e, { bomb: {} }, 1, true, true);
     this.c = old;
   }

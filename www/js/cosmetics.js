@@ -9,6 +9,7 @@ export const RARITY = {
 };
 
 export const CATS = [
+  // { id: 'char', name: 'CHARACTERS' },  // shown once character skins have their art
   { id: 'hat',  name: 'HATS' },
   { id: 'suit', name: 'SUITS' },
   { id: 'wrap', name: 'WRAPS' },
@@ -21,6 +22,9 @@ const GUN = { pip: 'Pip', whisper: 'Whisper', buzzer: 'Buzzer', thumper: 'Thumpe
 // key = what the renderer draws for this item
 const I = (cat, key, name, rarity, price) => ({ id: `${cat}_${key}`, cat, key, name, rarity, price });
 export const CATALOG = [
+  // characters: a whole different fighter (own art for every gun and animation); team colours stay red / blue
+  I('char', 'trooper', 'Trooper', 'common', 0),
+
   I('hat', 'none', 'No Hat', 'common', 0),
   I('hat', 'cap', 'Ball Cap', 'common', 300),
   I('hat', 'bandana', 'Bandana', 'common', 300),
@@ -85,7 +89,7 @@ export const CATALOG = [
   ]),
 ];
 export const byId = id => CATALOG.find(i => i.id === id);
-const DEFAULT_EQUIP = { hat: 'hat_none', suit: 'suit_none', wrap: 'wrap_none', fx: 'fx_pop' };
+const DEFAULT_EQUIP = { char: 'char_trooper', hat: 'hat_none', suit: 'suit_none', wrap: 'wrap_none', fx: 'fx_pop' };
 
 const KEY = 'flashattack.inventory.v1';
 export let INV = { coins: 1500, owned: Object.values(DEFAULT_EQUIP), equipped: { ...DEFAULT_EQUIP, guns: {} }, fresh: true };
@@ -93,6 +97,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
   if (saved) INV = { ...INV, ...saved, fresh: false, equipped: { ...DEFAULT_EQUIP, guns: {}, ...saved.equipped } };
 } catch (e) { /* storage unavailable: start fresh */ }
+if (!INV.owned.includes('char_trooper')) INV.owned.push('char_trooper');
 export function saveInv() { try { localStorage.setItem(KEY, JSON.stringify({ coins: INV.coins, owned: INV.owned, equipped: INV.equipped })); } catch (e) { /* storage unavailable */ } }
 
 export const owns = id => INV.owned.includes(id);
@@ -116,7 +121,7 @@ export const isEquipped = it => it.cat === 'gun' ? INV.equipped.guns[it.weapon] 
 export function lookOf(equipped = INV.equipped) {
   const k = cat => (byId(equipped[cat]) || byId(DEFAULT_EQUIP[cat])).key;
   const guns = {}; for (const [w, id] of Object.entries(equipped.guns || {})) { const it = byId(id); if (it) guns[w] = it.key; }
-  return { hat: k('hat'), suit: k('suit'), wrap: k('wrap'), fx: k('fx'), guns };
+  return { char: k('char'), hat: k('hat'), suit: k('suit'), wrap: k('wrap'), fx: k('fx'), guns };
 }
 // bots dress up at random, mostly in cheaper stuff
 export function randomLook() {
@@ -127,7 +132,7 @@ export function randomLook() {
     return weighted[(Math.random() * weighted.length) | 0].key;
   };
   const guns = {}; for (const it of CATALOG) if (it.cat === 'gun' && !it.unlock && !guns[it.weapon] && Math.random() < .07) guns[it.weapon] = it.key;
-  return { hat: pickCat('hat'), suit: pickCat('suit'), wrap: pickCat('wrap'), fx: pickCat('fx'), guns };
+  return { char: pickCat('char'), hat: pickCat('hat'), suit: pickCat('suit'), wrap: pickCat('wrap'), fx: pickCat('fx'), guns };
 }
 
 // Daily shop: 4 featured items at 30% off, the same for everyone on the same day

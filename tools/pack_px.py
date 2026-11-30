@@ -7,6 +7,13 @@ pack = {'chars': {}, 'items': {}, 'tiles': {}}
 DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']  # index = angle / 45deg
 ANIMS = {'idle': 'breathing_idle', 'walk': 'walking', 'crouch': 'crouching', 'death': 'falling_backward', 'sneak': 'walking_while_crouched', 'throw': 'throw_object'}
 
+def paste_centered(atlas, im, x, y, S):
+    # some clips (the firing ones) come back on a bigger canvas at the same scale: centre them in the cell, don't crop the corner
+    if im.size != (S, S):
+        ox, oy = (im.width - S) // 2, (im.height - S) // 2
+        im = im.crop((ox, oy, ox + S, oy + S))
+    atlas.paste(im, (x, y))
+
 def trim(im):
     bb = im.getbbox(); return im.crop(bb) if bb else im
 
@@ -51,9 +58,46 @@ for k in sorted(os.listdir(adir)) if os.path.isdir(adir) else []:
     for y, r in enumerate(rows):
         for x in range(cols):
             f, flip = r[x % len(r)]; im = Image.open(f).convert('RGBA')
-            atlas.paste(im.transpose(Image.FLIP_LEFT_RIGHT) if flip else im, (x * S, y * S))
+            paste_centered(atlas, im.transpose(Image.FLIP_LEFT_RIGHT) if flip else im, x * S, y * S, S)
     atlas.save(os.path.join(DST, f'armed_{k}.png'), optimize=True)
     team, gun = k.split('_'); pack['armed'].setdefault(team, {})[gun] = {'file': f'armed_{k}.png', 'size': S, 'anims': meta}
+
+# ---- character skins: one atlas per (skin, part). part 'base' = unarmed (idle pose, crouch, death, throw);
+# each weapon part = that skin holding that gun (idle, walk, shoot). Team colours and the gun are key colours the game paints.
+def build(base_dir, anims, out_name):
+    rows = []; meta = {}
+    for key, folder in anims.items():
+        SRC_DIR = {'south': 'south-east', 'south-west': '~south-east', 'west': '~east', 'north-west': '~north-east'} if key == 'shoot' else {}
+        fb = []
+        for d in DIRS:
+            sd = SRC_DIR.get(d, d); flip = sd.startswith('~'); sd = sd.lstrip('~')
+            p = os.path.join(base_dir, 'animations', folder, sd) if folder else ''
+            fr = sorted(os.listdir(p)) if p and os.path.isdir(p) else []
+            fb.append([(os.path.join(p, f), flip) for f in fr] or [(os.path.join(base_dir, 'rotations', d + '.png'), False)])
+        meta[key] = {'row': len(rows), 'n': max(len(f) for f in fb), 'real': bool(folder) and any(os.path.isdir(os.path.join(base_dir, 'animations', folder, d)) for d in DIRS)}
+        rows += fb
+    S = 48; cols = max(len(r) for r in rows); atlas = Image.new('RGBA', (cols * S, len(rows) * S))
+    for y, r in enumerate(rows):
+        for x in range(cols):
+            f, flip = r[x % len(r)]; im = Image.open(f).convert('RGBA')
+            paste_centered(atlas, im.transpose(Image.FLIP_LEFT_RIGHT) if flip else im, x * S, y * S, S)
+    atlas.save(os.path.join(DST, out_name), optimize=True)
+    return {'file': out_name, 'size': S, 'anims': meta}
+
+pack['skins'] = {}
+sdir = os.path.join(SRC, 'skins')
+for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
+    # every download of a character group holds all its states; use the fullest one
+    cands = [os.path.join(sdir, sk, d) for d in os.listdir(os.path.join(sdir, sk)) if os.path.isdir(os.path.join(sdir, sk, d))]
+    if not cands: continue
+    root = max(cands, key=lambda d: len(os.listdir(d)))
+    parts = {}
+    if os.path.isdir(os.path.join(root, 'Idle')):
+        parts['base'] = build(os.path.join(root, 'Idle'), {'idle': None, 'crouch': 'crouching', 'death': 'falling_backward', 'throw': 'throw_object'}, f'skin_{sk}_base.png')
+    for w in ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot']:
+        if os.path.isdir(os.path.join(root, w, 'rotations')):
+            parts[w] = build(os.path.join(root, w), {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot'}, f'skin_{sk}_{w}.png')
+    if 'base' in parts: pack['skins'][sk] = {'parts': parts}
 
 # ---- items: trimmed single sprites
 ITEMS = {'gun_pip': 'gun_pip_1', 'gun_whisper': 'gun_whisper_0', 'gun_buzzer': 'gun_buzzer_1', 'gun_thumper': 'gun_thumper_1',
