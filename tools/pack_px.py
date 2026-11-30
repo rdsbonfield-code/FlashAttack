@@ -100,7 +100,7 @@ for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
     if 'base' in parts: pack['skins'][sk] = {'parts': parts}
 
 # hand-drawn skins (traced and finished in the PixelLab workbench): SRC/hand/<skin>/<base|pistol|smg|rifle|shotgun|sniper|heavy>
-POSE = {'pip': 'pistol', 'whisper': 'pistol', 'buzzer': 'smg', 'thumper': 'shotgun', 'triad': 'rifle', 'lancer': 'rifle', 'hammer': 'heavy', 'longshot': 'sniper'}
+POSE = {'pip': 'pistol', 'whisper': 'whisper', 'buzzer': 'smg', 'thumper': 'shotgun', 'triad': 'triad', 'lancer': 'rifle', 'hammer': 'heavy', 'longshot': 'sniper'}
 hdir = os.path.join(SRC, 'hand')
 for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
     root = os.path.join(hdir, sk); parts = {}; built = {}
