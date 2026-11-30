@@ -127,7 +127,7 @@ export function lookOf(equipped = INV.equipped) {
 export function randomLook() {
   const pickCat = cat => {
     const items = CATALOG.filter(i => i.cat === cat && !i.unlock);
-    if (Math.random() < (cat === 'hat' ? .3 : .5)) return items[0].key;
+    if (items.length < 2 || Math.random() < (cat === 'hat' ? .3 : .5)) return items[0].key;
     const weighted = items.slice(1).flatMap(i => Array(i.rarity === 'common' ? 4 : i.rarity === 'rare' ? 3 : i.rarity === 'epic' ? 2 : 1).fill(i));
     return weighted[(Math.random() * weighted.length) | 0].key;
   };

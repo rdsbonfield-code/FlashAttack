@@ -99,6 +99,20 @@ for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
             parts[w] = build(os.path.join(root, w), {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot'}, f'skin_{sk}_{w}.png')
     if 'base' in parts: pack['skins'][sk] = {'parts': parts}
 
+# hand-drawn skins (traced and finished in the PixelLab workbench): SRC/hand/<skin>/<base|pistol|smg|rifle|shotgun|sniper|heavy>
+POSE = {'pip': 'pistol', 'whisper': 'pistol', 'buzzer': 'smg', 'thumper': 'shotgun', 'triad': 'rifle', 'lancer': 'rifle', 'hammer': 'heavy', 'longshot': 'sniper'}
+hdir = os.path.join(SRC, 'hand')
+for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
+    root = os.path.join(hdir, sk); parts = {}; built = {}
+    if os.path.isdir(os.path.join(root, 'base')):
+        parts['base'] = build(os.path.join(root, 'base'), {'idle': None, 'crouch': 'crouching', 'death': 'falling_backward', 'throw': 'throw_object', 'sneak': 'walking_while_crouched'}, f'skin_{sk}_base.png')
+    for w, pose in POSE.items():
+        d = os.path.join(root, pose)
+        if not os.path.isdir(os.path.join(d, 'rotations')): continue
+        if pose not in built: built[pose] = build(d, {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot'}, f'skin_{sk}_{pose}.png')
+        parts[w] = built[pose]
+    if 'base' in parts: pack['skins'][sk] = {'parts': parts}
+
 # ---- items: trimmed single sprites
 ITEMS = {'gun_pip': 'gun_pip_1', 'gun_whisper': 'gun_whisper_0', 'gun_buzzer': 'gun_buzzer_1', 'gun_thumper': 'gun_thumper_1',
          'gun_triad': 'gun_triad_1', 'gun_lancer': 'gun_lancer_1', 'gun_hammer': 'gun_hammer_1', 'gun_longshot': 'gun_longshot_1',

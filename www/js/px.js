@@ -63,6 +63,7 @@ export async function loadPx() {
     for (const ch of Object.values(pack.chars)) PX.head[ch.file] = headAnchors(PX.img[ch.file], ch.size);
     for (const team of Object.values(pack.armed || {})) for (const a of Object.values(team)) PX.head[a.file] = headAnchors(PX.img[a.file], a.size);
     PX.pack = pack; PX.ready = true;
+    if (pack.skins && pack.skins.trooper) warmSkin('trooper', Object.keys(pack.skins.trooper.parts)); // the default character: ready before the first match
   } catch (e) { console.warn('pixel pack unavailable, using classic graphics', e); }
   return PX.ready;
 }
