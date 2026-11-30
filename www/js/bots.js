@@ -48,7 +48,6 @@ const LINES = {
   onme: ['On my way', 'Coming to you', 'With you'],
   save: ['Saving', 'Falling back', 'Copy, saving'],
   saveWhy: ['{n} of them, can\'t win this, saving', 'Keeping my gun, it\'s {m}v{n}', 'Not worth it, saving'],
-  midTaken: ['Mid\'s ours', 'Mid clear, moving on', 'Got mid, let\'s go'],
   fallBack: ['Too many on {site}, falling back', 'Can\'t hold {site} alone, backing off for the retake', 'Giving {site}, we retake'],
   recommit: ['They\'re weak, going back in', 'Wait, this is on, going', 'Changed my mind, I can win this'],
   coachSave: ['{n} left, just save it', 'Save the gun, it\'s 1v{n}', 'Don\'t throw it away, save'],
