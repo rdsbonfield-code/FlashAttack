@@ -27,7 +27,7 @@ import { PG, refreshMissions, rerollDaily, msToReset, checkIn, STREAK, MASTERY, 
 import { grant } from './cosmetics.js';
 import { CUP, TROPHIES, STAGES, draftPool, teamRating, newCup, myMatch, lineup, reportMine, abandonCup } from './cup.js';
 const roleTag = id => id && PERSONAS[id] ? `<span class="rtag" style="--rc:${PERSONAS[id].color}">${PERSONAS[id].short}</span>` : '';
-import { ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
+import { MID_TOGGLE, midApplies, ECO, TACTICS, recommendEco, teamCash, planLabel, playerHint } from './strategy.js';
 
 const $ = id => document.getElementById(id);
 // the announcer: spoken (if the device has a voice) and always shown as a callout on screen
@@ -330,7 +330,16 @@ function buildVoteCards() {
   for (const o of ECO) mk(eco, 'eco', o, 'item');
   const opts = voteOptions();
   for (const o of opts) mk(tac, 'tac', o, role === 'atk' ? 'tac' : 'def');
-  tac.style.gridTemplateColumns = `repeat(${opts.length}, minmax(0, 1fr))`;
+  tac.style.gridTemplateColumns = 'repeat(4, minmax(0, 1fr))';
+  const tl = $('vote-tlabel'); const old = tl.querySelector('.midtog'); if (old) old.remove();
+  const t = document.createElement('button'); t.className = 'midtog stroke'; t.id = 'vote-mid'; t.type = 'button';
+  t.innerHTML = `<span class="mico"><b></b></span><span class="mtxt">${MID_TOGGLE.name}<i>${MID_TOGGLE.desc.toLowerCase()}</i><u class="mna"></u></span><span class="mpips"></span><span class="msw">OFF</span>`;
+  t.addEventListener('click', () => {
+    unlock(); const mv = game.votes[game.player.team].get(game.player.id) || {};
+    if (mv.tac && !midApplies(game.role(game.player), mv.tac)) return;
+    game.act(game.player, 'vote', 'mid', mv.mid === 'on' ? 'off' : 'on');
+  });
+  tl.appendChild(t);
 }
 function refreshVote() {
   if (!voteOpen || !game) return;
@@ -341,13 +350,22 @@ function refreshVote() {
     b.classList.toggle('own', mine[k] === id);
     b.querySelector('.pips').textContent = '●'.repeat(counts[k][id] || 0);
   }
+  const mt = $('vote-mid');
+  if (mt) {
+    const on = mine.mid === 'on', ok = !mine.tac || midApplies(g.role(p), mine.tac);
+    mt.classList.toggle('own', on); mt.classList.toggle('na', !ok);
+    mt.setAttribute('aria-pressed', on); mt.setAttribute('aria-disabled', !ok);
+    mt.querySelector('.msw').textContent = on ? 'ON' : 'OFF';
+    mt.querySelector('.mpips').textContent = '●'.repeat(g.voteCounts(p.team, 'mid').on || 0);
+    mt.querySelector('.mna').textContent = ok ? '' : 'n/a with this plan';
+  }
 }
 function openVote(n) {
   const g = game, p = g.player, atk = g.role(p) === 'atk';
   voteOpen = true; buildVoteCards();
   const swapped = g.ot ? ` · OVERTIME ${g.ot} · WIN BY 2 · SIDES SWAP EVERY ROUND` : g.round === g.cfg.swapAfter + 1 ? ' · SIDES SWITCHED' : '';
   $('vote-title').innerHTML = `ROUND ${n} · ${atk ? 'RAIDERS' : 'GUARDS'}<small>${g.map.name.toUpperCase()}${swapped} · vote for your team's plan</small>`;
-  $('vote-tlabel').textContent = atk ? 'ATTACK PLAN' : 'DEFENCE SETUP';
+  $('vote-tname').textContent = atk ? 'ATTACK PLAN' : 'DEFENCE SETUP';
   $('vote-cash').textContent = `team avg $${teamCash(g, p.team)}`;
   $('vote').classList.remove('hidden');
   refreshVote(); tickVote();
