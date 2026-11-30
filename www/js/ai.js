@@ -247,6 +247,47 @@ function hideSpot(g, e, foes) {
   return best || { x: e.x, y: e.y };
 }
 
+// Where this raider waits before the hit: on its own route to its spot on the site, about 8 tiles
+// short of the site (so bots coming in through different doors each wait at their own door)
+function stageFor(e, site, dest) {
+  const ai = e.ai, key = site.id + ':' + Math.round(dest.x) + ',' + Math.round(dest.y);
+  if (ai.stageKey !== key) {
+    ai.stageKey = key; ai.stageSpot = null;
+    const path = findPath(Math.floor(e.x / TILE), Math.floor(e.y / TILE), Math.floor(dest.x / TILE), Math.floor(dest.y / TILE));
+    const R = 8 * TILE, i = path.findIndex(n => Math.hypot(n.x - site.cx, n.y - site.cy) < R);
+    if (i > 0) { const n = path[Math.max(0, i - 1 - (e.id % 2))]; ai.stageSpot = { x: n.x, y: n.y }; }
+  }
+  if (ai.stageSpot) ai.staged = Math.hypot(ai.stageSpot.x - e.x, ai.stageSpot.y - e.y) < 110;
+  else ai.staged = true; // already inside the ring: nothing to wait for
+  return ai.stageSpot;
+}
+// Is the hit on? Once every raider bot is in position, or the fight has started near the site,
+// or the human raider is already going in, or it's getting late. Decided once per round.
+function hitGo(g, team) {
+  const P = g.plan;
+  if (P.go) return true;
+  if (P.fakeOn) return false;
+  const elapsed = g.cfg.roundTime - g.timer, sites = Object.values(SITES);
+  const nearSite = (x, y, r) => sites.some(s => Math.hypot(x - s.cx, y - s.cy) < r);
+  const raiders = g.ents.filter(o => o.alive && o.team === team);
+  const bots = raiders.filter(o => o.ai && !(o.ai.holdSite && o.ai.holdSite.startsWith('lurk')));
+  const why = elapsed > g.cfg.roundTime * .42 ? 'late'
+    : raiders.some(o => o.isPlayer && nearSite(o.x, o.y, 7 * TILE)) ? 'human'
+    : bots.some(o => o.ai.target && nearSite(o.x, o.y, 5.5 * TILE)) ? 'contact'   // someone's already fighting on the site: commit
+    : bots.length && bots.every(o => o.ai.staged || o.ai.target) ? 'ready' : null;
+  // a human raider on their way in on another route: wait for them too (up to 15s), and tell them
+  const human = raiders.find(o => o.isPlayer);
+  if (why === 'ready' && human && !nearSite(human.x, human.y, 10 * TILE)) {
+    if (P.readyT == null) { P.readyT = g.time; g.say(bots[0], 'ready', { site: P.site }, { force: true }); }
+    if (g.time - P.readyT < 15) return false;
+  }
+  if (!why) return false;
+  P.go = true; P.goWhy = why;
+  if (why === 'ready' && bots.length > 1) g.say(bots[0], 'go');
+  for (const o of bots) o.ai.path = null;
+  return true;
+}
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
   // standing orders from a teammate (ping wheel)
@@ -329,17 +370,19 @@ function pickGoal(g, e) {
       const other = P.site === 'A' ? 'B' : 'A', st = stageSpots(other);
       if (st.length) { const s = holdSpotFor(g, e, 'lurk' + other, st); return { x: s.x, y: s.y, mode: 'lurk' }; }
     }
-    if (P.tac === 'split' && !P.go && ai.group && ai.group !== P.site && c !== e) {
-      const s = holdSpotFor(g, e, ai.group);
-      return { x: s.x, y: s.y, mode: 'hold' };
-    }
-    const site = SITES[g.plan.site];
+    const splitSite = P.tac === 'split' && ai.group && ai.group !== P.site && c !== e && SITES[ai.group] ? ai.group : null;
+    const site = SITES[splitSite || g.plan.site];
+    let dest;
     if (c === e) {
       if (!ai.plantSpot || ai.plantSite !== site.id) { const t = pick(site.tiles); ai.plantSpot = { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE }; ai.plantSite = site.id; }
-      return { x: ai.plantSpot.x, y: ai.plantSpot.y, mode: 'plant' };
+      dest = { x: ai.plantSpot.x, y: ai.plantSpot.y, mode: 'plant' };
+    } else { const s = holdSpotFor(g, e, site.id); dest = { x: s.x, y: s.y, mode: 'hold' }; }
+    // the hit: everyone waits just short of the site on their own way in, then goes in together
+    if (!P.go && b.state !== 'planted' && !hitGo(g, e.team)) {
+      const st = stageFor(e, site, dest);
+      if (st) return { x: st.x, y: st.y, mode: 'stage', look: { x: site.cx, y: site.cy } };
     }
-    const s = holdSpotFor(g, e, site.id);
-    return { x: s.x, y: s.y, mode: 'hold' };
+    return dest;
   }
   // guards: regroup just outside the planted site, then retake together
   if (b.state === 'planted') {
@@ -577,7 +620,7 @@ function think(g, e, dt) {
   let want = e.ang;
   const holding = (goal.mode === 'hold' || goal.mode === 'lurk') && dist < 30 && ai.watch && !(ai.lastSeenT > 0);
   ai.anchor = holding || goal.mode === 'stage' || ((goal.mode === 'wait' || goal.mode === 'save') && dist < 30);
-  if (goal.mode === 'stage' && ai.alert == null) want = Math.atan2(g.bomb.y - e.y, g.bomb.x - e.x);
+  if (goal.mode === 'stage' && ai.alert == null) { const l = goal.look || g.bomb; want = Math.atan2(l.y - e.y, l.x - e.x); }
   else if (holding && ai.alert == null) { ai.sweep += dt; want = Math.atan2(ai.watch.y - e.y, ai.watch.x - e.x) + Math.sin(ai.sweep * .9 + e.id) * .35; }
   else if (ai.alert != null) { want = ai.alert; ai.alertT = (ai.alertT || 0) + dt; if (ai.alertT > 1) { ai.alert = null; ai.alertT = 0; } }
   else if (Math.hypot(c.mx, c.my) > .2) want = Math.atan2(c.my, c.mx);

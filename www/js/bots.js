@@ -43,6 +43,7 @@ const LINES = {
   gave: ['Dropped you a {gun}!', 'Here — {gun} for you', '{gun} for you, go get \'em'],
   thanks: ['Thanks!', 'Legend, thanks', 'Cheers!'],
   go: ['Let\'s go!', 'Going!', 'Moving!'],
+  ready: ['In position — on you', 'Ready when you are', 'Set {site} side, waiting on you'],
   wait: ['Holding', 'Waiting', 'Copy, holding here'],
   onme: ['On my way', 'Coming to you', 'With you'],
   save: ['Saving', 'Falling back', 'Copy, saving'],
