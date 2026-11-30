@@ -1,7 +1,8 @@
 """QA: previews + automatic checks. Run after skin_finish.py (or with --states right after skin_states.mjs).
   python3 tools/pixellab/skin_preview.py <skin> [--states]
 Writes to <work>/<skin>/preview/: a walk GIF per gun (all 8 directions, left side mirrored as in game), a contact sheet per
-gun (every animation, one row per direction) and report.txt. Checks:
+gun (every animation, one row per direction) and report.txt. Checks (TURNED = the character spun round to face the camera
+in a back view):
   - cut-off: coloured pixels on the canvas edge (the art ran past the frame)
   - gun count: frames whose gun pixel count is far from the rest of that animation (gun vanished, doubled or swapped)
   - key leak: lime / magenta key colour left outside the gun after finishing (should be zero)"""
@@ -59,6 +60,19 @@ def main():
                     cut = sum(1 for x in range(W) for y in (0, H - 1) if px[x, y][3] and sum(px[x, y][:3]) > 90) + sum(1 for y in range(H) for x in (0, W - 1) if px[x, y][3] and sum(px[x, y][:3]) > 90)
                     if cut: rep.append(f'CUT-OFF {w} {a} {d} frame {i}: {cut} coloured pixels on the edge')
                     if i < len(mks): counts.append(sum(1 for p in mks[i].getchannel('A').getdata() if p))
+                # TURNED: facing away (north-ish) but skin tones appear on the head - he spun round to face the camera
+                if d == 'north' and a not in ('death', 'throw') and ims:
+                    def face(im):
+                        bb = im.getbbox(); px = im.load(); n = 0
+                        if not bb: return 0
+                        for y in range(bb[1], bb[1] + int((bb[3] - bb[1]) * .42)):
+                            for x in range(bb[0], bb[2]):
+                                r, g_, b, al = px[x, y]
+                                if al >= 128 and r > 120 and r > g_ + 25 and g_ > b and r - b > 50: n += 1
+                        return n
+                    f0 = face(ims[0])
+                    for i, im in enumerate(ims[1:], 1):
+                        if face(im) > f0 + 10: rep.append(f'TURNED {w} {a} {d} frame {i}: face showing on a back view (spun round?)')
                 if a not in ('death',) and len(counts) > 2:
                     med = statistics.median(counts)
                     for i, c in enumerate(counts):

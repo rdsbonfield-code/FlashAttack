@@ -131,7 +131,7 @@ for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
         md = os.path.join(SRC, 'hand_mask', sk, w)
         if os.path.isdir(md):
             build(md, anims, f'skin_{sk}_{w}_gun.png'); parts[w]['mask'] = f'skin_{sk}_{w}_gun.png'
-    if parts: pack['skins'][sk] = {'parts': parts}
+    if parts: pack['skins'][sk] = {'parts': {**pack['skins'].get(sk, {}).get('parts', {}), **parts}}  # keep parts not rebuilt (e.g. base)
 
 # ---- items: trimmed single sprites
 # guns: the PixelLab icons picked in QA (side view, pointing right, one shared pixel size; matching the held guns)
