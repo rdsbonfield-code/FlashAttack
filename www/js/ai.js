@@ -803,6 +803,8 @@ export function botThink(g, e, dt) {
   return c;
 }
 
+// goal modes where the job is to sit at a spot and watch (or wait) rather than get somewhere
+const HOLD_MODES = new Set(['hold', 'lurk', 'stage', 'wait', 'save', 'fallback']);
 function think(g, e, dt) {
   const ai = e.ai, c = ai.ctrl, w = WEAPONS[e.slots[e.cur].id], slot = e.slots[e.cur];
   c.mx = c.my = 0; c.fire = false; c.knife = false; c.reload = false; c.swap = false; c.throw = null; c.action = false; c.aimAng = e.ang;
@@ -897,8 +899,14 @@ function think(g, e, dt) {
     if (ai.react <= 0 && Math.abs(angDiff(want, c.aimAng)) < .14 && d < w.range * 1.05 && (d < 300 || e.spray < 1.1)) c.fire = true;
     // saving: keep shooting back but keep running for the hiding place instead of standing to trade
     if ((goal.mode === 'save' || goal.mode === 'fallback') && d > 200 && Math.hypot(goal.x - e.x, goal.y - e.y) > 40) { navigate(g, e, goal.x, goal.y, dt); return c; }
-    // anchored bots hold their angle; everyone else strafes
-    if (ai.anchor && slot.mag > 0 && e.hp > 35) { ai.path = null; return c; }
+    // out of this gun's range: keep doing the job (aiming at them on the way) instead of standing and staring;
+    // a bot already at a spot it's meant to hold stays there
+    const toGoal = Math.hypot(goal.x - e.x, goal.y - e.y), holdJob = HOLD_MODES.has(goal.mode);
+    if (d > w.range * 1.05 && !(holdJob && toGoal < 40)) { navigate(g, e, goal.x, goal.y, dt); return c; }
+    // a bot holding an angle (its job right now is to hold or wait at this spot, and it's there) keeps it; everyone
+    // else strafes. Decided fresh each tick: a bot that spotted someone while waiting to go in must still go in
+    // when the hit is called.
+    if (holdJob && toGoal < 40 && slot.mag > 0 && e.hp > 35) { ai.path = null; return c; }
     ai.strafeT -= dt;
     if (ai.strafeT <= 0) { ai.strafeT = rand(.4, 1.1); ai.strafe = -ai.strafe; }
     const pref = e.persona === 'sniper' ? Math.min(w.range * .8, 640) : Math.min(w.range * .62, 420), nx = dx / d, ny = dy / d;

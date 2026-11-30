@@ -585,6 +585,19 @@ frag blasts.
 
 New A/B switches: `noLineups`, `noPopFlash`, `noUtilReact`, `noWallbang`.
 
+## Playtest fixes
+
+- **Frozen teammates:**
+  - **Symptom:** on PUSH A on Jungle Ruins, the bots sat outside the site all round.
+  - **Cause:** a bot that spotted an enemy while waiting to go in kept "holding an angle", because that
+    flag was only refreshed outside fights. With the enemy beyond pistol range, nobody fired or moved.
+  - **Fix:** holding is now decided fresh each tick from the current job, and a bot whose target is out of
+    range keeps doing its job while aiming at them.
+  - **Effect:** rounds that ran out the clock fell from 6.3% to 1.2%, the average round from 43.9s to
+    38.6s, and plants rose from 56% to 63%.
+- **RUSH A / RUSH B tactics:** the GO GO GO hit from the start of the round. Everyone sprints straight
+  onto the site, with no gathering, lurking or faking. Bot attacking teams pick one about 12% of the time.
+
 ## 14. Roadmap
 
 | Phase | Contents | Measure with |

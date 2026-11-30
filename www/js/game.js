@@ -407,6 +407,8 @@ export class Game {
   applyAttack(team, tac) {
     const P = this.plan = { tac, site: SITES.B && (random() < .5 || !SITES.A) ? 'B' : 'A', fake: null, fakeOn: false, fakeArrive: 0 };
     if (tac === 'pushA' || tac === 'pushB') P.site = tac.slice(-1);
+    // RUSH A / B: the GO GO GO hit from the start, everyone straight onto the site, no waiting, lurking or faking
+    if ((tac === 'rushA' || tac === 'rushB') && SITES[tac.slice(-1)]) { P.site = tac.slice(-1); P.go = true; P.rush = true; P.goWhy = 'rush'; }
     if (tac === 'fake') { P.fake = P.site === 'A' ? 'B' : 'A'; P.fakeOn = true; }
     if (tac === 'split') {
       // half the team to each site (the charge site gets the odd one): whoever is nearer to a site goes to it,
