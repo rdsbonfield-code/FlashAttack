@@ -79,13 +79,12 @@ export function masteryOf(wid) {
 
 // ---------- reward track ----------
 export const PASS_XP = 800, PASS_TIERS = 30;
-// coins on most tiers, catalog items on some, track-only items at 10, 20 and 30
+// coins on most tiers, gun skins / kill FX every 5th, the track-only Lightning FX at 20
 export const PASS_REWARDS = Array.from({ length: PASS_TIERS }, (_, i) => {
   const t = i + 1;
-  if (t === 10) return { item: 'wrap_aurora', name: 'Aurora Wrap' };
   if (t === 20) return { item: 'fx_lightning', name: 'Lightning Kill FX' };
-  if (t === 30) return { item: 'hat_laurel', name: 'Champion Laurel' };
-  if (t % 5 === 0) return { item: ['hat_shades', 'suit_camo', 'hat_mohawk', 'suit_neon', 'wrap_lava', 'suit_galaxy'][t / 5 - 1] || 'hat_crown', name: null };
+  if (t === 30) return { item: 'gun_lancer_rainbow', name: null };
+  if (t % 5 === 0) return { item: ['gun_pip_bubble', 'gun_buzzer_digital', 'fx_pixels', null, 'gun_hammer_royal'][t / 5 - 1], name: null };
   return { coins: t % 3 === 0 ? 300 : 150 };
 });
 export const passTier = () => Math.min(PASS_TIERS, Math.floor(PG.pass.xp / PASS_XP));

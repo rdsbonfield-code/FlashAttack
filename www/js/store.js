@@ -6,7 +6,7 @@ const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;
 const coin = n => `<i class="coin"></i>${n}`;
 
 export function initStore({ R, sfx, unlock, onChange }) {
-  let shopTab = 'featured', collTab = 'hat', modalItem = null, modalPrice = 0, gunSel = 'lancer';
+  let shopTab = 'featured', collTab = 'gun', modalItem = null, modalPrice = 0, gunSel = 'lancer';
   const GUNS = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot'];
   const GUN_NAME = { pip: 'Pip', whisper: 'Whisper', buzzer: 'Buzzer', thumper: 'Thumper', triad: 'Triad', lancer: 'Lancer', hammer: 'Hammer', longshot: 'Longshot' };
   const skinOn = w => { const id = INV.equipped.guns[w]; return id && byId(id) ? byId(id).key : lookOf().wrap; };
@@ -104,7 +104,7 @@ export function initStore({ R, sfx, unlock, onChange }) {
     }
     for (const it of items) grid.appendChild(card(it, { coll: true }));
     if (collTab === 'gun') R.gunPreview($('co-hero'), gunSel, skinOn(gunSel)); else R.preview($('co-hero'), lookOf(), 0);
-    $('co-count').textContent = `${INV.owned.length} / ${CATALOG.length} collected`;
+    $('co-count').textContent = `${CATALOG.filter(i => owns(i.id)).length} / ${CATALOG.length} collected`;
     $('co-equipped').innerHTML = CATS.map(c => `<div><span>${c.name}</span><b>${c.id === 'gun' ? Object.keys(INV.equipped.guns).length + ' equipped' : esc(byId(INV.equipped[c.id]).name)}</b></div>`).join('');
     onChange();
   }
