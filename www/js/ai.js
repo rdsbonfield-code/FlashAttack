@@ -4,7 +4,8 @@ import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
 import { share, track, siteEvidence } from './knowledge.js';
 import { winChance } from './odds.js';
 import { attackEntrances, retakeEntrances } from './mapinfo.js';
-import { MW, MH, currentMap, solid, opaque, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
+import { newNade, stepNade, unstickNade } from './game.js';
+import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
@@ -68,24 +69,13 @@ function walkClear(x0, y0, x1, y1, g) {
   return true;
 }
 
-// Where a grenade thrown now would go off. Mirrors Game.throwNade + stepNades step for step
-// (same speed, drag, wall bounces and fuse at the fixed 1/60 tick), so bots can check a throw before making it.
-const FUSE = { flash: 1.15, molly: 1, smoke: 1.2, frag: 1.5 };
+// Where a grenade thrown now would go off: runs the game's own flight (game.js stepNade) on a copy, tick by tick,
+// so it's exactly what will happen (arc over crates, bounces, fuse), then the same nudge off a crate top
 export function predictNade(e, type, power, ang) {
-  const s = 820 * Math.max(.35, Math.min(1, power)), dt = 1 / 60;
-  let x = e.x, y = e.y, vx = Math.cos(ang) * s + e.vx * .5, vy = Math.sin(ang) * s + e.vy * .5, t = FUSE[type] || 1.5;
-  while (t > 0) {
-    const f = Math.exp(-1.7 * dt); vx *= f; vy *= f;
-    const steps = Math.ceil(Math.hypot(vx, vy) * dt / 12) || 1;
-    for (let i = 0; i < steps; i++) {
-      const nx = x + vx * dt / steps;
-      if (opaque(Math.floor(nx / TILE), Math.floor(y / TILE))) vx *= -.55; else x = nx;
-      const ny = y + vy * dt / steps;
-      if (opaque(Math.floor(x / TILE), Math.floor(ny / TILE))) vy *= -.55; else y = ny;
-    }
-    t -= dt;
-  }
-  return { x, y };
+  const n = newNade(e, type, power, ang), dt = 1 / 60;
+  while (n.t > 0) stepNade(n, dt);
+  unstickNade(n);
+  return { x: n.x, y: n.y };
 }
 // How long a flash popping at p would blind v if v keeps facing the way they face now (same maths as Game.flashBang)
 function blindFor(g, v, p) {

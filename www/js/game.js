@@ -39,6 +39,57 @@ export const rand = (a, b) => a + random() * (b - a);
 export const pick = arr => arr[(random() * arr.length) | 0];
 export const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
+// ---------- grenade flight ----------
+// Grenades fly in an arc: they leave the hand at about crate height, rise (higher on a harder throw), and land
+// after `air` seconds, then skid along the floor until the fuse runs out. While higher than a crate they sail
+// over crates; walls, planks and doors are taller and always stop them. Coming down over a crate, a grenade
+// lands on top of it. Horizontal speed and drag are the same in the air and on the ground, so a throw goes as far
+// as it always did; the arc only decides what it clears. Game.stepNades and the bots' throw predictor
+// (ai.js predictNade) both run stepNade, so a bot's prediction is exactly what will happen.
+export const CRATE_H = 30;
+const FUSE = { flash: 1.15, molly: 1, smoke: 1.2, frag: 1.5 };
+export function newNade(e, type, power, ang) {
+  const p = Math.max(.35, Math.min(1, power)), s = 820 * p;
+  return { type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: FUSE[type] || 1.5, owner: e, spin: 0,
+    age: 0, air: .3 + .45 * p, z0: 28, peak: 34 + 50 * p, z: 28 };
+}
+function nadeHeight(n) {
+  if (n.age >= n.air) return 0;
+  const u = n.age / n.air;
+  return n.z0 * (1 - u) + 4 * n.peak * u * (1 - u);
+}
+const nadeBlocked = (n, tx, ty) => opaque(tx, ty) && !(tileAt(tx, ty) === 'c' && n.z >= CRATE_H);
+// one tick of flight for one grenade; returns how many times it bounced off something
+export function stepNade(n, dt) {
+  const f = Math.exp(-1.7 * dt); n.vx *= f; n.vy *= f; n.spin += Math.hypot(n.vx, n.vy) * dt * .03;
+  n.age += dt; n.z = nadeHeight(n);
+  if (n.z < CRATE_H && tileAt(Math.floor(n.x / TILE), Math.floor(n.y / TILE)) === 'c') n.z = CRATE_H; // resting on a crate
+  let bounces = 0;
+  const steps = Math.ceil(Math.hypot(n.vx, n.vy) * dt / 12) || 1;
+  for (let s = 0; s < steps; s++) {
+    const nx = n.x + n.vx * dt / steps;
+    if (nadeBlocked(n, Math.floor(nx / TILE), Math.floor(n.y / TILE))) { n.vx *= -.55; bounces++; } else n.x = nx;
+    const ny = n.y + n.vy * dt / steps;
+    if (nadeBlocked(n, Math.floor(n.x / TILE), Math.floor(ny / TILE))) { n.vy *= -.55; bounces++; } else n.y = ny;
+  }
+  n.t -= dt;
+  return bounces;
+}
+// A grenade that goes off on top of a crate acts from the nearest open floor beside it
+// (so its blast, flash and fire aren't swallowed by the crate it's sitting on)
+export function unstickNade(n) {
+  const tx = Math.floor(n.x / TILE), ty = Math.floor(n.y / TILE);
+  if (!opaque(tx, ty)) return;
+  let best = null, bd = 1e9;
+  for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) {
+    if (opaque(x, y) || solid(x, y)) continue;
+    const px = Math.max(x * TILE + 2, Math.min((x + 1) * TILE - 2, n.x)), py = Math.max(y * TILE + 2, Math.min((y + 1) * TILE - 2, n.y));
+    const d = Math.hypot(px - n.x, py - n.y);
+    if (d < bd) { bd = d; best = { x: px, y: py }; }
+  }
+  if (best) { n.x = best.x; n.y = best.y; }
+}
+
 // Distance along a ray until it hits an opaque tile (grid DDA).
 export function raycast(x, y, dx, dy, max) {
   let tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
@@ -944,23 +995,15 @@ export class Game {
 
   // ---------- grenades ----------
   throwNade(e, type, power, ang = e.ang) {
-    const s = 820 * Math.max(.35, Math.min(1, power));
-    this.nades.push({ type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: type === 'flash' ? 1.15 : type === 'molly' ? 1 : type === 'smoke' ? 1.2 : 1.5, owner: e, spin: 0 });
+    this.nades.push(newNade(e, type, power, ang));
     this.emit('throw', { e, type });
   }
   stepNades(dt) {
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];
-      const f = Math.exp(-1.7 * dt); n.vx *= f; n.vy *= f; n.spin += Math.hypot(n.vx, n.vy) * dt * .03;
-      const steps = Math.ceil(Math.hypot(n.vx, n.vy) * dt / 12) || 1;
-      for (let s = 0; s < steps; s++) {
-        const nx = n.x + n.vx * dt / steps;
-        if (opaque(Math.floor(nx / TILE), Math.floor(n.y / TILE))) { n.vx *= -.55; this.emit('bounce', n); } else n.x = nx;
-        const ny = n.y + n.vy * dt / steps;
-        if (opaque(Math.floor(n.x / TILE), Math.floor(ny / TILE))) { n.vy *= -.55; this.emit('bounce', n); } else n.y = ny;
-      }
-      n.t -= dt;
-      if (n.t <= 0) { this.nades.splice(i, 1); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : n.type === 'smoke' ? this.popSmoke(n) : this.fragBoom(n); this.hearNade(n); }
+      const bounces = stepNade(n, dt);
+      for (let b = 0; b < bounces; b++) this.emit('bounce', n);
+      if (n.t <= 0) { this.nades.splice(i, 1); unstickNade(n); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : n.type === 'smoke' ? this.popSmoke(n) : this.fragBoom(n); this.hearNade(n); }
     }
   }
   flashBang(n) {

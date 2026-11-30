@@ -797,7 +797,10 @@ export class Renderer {
 
     // grenades
     for (const n of g.nades) {
-      c.save(); c.translate(n.x, n.y); c.rotate(n.spin);
+      // in the air: a shadow on the floor, and the grenade drawn higher up and a little bigger the higher it flies
+      const z = n.z || 0;
+      if (z > 1) { c.save(); c.globalAlpha = Math.max(.12, .35 - z / 400); c.fillStyle = INK; c.beginPath(); c.ellipse(n.x, n.y + 4, 9, 4.5, 0, 0, 7); c.fill(); c.restore(); }
+      c.save(); c.translate(n.x, n.y - z * .55); c.scale(1 + z / 260, 1 + z / 260); c.rotate(n.spin);
       if (this.pxOn && item(c, 'nade_' + n.type, 26)) { c.restore(); continue; }
       c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#b5651d' : n.type === 'smoke' ? '#9aa3b5' : '#5fd068';
       rr(c, -7, -9, 14, 18, 5); c.fill(); c.stroke(); c.fillStyle = '#39344f'; c.fillRect(-4, -12, 8, 4);
