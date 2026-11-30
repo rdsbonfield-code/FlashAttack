@@ -66,6 +66,10 @@ animations of one skin, plus retries). Get the user's go-ahead with the cost bef
 - **48px canvas**: long guns (sniper, LMG) get cut off. Always 64.
 - **One key colour + guessing parts by position** along the barrel: colours swap ends at different angles. Use the two
   key colours so PixelLab marks the parts itself.
+- **One description for every direction** when firing: guns ended up held at the hip or angled off, so bullets didn't look
+  like they came out of the barrel. Firing is now asked per direction ("pointing straight toward the bottom-right corner"),
+  stock at the shoulder. Walking north hid pistols behind the body and flipped long guns between shoulders: the north walk
+  raises pistols beside the head and pins long guns to the left shoulder.
 - **Left-facing directions**: PixelLab sometimes turns the character the wrong way in west / south-west; mirror the right side.
 - **Bigger canvases on some clips**: `pack_px.py` centres frames in the cell - never paste from the corner.
 - **Drawing arms / guns onto frames by code** looks bad at this resolution. Let PixelLab draw poses; use the workbench
