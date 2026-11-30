@@ -5,7 +5,7 @@ const DEFAULTS = {
   shake: true, vibrate: true, aimAssist: true, leftHanded: false,
   buttons: 'm', stick: 'm',                   // s / m / l
   fps: 60, showFps: false, side: 'atk', map: 'random',
-  skin: 'none', difficulty: 'normal', tutorialDone: false, name: '', announcer: true, banter: true, instantReplay: true, hud: {}, pixel: true,
+  skin: 'none', difficulty: 'normal', tutorialDone: false, name: '', announcer: true, banter: true, hud: {},
 };
 
 export const S = { ...DEFAULTS };

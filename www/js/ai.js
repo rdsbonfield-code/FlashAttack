@@ -174,7 +174,7 @@ const nearestSite = e => Object.values(SITES).reduce((a, s) => Math.hypot(e.x - 
 function lootFor(g, e) {
   if (!g.drops.length) return null;
   const mine = e.slots[0] ? WEAPONS[e.slots[0].id].price : 0;
-  let best = null, bd = 480;
+  let best = null, bd = g.phase === 'end' ? 1400 : 480; // round won: go and pick up what they dropped
   for (const d of g.drops) { const dd = Math.hypot(d.x - e.x, d.y - e.y); if (dd < bd && WEAPONS[d.id].price > mine) { bd = dd; best = d; } }
   return best;
 }
@@ -300,9 +300,13 @@ function hunting(g, e) {
   if (!saving) return null;
   if (ai.hunt == null) {
     const mates = g.ents.filter(o => o.alive && o.team === e.team), n = mates.length;
-    const already = mates.filter(o => o.ai && o.ai.hunt === true).length, max = n >= 4 ? 2 : n >= 2 ? 1 : 0;
-    const gun = e.slots[0] ? WEAPONS[e.slots[0].id] : null, good = e.hp > 45 && ((gun && gun.price >= 1500) || (!f.slots[0] && e.hp > 60)); // a real gun, or they've only got a pistol too
-    ai.hunt = good && already < max && b.carrier !== e && random() < (e.persona === 'entry' ? .75 : e.persona === 'anchor' ? .25 : .5);
+    const val = o => o.slots[0] ? WEAPONS[o.slots[0].id].price : 0, mine = val(e), theirs = val(f);
+    // nothing to lose: we're on pistols / cheap guns and they're sitting on a rifle - go and take it
+    const prize = mine < 1500 && theirs >= 2300;
+    const already = mates.filter(o => o.ai && o.ai.hunt === true).length, max = prize ? n - 1 : n >= 4 ? 2 : n >= 2 ? 1 : 0;
+    const good = prize ? e.hp > 30 : e.hp > 45 && (mine >= 1500 || (!theirs && e.hp > 60)); // a real gun, or they've only got a pistol too
+    const keen = prize ? .85 : e.persona === 'entry' ? .75 : e.persona === 'anchor' ? .25 : .5;
+    ai.hunt = good && already < max && b.carrier !== e && random() < keen;
     if (ai.hunt) g.say(e, 'hunt', {}, { delay: .5 });
   }
   if (!ai.hunt) return null;
