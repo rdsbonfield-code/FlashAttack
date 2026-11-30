@@ -107,6 +107,7 @@ const SURFACE_OF = { dustbowl: 'sand', frostbite: 'snow', ruins: 'grass' };
 function vol(x, y) { const v = viewer || R.cam; return Math.max(0, 1 - Math.hypot(x - v.x, y - v.y) / 1500); }
 const buzz = ms => { if (!S.vibrate) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* unsupported */ } };
 let killcam = null;
+let scopeT = 0; const SCOPE_ZOOM = .74; // Longshot hold-to-scope: how far the camera eases out
 // dead: watch a living teammate, with their fog of war (no free camera, no auto director); cycle with ◀ ▶ / arrow keys
 let watchId = null;
 function watchMate(step) {
@@ -400,7 +401,7 @@ function finishTraining() {
 function goMenu() {
   summaryMode = 'end'; recorder = null;
   if (game && !game.over && !tut) { recordQuit(); if (game.ranked) finishRanked({ won: false, perf: -4 }); if (game.cup) reportMine(false, [game.score[0], Math.max(5, game.score[1])]); } // left a match part-way (a ranked quit is a loss)
-  tut = null; setHint(null); killcam = null; watchId = null; $('deadcam').classList.add('hidden');
+  tut = null; setHint(null); killcam = null; watchId = null; scopeT = 0; ui.camZoom = null; $('deadcam').classList.add('hidden');
   $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
   openBuy(false); closeVote();
   $('btns').classList.add('hidden'); $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); refreshHome();
@@ -1199,6 +1200,9 @@ function frame(now) {
     const scr = { x: R.W / 2 + (p.x - R.cam.x) * R.scale, y: R.H / 2 + (p.y - R.cam.y) * R.scale, scale: R.scale };
     const c = input.frame(p, scr, dt, near);
     if (buyOpen) { c.fire = false; c.tap = false; c.throw = null; }
+    // Longshot: holding fire (not a tap) eases the camera out so you can see down long sightlines
+    scopeT = c.fire && p.alive ? scopeT + dt : 0;
+    ui.camZoom = p.alive && p.slots[p.cur] && p.slots[p.cur].id === 'longshot' && scopeT > .25 ? SCOPE_ZOOM : null;
     // (the command is submitted per tick below)
     // aim + throw previews for touch play
     ui.touch = input.touchMode || coarse;
