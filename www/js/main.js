@@ -924,8 +924,11 @@ function renderPass() {
     return `<div class="pt${got ? ' got' : ready ? ' ready' : t > tier ? ' lock' : ''}${t % 10 === 0 ? ' big' : ''}"><span class="n stroke">${t}</span>${it ? `<canvas width="160" height="160" data-item="${it.id}"></canvas><span>${esc(rw.name || it.name)}</span>` : `<span class="cn stroke">${coinsTxt(rw.coins)}</span>`}${got ? '<small>✓ CLAIMED</small>' : ready ? `<button data-t="${t}">CLAIM</button>` : `<small>${t * PASS_XP} XP</small>`}</div>`;
   }).join('');
   for (const cv of $('ps-track').querySelectorAll('canvas')) store.drawItem(cv, byId(cv.dataset.item));
-  const first = $('ps-track').querySelector('.ready') || $('ps-track').children[Math.max(0, tier - 1)];
-  if (first) first.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+// open the track where you are: the tier you're working toward in the middle (the ones you've reached to its left)
+function scrollPassToTier() {
+  const tr = $('ps-track'), card = tr.children[Math.min(PASS_TIERS - 1, passTier())]; if (!card) return;
+  tr.scrollLeft = Math.max(0, card.offsetLeft - tr.offsetLeft - tr.clientWidth / 2 + card.offsetWidth / 2);
 }
 $('ps-track').addEventListener('click', e => {
   const b = e.target.closest('button[data-t]'); if (!b) return;
@@ -934,7 +937,7 @@ $('ps-track').addEventListener('click', e => {
   else if (rw.item && !grant(rw.item)) addCoins(500); // already owned: coins instead
   sfx.win(); renderPass(); refreshHome(); checkAwards();
 });
-$('open-pass').addEventListener('click', () => { unlock(); sfx.click(); renderPass(); $('pass').classList.remove('hidden'); });
+$('open-pass').addEventListener('click', () => { unlock(); sfx.click(); renderPass(); $('pass').classList.remove('hidden'); requestAnimationFrame(scrollPassToTier); });
 $('ps-back').addEventListener('click', () => { sfx.click(); $('pass').classList.add('hidden'); refreshHome(); });
 
 // daily login bonus and the season change, once when the app opens
