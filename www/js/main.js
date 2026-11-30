@@ -421,8 +421,15 @@ function startMatch(attack, opts = {}) {
   $('menu').classList.add('hidden'); $('end').classList.add('hidden'); $('btns').classList.remove('hidden');
   const lu = opts.ranked || opts.cup;
   const prof = b => ({ name: b.name, mmr: b.mmr, look: b.look, style: b.style, skill: skillFor(b.mmr) });
+  // the ROUND TIME setting (quick play only: ranked and the cup keep the standard rules); bomb modes scale their
+  // normal round length by it (Classic 2:00 -> 1:45 / 1:30 / 1:15)
+  function roundCfg(o, ladder) {
+    const m = MODES[o.mode || 'classic'], scale = (S.roundTime || 120) / 120;
+    if (ladder || o.tutorial || !m || m.bomb !== true || scale === 1) return o.cfg;
+    return { roundTime: Math.round(m.roundTime * scale), ...(o.cfg || {}) };
+  }
   game.start(attack, opts.map || null, { look: lookOf(), difficulty: opts.ranked ? 'ranked' : opts.cup ? 'cup' : S.difficulty || 'normal', tutorial: !!opts.tutorial, name: (S.name || '').trim(),
-    mode: opts.mode || 'classic', cfg: opts.cfg, ranked: !!opts.ranked, cup: opts.cup || null, banter: S.banter !== false && !opts.tutorial,
+    mode: opts.mode || 'classic', cfg: roundCfg(opts, lu), ranked: !!opts.ranked, cup: opts.cup || null, banter: S.banter !== false && !opts.tutorial,
     teamNames: opts.cup ? [`Team ${myName()}`.toUpperCase(), opts.cup.oppName.toUpperCase()] : opts.ranked ? ['YOUR TEAM', 'ENEMY'] : null,
     bots: lu ? [...lu.team, ...lu.enemy].map(prof) : opts.bots ? opts.bots.map(prof) : null }); killcam = null;
   recorder = opts.tutorial ? null : new Recorder(game); // record the match for replays and highlights
@@ -601,7 +608,8 @@ function applySettings() {
   setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake; R.setPixel(true); setAnnouncer(S.announcer !== false);
   input.aimAssist = S.aimAssist; input.leftHanded = S.leftHanded;
   for (const b of document.querySelectorAll('.tog')) { const on = !!S[b.dataset.key]; b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
-  for (const b of document.querySelectorAll('.cyc[data-key]')) b.querySelector('b').textContent = b.dataset.key === 'fps' ? `${S.fps} FPS` : SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';
+  const mmss = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  for (const b of document.querySelectorAll('.cyc[data-key]')) b.querySelector('b').textContent = b.dataset.key === 'fps' ? `${S.fps} FPS` : b.dataset.key === 'roundTime' ? mmss(S.roundTime || 120) : SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';
   for (const r of document.querySelectorAll('.slide input')) { r.value = S[r.dataset.key]; r.nextElementSibling.textContent = S[r.dataset.key] ? S[r.dataset.key] + '%' : 'OFF'; }
   resize();
 }

@@ -4,6 +4,7 @@ import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
 import { share, track, siteEvidence } from './knowledge.js';
 import { winChance } from './odds.js';
 import { attackEntrances, retakeEntrances } from './mapinfo.js';
+import { MODES } from './modes.js';
 import { newNade, stepNade, unstickNade } from './game.js';
 import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
@@ -327,6 +328,9 @@ function midSpots() {
   const t = SPAWNS.atk[(SPAWNS.atk.length / 2) | 0];
   return route('mid', SPAWNS.def, t.x, t.y, .36, .44);
 }
+// Timings written for a mode's normal round length ("lurk for the first 40 s") scale with the round-time setting
+// (1 at the normal length, so default games are unchanged)
+const roundScale = g => { const base = MODES[g.mode] && MODES[g.mode].roundTime; return base ? g.cfg.roundTime / base : 1; };
 const nearestSite = e => Object.values(SITES).reduce((a, s) => Math.hypot(e.x - s.cx, e.y - s.cy) < Math.hypot(e.x - a.cx, e.y - a.cy) ? s : a).id;
 
 // a better gun lying nearby that's worth a short detour
@@ -491,7 +495,7 @@ function hunting(g, e) {
   if (foes.length !== 1) { ai.hunt = null; return null; }
   const f = foes[0], dSite = Math.min(...Object.values(SITES).map(s => Math.hypot(f.x - s.cx, f.y - s.cy)));
   const saving = f.ai ? f.ai.stand === 'save'
-    : role === 'def' ? b.state !== 'planted' && g.timer < 45 && dSite > 12 * TILE   // a human raider hanging back late
+    : role === 'def' ? b.state !== 'planted' && g.timer < 45 * roundScale(g) && dSite > 12 * TILE   // a human raider hanging back late
     : b.state === 'planted' && b.t < 22 && Math.hypot(f.x - b.x, f.y - b.y) > 12 * TILE; // a human guard not coming for the charge
   if (!saving) return null;
   if (ai.hunt == null) {
@@ -659,14 +663,14 @@ function pickGoal(g, e) {
           const near = bots.filter(o => Math.hypot(o.x - ctr.x, o.y - ctr.y) < 300).length;
           if (near && near * 2 >= bots.length) P.fakeArrive = g.time;
         }
-        if (elapsed > 26 || (P.fakeArrive && g.time - P.fakeArrive > 3.5)) P.fakeOn = false;
+        if (elapsed > 26 * roundScale(g) || (P.fakeArrive && g.time - P.fakeArrive > 3.5)) P.fakeOn = false;
         else { const s = holdSpotFor(g, e, 'fake' + P.fake, st); return { x: s.x, y: s.y, mode: 'hold' }; }
       } else P.fakeOn = false;
     }
     // lurker: wait quietly a few tiles short of the other site, catch rotations, then flank in after the plant or at 40s
     // (not when the team called PUSH A / B together, and not once the lurker is the only one left)
     const pushCall = (P.tac === 'pushA' || P.tac === 'pushB') && g.ents.some(o => o.isPlayer && o.team === e.team);
-    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && !pushCall && g.ents.some(o => o !== e && o.alive && o.team === e.team) && SITES[P.site === 'A' ? 'B' : 'A'] && g.cfg.roundTime - g.timer < 40) {
+    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && !pushCall && g.ents.some(o => o !== e && o.alive && o.team === e.team) && SITES[P.site === 'A' ? 'B' : 'A'] && g.cfg.roundTime - g.timer < 40 * roundScale(g)) {
       const other = P.site === 'A' ? 'B' : 'A', st = stageSpots(other);
       if (st.length) { const s = holdSpotFor(g, e, 'lurk' + other, st); return { x: s.x, y: s.y, mode: 'lurk' }; }
     }
@@ -728,7 +732,7 @@ function pickGoal(g, e) {
   const elapsed = g.cfg.roundTime - g.timer, call = g.intel, hint = g.intel || g.intelSoft;
   // last guard alive: no point holding an empty site, wait where the team thinks they're going to plant
   if (ai.stand === 'clutch' && hint && SITES[hint]) { const s = holdSpotFor(g, e, hint); return { x: s.x, y: s.y, mode: 'hold' }; }
-  if (ai.mid && !hint && elapsed < 35) {
+  if (ai.mid && !hint && elapsed < 35 * roundScale(g)) {
     const ms = midSpots();
     if (ms.length) { const s = holdSpotFor(g, e, 'mid', ms); return { x: s.x, y: s.y, mode: 'hold' }; }
   }
