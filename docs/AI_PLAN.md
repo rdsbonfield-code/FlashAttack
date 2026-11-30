@@ -598,6 +598,31 @@ New A/B switches: `noLineups`, `noPopFlash`, `noUtilReact`, `noWallbang`.
 - **RUSH A / RUSH B tactics:** the GO GO GO hit from the start of the round. Everyone sprints straight
   onto the site, with no gathering, lurking or faking. Bot attacking teams pick one about 12% of the time.
 
+## Mid play
+
+**Toggle and new plans:**
+- **MID PLAYER:** a toggle on the vote screen, voted alongside any plan.
+  - On attack, whoever is nearest mid (humans included, never the carrier) holds mid until the hit is
+    called, then joins late.
+  - On defence, one guard spot becomes the mid spot.
+  - A human's team has it off unless voted on. Bot teams turn it on 30% of the time on attack and 10% on
+    defence.
+- **MID → A / MID → B:** the whole team takes mid first, then hits the site from there.
+- **RUSH MID (defence):** every guard pushes mid early for picks, then returns to its spot about 22 s in,
+  or sooner on a firm call.
+- **Vote screen:** tactic cards are now in two rows of four.
+
+**Bot matches** (attacker win %, about 200 matches):
+
+| Plan | Attacker win |
+|---|---|
+| MID → A / MID → B | 64–68% (PUSH A/B: 59–64%) |
+| MID PLAYER on attack | about neutral |
+| RUSH MID | 52–57% (EVEN SPLIT: 53–54%) |
+| MID PLAYER on defence | 5–15 points worse for the guards |
+
+MID PLAYER on defence trades a site player for information, which is why bot defences rarely use it.
+
 ## 14. Roadmap
 
 | Phase | Contents | Measure with |
