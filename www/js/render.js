@@ -1016,7 +1016,10 @@ export class Renderer {
 
     // grenades
     for (const n of g.nades) {
-      c.save(); c.translate(n.x, n.y); c.rotate(n.spin);
+      // in the air: a shadow on the floor, and the grenade drawn higher up and a little bigger the higher it flies
+      const z = n.z || 0;
+      if (z > 1) { c.save(); c.globalAlpha = Math.max(.12, .35 - z / 400); c.fillStyle = INK; c.beginPath(); c.ellipse(n.x, n.y + 4, 9, 4.5, 0, 0, 7); c.fill(); c.restore(); }
+      c.save(); c.translate(n.x, n.y - z * .55); c.scale(1 + z / 260, 1 + z / 260); c.rotate(n.spin);
       if (this.pxOn && item(c, 'nade_' + n.type, 26)) { c.restore(); continue; }
       c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#b5651d' : n.type === 'smoke' ? '#9aa3b5' : '#5fd068';
       rr(c, -7, -9, 14, 18, 5); c.fill(); c.stroke(); c.fillStyle = '#39344f'; c.fillRect(-4, -12, 8, 4);
@@ -1191,7 +1194,9 @@ export class Renderer {
     c.restore();
 
     if (v) this.drawFog(v, ox, oy);
+    if (this.botDebug) { c.save(); c.translate(ox, oy); c.scale(sc, sc); this.drawBotDebug(g); c.restore(); } // after the fog so every bot shows
     this.drawHud(g, ui, ox, oy, dt);
+    if (this.botDebug) this.drawBotDebugPanel(g, ui);
     this.scale = base;
   }
 
@@ -1229,6 +1234,64 @@ export class Renderer {
     c.beginPath(); c.moveTo(30 * u, 0); c.lineTo(16 * u, -11 * u); c.lineTo(16 * u, 11 * u); c.closePath(); c.fill(); c.stroke(); c.restore();
     c.beginPath(); c.arc(0, 0, 15 * u, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 3 * u; c.strokeStyle = INK; c.stroke();
     this.txt(label, 0, 1 * u, 17 * u, '#fff');
+    c.restore();
+  }
+
+  // developer-only bot overlay (?botdebug / F9): world-space part, called inside the camera transform
+  drawBotDebug(g) {
+    if (!this.botDebug || !g || !g.ents) return;
+    const c = this.c, sc = this.scale || 1, px = n => n / sc;
+    c.save(); c.globalAlpha = 1; c.lineCap = 'butt'; c.textAlign = 'center'; c.textBaseline = 'bottom';
+    for (const e of g.ents) {
+      const ai = e.ai; if (!ai || !e.alive) continue;
+      const col = (TEAM[e.team] || TEAM[0]).main, goal = ai.goal;
+      c.lineWidth = px(1.5); c.strokeStyle = col; c.fillStyle = col;
+      if (goal && isFinite(goal.x) && isFinite(goal.y)) { c.globalAlpha = .8; c.beginPath(); c.moveTo(e.x, e.y); c.lineTo(goal.x, goal.y); c.stroke(); c.beginPath(); c.arc(goal.x, goal.y, px(3), 0, 7); c.fill(); }
+      c.globalAlpha = .9;
+      const hs = ai.holdSpot, wa = ai.watch;
+      if (hs) { c.strokeRect(hs.x - px(4), hs.y - px(4), px(8), px(8)); }
+      if (wa) { const r = px(4); c.beginPath(); c.moveTo(wa.x - r, wa.y - r); c.lineTo(wa.x + r, wa.y + r); c.moveTo(wa.x + r, wa.y - r); c.lineTo(wa.x - r, wa.y + r); c.stroke(); }
+      if (hs && wa) { c.globalAlpha = .3; c.lineWidth = px(1); c.beginPath(); c.moveTo(hs.x, hs.y); c.lineTo(wa.x, wa.y); c.stroke(); }
+      const t = ai.target;
+      if (t && t.alive !== false && isFinite(t.x)) { c.globalAlpha = .9; c.strokeStyle = '#ff2020'; c.lineWidth = px(1.5); c.beginPath(); c.moveTo(e.x, e.y); c.lineTo(t.x, t.y); c.stroke(); }
+      if (ai.lastSeenT > 0 && ai.lastSeen) { c.globalAlpha = .8; c.strokeStyle = '#ffd23f'; c.lineWidth = px(1.5); c.beginPath(); c.arc(ai.lastSeen.x, ai.lastSeen.y, px(7), 0, 7); c.stroke(); }
+      const path = ai.path;
+      if (path && path.length) { c.globalAlpha = .7; c.strokeStyle = col; c.lineWidth = px(1.5); c.setLineDash([px(3), px(4)]); c.beginPath(); c.moveTo(e.x, e.y); for (const q of path) c.lineTo(q.x, q.y); c.stroke(); c.setLineDash([]); }
+      c.globalAlpha = 1; c.font = 'bold ' + px(11) + 'px monospace';
+      const txt = (e.persona || '?') + ' ' + (goal?.mode || '-') + (ai.stand ? ' [' + ai.stand + ']' : '');
+      const tx = e.x, ty = e.y - 46;
+      c.lineWidth = px(3); c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineJoin = 'round'; c.strokeText(txt, tx, ty); c.fillStyle = '#fff'; c.fillText(txt, tx, ty);
+    }
+    // each team's knowledge board: what it thinks it knows about each enemy (faded by confidence, ? = heard)
+    if (g.know) for (const team of [0, 1]) for (const tr of g.know[team].tracks.values()) {
+      if (!tr.e.alive) continue;
+      const a = Math.max(.15, Math.min(1, Math.exp(-(g.time - tr.t) / 7))), r = px(6), col = (TEAM[team] || TEAM[0]).main;
+      c.globalAlpha = a; c.strokeStyle = col; c.lineWidth = px(2);
+      c.beginPath(); c.moveTo(tr.x, tr.y - r); c.lineTo(tr.x + r, tr.y); c.lineTo(tr.x, tr.y + r); c.lineTo(tr.x - r, tr.y); c.closePath(); c.stroke();
+      if (tr.src !== 'seen' && tr.src !== 'callout') { c.fillStyle = col; c.font = 'bold ' + px(10) + 'px monospace'; c.textBaseline = 'middle'; c.fillText('?', tr.x, tr.y); }
+    }
+    c.restore();
+  }
+
+  // screen-space text panel for the bot overlay (top-left, below the HUD)
+  drawBotDebugPanel(g, ui) {
+    if (!this.botDebug || !g || !g.ents || !g.ents.some(e => e.ai)) return;
+    const c = this.c, P = g.plan || {}, b = g.bomb || {}, f = n => n == null ? '-' : (typeof n === 'number' ? +n.toFixed(1) : n);
+    const money = [0, 1].map(t => { const l = g.ents.filter(e => e.team === t); return l.length ? Math.round(l.reduce((a, e) => a + (e.money || 0), 0) / l.length) : 0; });
+    const j = o => { try { return JSON.stringify(o) ?? '-'; } catch { return '?'; } };
+    const lines = [
+      'plan site=' + f(P.site) + ' tac=' + f(P.tac) + ' fakeOn=' + f(P.fakeOn) + ' go=' + f(P.go) + ' rush=' + f(P.rush),
+      'intel=' + j(g.intel) + ' soft=' + j(g.intelSoft) + ' retake=' + f(g.retake),
+      'teamPlan=' + j(g.teamPlan),
+      'bomb ' + f(b.state) + ' site=' + f(b.site) + ' t=' + f(b.t),
+      'avg $  ' + (TEAM[0].name) + ' ' + money[0] + '   ' + (TEAM[1].name) + ' ' + money[1],
+    ];
+    const lh = 15, y0 = (ui && ui.safeTop || 0) + 140; // top-right, below the round banner (the top-left is the minimap)
+    c.save(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.font = '12px monospace'; c.textAlign = 'left'; c.textBaseline = 'top';
+    let w = 0; for (const l of lines) w = Math.max(w, c.measureText(l).width);
+    const x = this.W - w - 12;
+    c.fillStyle = 'rgba(10,8,25,.72)'; c.fillRect(x - 6, y0 - 5, w + 12, lines.length * lh + 8);
+    c.fillStyle = '#e8f6ff'; lines.forEach((l, i) => c.fillText(l, x, y0 + i * lh));
     c.restore();
   }
 

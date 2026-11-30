@@ -114,6 +114,7 @@ export class Recorder {
       b: [BOMB.indexOf(b.state), r1(b.x), r1(b.y), r10(b.t || 0), this.idx(b.carrier), b.site || ''],
       bl: g.bullets.flatMap(x => [r1(x.x), r1(x.y), r100(Math.atan2(x.vy, x.vx)), x.team, WEPS.indexOf(x.wid)]),
       n: g.nades.flatMap(x => [NADES.indexOf(x.type), r1(x.x), r1(x.y)]),
+      nz: g.nades.map(x => r1(x.z || 0)), // grenade heights (a separate list so older replays still read)
       f: fires,
       sm: g.smokes.flatMap(s => [r1(s.x), r1(s.y), r10(s.t), r10(s.max), r10(s.seed)]),
       d: g.drops.flatMap(x => [WEPS.indexOf(x.id), r1(x.x), r1(x.y), r100(x.ang)]),
@@ -285,7 +286,7 @@ export class ReplayPlayer {
       const ang = f0.bl[j + 2] / 100, w = WEAPONS[WEPS[f0.bl[j + 4]]] || WEAPONS.pip, sp = w.speed;
       v.bullets.push({ x: f0.bl[j] + Math.cos(ang) * sp * ahead, y: f0.bl[j + 1] + Math.sin(ang) * sp * ahead, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, team: f0.bl[j + 3], wid: WEPS[f0.bl[j + 4]] });
     }
-    v.nades = []; for (let j = 0; j < f0.n.length; j += 3) v.nades.push({ type: NADES[f0.n[j]], x: f0.n[j + 1], y: f0.n[j + 2], spin: this.t * 8 });
+    v.nades = []; for (let j = 0; j < f0.n.length; j += 3) v.nades.push({ type: NADES[f0.n[j]], x: f0.n[j + 1], y: f0.n[j + 2], z: f0.nz ? f0.nz[j / 3] || 0 : 0, spin: this.t * 8 });
     v.fires = []; for (let j = 0; j < f0.f.length; j += 2) { const F0 = h.fires[f0.f[j]]; if (F0) v.fires.push({ x: F0.x, y: F0.y, max: F0.max, seed: F0.seed / 10, t: f0.f[j + 1] / 10 - a * span, list: F0.cells.map(([x, y]) => ({ x, y })) }); }
     v.smokes = []; for (let j = 0; j < f0.sm.length; j += 5) v.smokes.push({ x: f0.sm[j], y: f0.sm[j + 1], t: f0.sm[j + 2] / 10 - a * span, max: f0.sm[j + 3] / 10, seed: f0.sm[j + 4] / 10, r: RULES.smokeRadius });
     v.drops = []; for (let j = 0; j < f0.d.length; j += 4) v.drops.push({ id: WEPS[f0.d[j]], x: f0.d[j + 1], y: f0.d[j + 2], ang: f0.d[j + 3] / 100 });

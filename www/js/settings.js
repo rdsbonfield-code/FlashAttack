@@ -6,6 +6,7 @@ const DEFAULTS = {
   buttons: 'm', stick: 'm',                   // s / m / l
   fps: 60, showFps: false, side: 'atk', map: 'random',
   skin: 'none', difficulty: 'normal', tutorialDone: false, name: '', announcer: true, banter: true, hud: {},
+  roundTime: 120,                             // round length for quick-play bomb matches, as Classic seconds (other modes scale the same)
 };
 
 export const S = { ...DEFAULTS };

@@ -47,6 +47,12 @@ const LINES = {
   wait: ['Holding', 'Waiting', 'Copy, holding here'],
   onme: ['On my way', 'Coming to you', 'With you'],
   save: ['Saving', 'Falling back', 'Copy, saving'],
+  saveWhy: ['{n} of them, can\'t win this, saving', 'Keeping my gun, it\'s {m}v{n}', 'Not worth it, saving'],
+  fallBack: ['Too many on {site}, falling back', 'Can\'t hold {site} alone, backing off for the retake', 'Giving {site}, we retake'],
+  recommit: ['They\'re weak, going back in', 'Wait, this is on, going', 'Changed my mind, I can win this'],
+  coachSave: ['{n} left, just save it', 'Save the gun, it\'s 1v{n}', 'Don\'t throw it away, save'],
+  coachGo: ['You can win this, 1v{n}', 'It\'s on, take them one at a time', 'Go, you\'ve got this'],
+  coachGoHp: ['1v{n}, one of them is {hp} hp', 'Go, last one I hit is on {hp}', 'You\'ve got this, he\'s {hp} hp'],
   siteAtk: ['Rotating to {site}!', 'Switching to {site}, go', '{site} it is'],
   siteDef: ['All on {site}, copy', 'Stacking {site}', 'Heading to {site}'],
   hunt: ['He\'s saving — I\'ll hunt him', 'Going to find the last one', 'Not letting him keep that gun'],
@@ -76,6 +82,11 @@ const LINES = {
   overtime: ['OVERTIME LET\'S GO', 'Here we go...', 'Sweaty hands', 'No pressure'],
   mateDown: ['nt, I\'ll get him', 'Unlucky, I got this', 'Avenging you'],
   lostRound: ['Next one', 'Unlucky', 'We go again'],
+  ecoWhyEco: ['Save this one, full buy next round', 'Eco round, keep your cash', 'Save up, we go big next round'],
+  ecoWhyForce: ['Spend it all, money\'s no good after this', 'Buy everything, no point saving', 'Force it, cash is useless after this'],
+  ecoWhyFull: ['Full buy, let\'s go', 'Rifles and armour, full buy', 'We\'re rich, full buy'],
+  ecoWhyPartial: ['SMGs and vests this round', 'Light buy, SMGs and armour', 'Half buy, vests and SMGs'],
+  ecoAntiEco: ['They\'re on pistols, SMGs are fine', 'They\'re broke, no need for rifles', 'Eco round for them, SMGs will do'],
 };
 export function line(kind, vars = {}, persona = null) {
   const k = persona && LINES[kind + '_' + persona] && Math.random() < .7 ? kind + '_' + persona : kind;
