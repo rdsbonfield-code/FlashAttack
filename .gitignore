@@ -2,3 +2,4 @@ node_modules/
 .DS_Store
 *.log
 .pixellab-work/
+__pycache__/
