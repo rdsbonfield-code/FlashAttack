@@ -74,6 +74,9 @@ Two looks, switched with **Settings → PIXEL ART**:
 
 `tools/pack_px.py <pixellab output>` rebuilds `www/assets/px` (atlases plus `pack.json`) from PixelLab downloads.
 
+New character skins: follow the `character-skin` skill (`.claude/skills/character-skin/SKILL.md`), which runs the
+scripts in `tools/pixellab/` - held-gun versions, animations, recolour to the gun icons, QA previews, lint and packing.
+
 ## Networking groundwork
 
 The simulation runs on a fixed 60 Hz tick, takes each player's input as a small per-tick command, routes every
