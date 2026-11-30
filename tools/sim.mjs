@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Headless bot-vs-bot match runner. Plays full matches with every player driven by the bot brain and prints
 // balance / behaviour metrics (see docs/AI_PLAN.md 3.4). Does not touch www/.
-//   node tools/sim.mjs --matches 20 --seed 1 --map all [--mode classic] [--maxRounds N] [--json]
+//   node tools/sim.mjs --matches 20 --seed 1 --map all [--mode classic] [--maxRounds N] [--json] [--oddsK x] [--calOnly]
 import { Game } from '../www/js/game.js';
 import { MAPS } from '../www/js/maps.js';
 import { MODES } from '../www/js/modes.js';
 import { resetBot } from '../www/js/ai.js';
 import { PERSONA_IDS } from '../www/js/bots.js';
+import { winChance, ODDS } from '../www/js/odds.js';
 
 // ---------- CLI ----------
 const argv = process.argv.slice(2);
@@ -16,7 +17,10 @@ const MAXR = +opt('maxRounds', 0), MAXTICKS = +opt('maxTicks', 600000), mapArg =
 if (!MODES[MODE]) { console.error('unknown mode', MODE, 'have', Object.keys(MODES).join(',')); process.exit(1); }
 const maps = mapArg === 'all' ? MAPS : MAPS.filter(m => m.id === mapArg);
 if (!maps.length) { console.error('unknown map', mapArg, 'have', MAPS.map(m => m.id).join(',')); process.exit(1); }
+const CAL_ONLY = !!opt('calOnly', false), ODDS_K = opt('oddsK', null);
+if (ODDS_K !== null) { if (!isFinite(+ODDS_K)) { console.error('--oddsK needs a number'); process.exit(1); } ODDS.K = +ODDS_K; }
 const TICK = 1 / 60;
+const calSamples = []; // { p: predicted attacker win chance, y: 1 if attackers won, post: bomb planted when sampled }
 
 // ---------- counters: one flat bag of numbers per map, summed for the overall column ----------
 const newBag = () => ({});
@@ -28,6 +32,7 @@ function playMatch(c, seed, mapDef, atkFirst) {
   let g = null, goT = 0, rounds = 0, planted = false, recent = [];
   // per-round tactic / intel tracking, filled by sampleRound() (polls g.intel / g.intelSoft; no hooks into the game)
   let rs = null;
+  let calBuf = null; // winChance samples for the live round, resolved at roundend
   const sampleRound = () => {
     if (!rs) return;
     const P = g.plan || {};
@@ -43,9 +48,9 @@ function playMatch(c, seed, mapDef, atkFirst) {
   };
   const emit = (type, d) => {
     switch (type) {
-      case 'round': planted = false; recent = []; rs = null; break;
+      case 'round': planted = false; recent = []; rs = null; calBuf = null; break;
       case 'go': { // live phase begins: economy snapshot
-        goT = g.time;
+        goT = g.time; calBuf = [];
         rs = { tac: (g.plan && g.plan.tac) || '?', fake: null, firm: null, firstFirm: null, firstSoft: null, flips: 0, fakeBit: false, plantSite: null, lastFirmAtPlant: null };
         sampleRound();
         for (const t of [0, 1]) { const p = g.teamPlan[t]; if (p) inc(c, 'eco.' + p.eco); }
@@ -90,6 +95,7 @@ function playMatch(c, seed, mapDef, atkFirst) {
       case 'roundend': {
         rounds++; inc(c, 'rounds'); inc(c, 'liveSecs', g.time - goT);
         const { winner, reason } = d, atkWon = winner === g.atkTeam;
+        if (calBuf) { for (const s of calBuf) { s.y = atkWon ? 1 : 0; calSamples.push(s); } calBuf = null; }
         if (atkWon) inc(c, 'atkWins');
         if (rs) {
           sampleRound();
@@ -133,6 +139,7 @@ function playMatch(c, seed, mapDef, atkFirst) {
   while (!g.over && g.tick < MAXTICKS && !(MAXR && rounds >= MAXR)) {
     g.update(TICK);
     if (rs && g.tick % 15 === 0) sampleRound(); // every 0.25 s of game time
+    if (calBuf && g.phase === 'live' && g.tick % 60 === 0) calBuf.push({ p: winChance(g, g.atkTeam), post: planted }); // every 1 s; read-only
   }
   const wallMs = Number(process.hrtime.bigint() - t0) / 1e6;
   inc(c, 'matches'); inc(c, 'ticks', g.tick); inc(c, 'wallMs', wallMs);
@@ -183,15 +190,38 @@ function report(c) {
     killsByWeapon: sub(c, 'kw.'), killsByPersona: sub(c, 'kp.'),
   };
 }
-const out = { args: { matches: NMATCH, seed: SEED, mode: MODE, map: mapArg, maxRounds: MAXR || null }, overall: report(total), perMap: Object.fromEntries(Object.entries(perMap).map(([k, v]) => [k, report(v)])), matchLog };
+function calibration(samples) {
+  const stats = ss => {
+    const n = ss.length; if (!n) return { n: 0, brier: null, logLoss: null };
+    let br = 0, ll = 0; const e = 1e-6;
+    for (const s of ss) { br += (s.p - s.y) ** 2; const q = Math.min(1 - e, Math.max(e, s.p)); ll -= s.y ? Math.log(q) : Math.log(1 - q); }
+    return { n, brier: +(br / n).toFixed(4), logLoss: +(ll / n).toFixed(4) };
+  };
+  const buckets = Array.from({ length: 10 }, (_, i) => ({ lo: i / 10, hi: (i + 1) / 10, n: 0, sumP: 0, sumY: 0 }));
+  for (const s of samples) { const b = buckets[Math.min(9, Math.floor(s.p * 10))]; b.n++; b.sumP += s.p; b.sumY += s.y; }
+  return {
+    oddsK: ODDS.K,
+    overall: stats(samples), prePlant: stats(samples.filter(s => !s.post)), postPlant: stats(samples.filter(s => s.post)),
+    buckets: buckets.map(b => ({ lo: b.lo, hi: b.hi, n: b.n, meanPred: b.n ? +(b.sumP / b.n).toFixed(3) : null, actual: b.n ? +(b.sumY / b.n).toFixed(3) : null })),
+  };
+}
+const cal = calibration(calSamples);
+const out = { args: { matches: NMATCH, seed: SEED, mode: MODE, map: mapArg, maxRounds: MAXR || null }, overall: report(total), perMap: Object.fromEntries(Object.entries(perMap).map(([k, v]) => [k, report(v)])), matchLog, calibration: cal };
 if (JSON_OUT) { console.log(JSON.stringify(out, null, 1)); process.exit(0); }
 
 // ---------- table output ----------
+function printCal() {
+  console.log(`\nwinChance calibration (oddsK=${cal.oddsK}, 1 s samples, attacker win prob vs attackers won round)`);
+  console.log('bucket'.padEnd(11) + 'n'.padStart(7) + 'meanPred'.padStart(10) + 'actual'.padStart(9) + '  diff');
+  for (const b of cal.buckets) console.log((b.lo.toFixed(1) + '-' + b.hi.toFixed(1)).padEnd(11) + String(b.n).padStart(7) + f(b.meanPred).padStart(10) + f(b.actual).padStart(9) + (b.n ? '  ' + (b.meanPred - b.actual >= 0 ? '+' : '') + (b.meanPred - b.actual).toFixed(3) : ''));
+  for (const [k, l] of [['overall', 'overall'], ['prePlant', 'pre-plant'], ['postPlant', 'post-plant']]) console.log(`${l.padEnd(11)} n=${cal[k].n}  brier=${f(cal[k].brier)}  logLoss=${f(cal[k].logLoss)}`);
+}
 const names = ['ALL', ...Object.keys(perMap)], reps = [out.overall, ...Object.keys(perMap).map(k => out.perMap[k])];
 const W = Math.max(10, ...names.map(n => n.length + 2));
 const f = v => v === null || v === undefined ? '-' : String(v);
 const row = (label, fn) => console.log(label.padEnd(26) + reps.map(r => f(fn(r)).padStart(W)).join(''));
 const kv = o => Object.entries(o).map(([k, v]) => k + ' ' + v).join('  ');
+if (CAL_ONLY) { printCal(); process.exit(0); }
 console.log(`mode=${MODE} seed=${SEED} matches/map=${NMATCH}` + (MAXR ? ` maxRounds=${MAXR}` : ''));
 console.log(''.padEnd(26) + names.map(n => n.padStart(W)).join(''));
 row('matches', r => r.matches); row('rounds', r => r.rounds); row('unfinished matches', r => r.unfinished);
@@ -216,3 +246,4 @@ console.log('eco calls (team-rounds)     ' + kv(out.overall.eco));
 console.log('kills by weapon             ' + kv(out.overall.killsByWeapon));
 console.log('kills by persona            ' + kv(out.overall.killsByPersona));
 console.log('\nper match wall time (s): ' + matchLog.map(m => (m.wallMs / 1000).toFixed(1) + (m.over ? '' : '!')).join(' '));
+printCal();
