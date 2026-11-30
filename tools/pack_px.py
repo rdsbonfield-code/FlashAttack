@@ -1,13 +1,15 @@
 """Builds www/assets/px (the Pixel graphics pack) from PixelLab output.
 usage: python3 tools/pack_px.py <pixellab out dir>
        python3 tools/pack_px.py <finished dir> --skins-only   (rebuild just the character skins, keep the rest of the pack)
-       python3 tools/pack_px.py <out dir> --items-only        (rebuild just items.png: gun icons, grenades, props)"""
+       python3 tools/pack_px.py <out dir> --items-only        (rebuild just items.png: gun icons, grenades, props)
+       python3 tools/pack_px.py <dir with tiles/> --tiles-only (rebuild just the map tilesets)"""
 import json, os, sys
 from PIL import Image
 SRC = [a for a in sys.argv[1:] if not a.startswith('--')][0]; DST = os.path.join(os.path.dirname(__file__), '..', 'www', 'assets', 'px'); os.makedirs(DST, exist_ok=True)
 SKINS_ONLY = '--skins-only' in sys.argv
 ITEMS_ONLY = '--items-only' in sys.argv
-PARTIAL = SKINS_ONLY or ITEMS_ONLY
+TILES_ONLY = '--tiles-only' in sys.argv
+PARTIAL = SKINS_ONLY or ITEMS_ONLY or TILES_ONLY
 pack = {'chars': {}, 'items': {}, 'tiles': {}}
 if PARTIAL: pack = json.load(open(os.path.join(DST, 'pack.json')))
 DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']  # index = angle / 45deg
@@ -102,7 +104,7 @@ def build(base_dir, anims, out_name):
 
 pack.setdefault('skins', {})
 if not PARTIAL: pack['skins'] = {}
-sdir = '' if ITEMS_ONLY else os.path.join(SRC, 'skins')
+sdir = '' if ITEMS_ONLY or TILES_ONLY else os.path.join(SRC, 'skins')
 for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
     # every download of a character group holds all its states; use the fullest one
     cands = [os.path.join(sdir, sk, d) for d in os.listdir(os.path.join(sdir, sk)) if os.path.isdir(os.path.join(sdir, sk, d))]
@@ -120,7 +122,7 @@ for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
 # matching gun-pixel masks in SRC/hand_mask/<skin>/<gun>/ (same layout) for gun skins and the firing flash
 GUN_IDS = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot']
 HELD = {'idle': 'idle', 'walk': 'walk_armed', 'shoot': 'shoot', 'crouch': 'crouch', 'death': 'death', 'throw': 'throw'}
-hdir = '' if ITEMS_ONLY else os.path.join(SRC, 'hand')
+hdir = '' if ITEMS_ONLY or TILES_ONLY else os.path.join(SRC, 'hand')
 for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
     root = os.path.join(hdir, sk); parts = {}
     for w in GUN_IDS:
@@ -143,7 +145,7 @@ ITEMS = {'gun_pip': 'icon_pip', 'gun_whisper': 'icon_whisper', 'gun_buzzer': 'ic
          'crate_docks': 'crate_docks_soft0', 'crate_foundry': 'crate_foundry_soft1'}
 FLIP = set()  # every icon is drawn pointing right
 sheet = []; x = 0
-for k, f in ({} if SKINS_ONLY else ITEMS).items():
+for k, f in ({} if SKINS_ONLY or TILES_ONLY else ITEMS).items():
     im = trim(Image.open(os.path.join(SRC, 'img', f + '.png')).convert('RGBA'))
     if k in FLIP: im = im.transpose(Image.FLIP_LEFT_RIGHT)  # generated pointing left; every gun must point right
     sheet.append((k, im, x)); x += im.width + 2
@@ -153,7 +155,7 @@ if sheet:
     S2.save(os.path.join(DST, 'items.png'), optimize=True)
 
 # ---- tilesets: wang 2x2-corner tiles, indexed by NW*8 + NE*4 + SW*2 + SE (1 = upper terrain)
-for f in ([] if PARTIAL else sorted(os.listdir(os.path.join(SRC, 'tiles')))):
+for f in ([] if PARTIAL and not TILES_ONLY else sorted(os.listdir(os.path.join(SRC, 'tiles')))):
     if not f.endswith('.json'): continue
     name = f[:-5]; m = json.load(open(os.path.join(SRC, 'tiles', f))); idx = [None] * 16
     for t in m['tileset_data']['tiles']:

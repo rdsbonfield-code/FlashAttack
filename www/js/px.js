@@ -118,7 +118,13 @@ export function paintTiles(c, mapId, MW, MH, TILE, tileAt, flatWalls = true) {
     const dx = x * TILE - TILE / 2, dy = y * TILE - TILE / 2, w = wc(x, y), l = lc(x, y);
     let set = wall, img = iw, i = w;
     if (!w && l && liq) { set = liq; img = il; i = l; }
-    const p = set.idx[i]; if (p) c.drawImage(img, p[0], p[1], s, s, dx, dy, TILE, TILE);
+    const p = set.idx[i]; if (!p) continue;
+    // plain tiles (all floor / all wall) are the same picture everywhere: mirror / turn them by position so the
+    // repeat doesn't line up into a visible grid
+    if (i === 0 || i === 15) {
+      const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1, fy = hsh & 2 ? -1 : 1;
+      c.save(); c.translate(dx + TILE / 2, dy + TILE / 2); c.scale(fx, fy); c.drawImage(img, p[0], p[1], s, s, -TILE / 2, -TILE / 2, TILE, TILE); c.restore();
+    } else c.drawImage(img, p[0], p[1], s, s, dx, dy, TILE, TILE);
   }
   return true;
 }

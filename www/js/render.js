@@ -148,7 +148,8 @@ export class Renderer {
         if (t === '#') {
           const T0 = py - WALL_H, B = py + TILE;
           const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_H, topH = TILE + WALL_H - F; // the front edge's top is shorter: its face is taller
-          k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, px, T0, TILE, edge ? topH : TILE);
+          { const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1; // mirror by position so the brick repeat doesn't line up
+            k.save(); k.translate(px + TILE / 2, 0); k.scale(fx, 1); k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, -TILE / 2, T0, TILE, edge ? topH : TILE); k.restore(); }
           if (edge) {
             k.drawImage(tx.img, tx.x, tx.y + tx.s * (1 - F / TILE), tx.s, tx.s * F / TILE, px, B - F, TILE, F);
             k.fillStyle = 'rgba(26,14,48,.5)'; k.fillRect(px, B - F, TILE, F);
