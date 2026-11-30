@@ -16,6 +16,8 @@ export const TACTICS = {
     { id: 'pushB', name: 'PUSH B', desc: 'Everyone hits B together' },
     { id: 'split', name: 'SPLIT',  desc: 'Pinch both sites at once' },
     { id: 'fake',  name: 'FAKE',   desc: 'Noise at one site, hit the other' },
+    { id: 'rushA', name: 'RUSH A', desc: 'Everyone sprints straight onto A' },
+    { id: 'rushB', name: 'RUSH B', desc: 'Everyone sprints straight onto B' },
   ],
   def: [
     { id: 'split',  name: 'EVEN SPLIT', desc: '2 on A · 2 on B' },
@@ -112,7 +114,7 @@ export function autoTactic(role, last) {
       if (last.atkWon && r < .5) return 'push' + last.site;                             // it worked: do it again
     } else if (last.atkWon && r < .5) return 'stack' + last.site;                       // lost that site: stack it
   }
-  if (role === 'atk') return r < .2 ? 'pushA' : r < .4 ? 'pushB' : r < .7 ? 'split' : 'fake';
+  if (role === 'atk') return r < .17 ? 'pushA' : r < .34 ? 'pushB' : r < .6 ? 'split' : r < .88 ? 'fake' : r < .94 ? 'rushA' : 'rushB';
   return r < .35 ? 'split' : r < .5 ? 'stackA' : r < .65 ? 'stackB' : r < .85 ? 'mid' : r < .925 ? 'allA' : 'allB';
 }
 
@@ -142,6 +144,7 @@ export function playerHint(g, e) {
   if (g.role(e) === 'atk') {
     const P = g.plan;
     if (p.tac === 'fake') return `Everyone shows at ${P.fake} first, then hits ${P.site}`;
+    if (p.tac === 'rushA' || p.tac === 'rushB') return `Rush ${P.site}: everyone sprints straight in, no waiting`;
     if (p.tac === 'split') { const mine = g.playerGroup; return mine ? `Split: your half hits ${mine}` + (mine === P.site ? ' with the charge' : ` · charge goes to ${P.site}`) : `Half the team hits each site · charge goes to ${P.site}`; }
     return `Whole team pushes ${P.site}`;
   }
