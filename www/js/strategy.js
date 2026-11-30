@@ -66,6 +66,42 @@ export function recommendEco(g, team) {
   return avg >= 2100 ? 'partial' : 'eco';
 }
 
+// What is the OTHER team probably doing this round? Returns 'eco' | 'force' | 'full'.
+// Uses only what a real player could work out: the round number, the loss-bonus maths, the other team's loss
+// streak, the call we guessed for them last round, and the guns their survivors visibly kept (dead players are
+// reset by newRound, so any main gun on their side now is a survivor's). Their actual cash is never read.
+//   * pistol rounds: 'eco' (nobody has a main gun yet; they spend the $800). Overtime: 'full' (max money).
+//   * otherwise we keep a running per-player cash estimate in g.ecoEst[team]: what we think was left after last
+//     round's guessed call (a full buy costs ~3700, a force spends it all but ~400, an eco keeps everything)
+//     plus this round's income (win reward if they won, else the loss bonus for their streak), plus the average
+//     value of the guns their survivors kept.
+//   * >= 3700: 'full'. Last round of a half or a loss that ends the match: they must spend, so at least 'force'.
+//     >= 2100: 'force' (SMG / vest buys). Else 'eco'.
+// Kill rewards are not counted (we can't know their kills' worth cheaply), so the estimate runs a little low.
+const LEFTOVER = 400; // assumed cash left after a force buy / a pistol round
+export function enemyEco(g, team) {
+  const foe = 1 - team, C = g.cfg, half = C.swapAfter;
+  const st = (g.ecoEst || (g.ecoEst = [{}, {}]))[foe];
+  if (st.round === g.round && st.call) return st.call;
+  const pistol = g.round === 1 || g.round === half + 1;
+  let cash, call;
+  if (g.ot) { cash = RULES.maxMoney; call = 'full'; }
+  else if (pistol) { cash = RULES.startMoney; call = 'eco'; }
+  else {
+    let carry = LEFTOVER;
+    if (st.round === g.round - 1 && !g.ot) carry = st.call === 'full' ? Math.max(LEFTOVER, st.cash - FULL) : st.call === 'eco' && !st.pistol ? st.cash : LEFTOVER;
+    const streak = (g.lossStreak && g.lossStreak[foe]) || 0;
+    cash = Math.min(RULES.maxMoney, carry + (streak > 0 ? Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * (streak - 1)) : RULES.winReward));
+    const es = g.ents.filter(e => e.team === foe);
+    const keptVal = es.reduce((s, e) => s + (e.slots[0] ? WEAPONS[e.slots[0].id].price : 0), 0) / (es.length || 1);
+    const eff = cash + keptVal;
+    const lastOfHalf = g.round === half, theyLoseOut = g.score[team] >= C.winScore - 1;
+    call = eff >= FULL ? 'full' : lastOfHalf || theyLoseOut || eff >= 2100 ? 'force' : 'eco';
+  }
+  Object.assign(st, { round: g.round, cash, call, pistol });
+  return call;
+}
+
 export function autoTactic(role, last) {
   const r = random();
   if (last) {
