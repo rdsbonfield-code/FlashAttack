@@ -75,7 +75,9 @@ export class Renderer {
     // vent floors and one-way drops
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), px = x * TILE, py = y * TILE;
-      if (t === 'v') { c.fillStyle = '#2b2740'; c.fillRect(px, py, TILE, TILE); if (pix) { c.save(); c.translate(px + TILE / 2, py + TILE / 2); c.imageSmoothingEnabled = false; item(c, 'vent', TILE); c.restore(); } }
+      if (t === 'v' && pix) { this.ductBase(c, x, y); continue; }
+      if (t === 'v') { c.fillStyle = '#2b2740'; c.fillRect(px, py, TILE, TILE); }
+      if ((t === 'n' || t === 's') && pix) { this.stairs(c, x, y, t === 'n'); continue; }
       if (t === 'n' || t === 's') {
         const up = t === 'n';
         c.fillStyle = 'rgba(26,19,51,.22)'; c.fillRect(px, up ? py : py + TILE - 12, TILE, 12); // the lip of the drop
@@ -207,6 +209,52 @@ export class Renderer {
   }
 
 
+
+  // ---------- vents and one-way drops (pixel mode) ----------
+  // a vent: one continuous metal duct through the wall - riveted side rails, a dark inside, a lip where it opens
+  ductBase(c, x, y) {
+    const px = x * TILE, py = y * TILE, V = (dx, dy) => tileAt(x + dx, y + dy) === 'v', along = V(-1, 0) || V(1, 0) || !(V(0, -1) || V(0, 1));
+    const R = 12, steel = '#7d8799', hi = '#b6c0d2', lo = '#3c4352', inside = '#15141e';
+    c.fillStyle = inside; c.fillRect(px, py, TILE, TILE);
+    // ribs inside, so it reads as a tube
+    c.fillStyle = 'rgba(120,130,160,.18)';
+    for (let i = 6; i < TILE; i += 16) along ? c.fillRect(px + i, py + R, 3, TILE - R * 2) : c.fillRect(px + R, py + i, TILE - R * 2, 3);
+    const rail = (rx, ry, rw, rh) => { c.fillStyle = steel; c.fillRect(rx, ry, rw, rh); c.fillStyle = hi; along ? c.fillRect(rx, ry, rw, 2) : c.fillRect(rx, ry, 2, rh); c.fillStyle = lo; along ? c.fillRect(rx, ry + rh - 2, rw, 2) : c.fillRect(rx + rw - 2, ry, 2, rh); };
+    if (along) { rail(px, py, TILE, R); rail(px, py + TILE - R, TILE, R); } else { rail(px, py, R, TILE); rail(px + TILE - R, py, R, TILE); }
+    c.fillStyle = '#2a2f3a';
+    for (const o of [10, TILE - 10]) along ? (c.fillRect(px + o - 2, py + R / 2 - 2, 4, 4), c.fillRect(px + o - 2, py + TILE - R / 2 - 2, 4, 4)) : (c.fillRect(px + R / 2 - 2, py + o - 2, 4, 4), c.fillRect(px + TILE - R / 2 - 2, py + o - 2, 4, 4));
+    // the open ends get a thick lip
+    c.fillStyle = steel;
+    if (along) { if (!V(-1, 0)) { c.fillRect(px, py, 8, TILE); c.fillStyle = hi; c.fillRect(px, py, 2, TILE); c.fillStyle = steel; } if (!V(1, 0)) { c.fillRect(px + TILE - 8, py, 8, TILE); c.fillStyle = lo; c.fillRect(px + TILE - 2, py, 2, TILE); } }
+    else { if (!V(0, -1)) { c.fillRect(px, py, TILE, 8); c.fillStyle = hi; c.fillRect(px, py, TILE, 2); c.fillStyle = steel; } if (!V(0, 1)) { c.fillRect(px, py + TILE - 8, TILE, 8); c.fillStyle = lo; c.fillRect(px, py + TILE - 2, TILE, 2); } }
+    c.strokeStyle = INK; c.lineWidth = 3; c.strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
+  }
+  // the grate across the duct, drawn over anyone crawling inside
+  ductGrate(c, x, y) {
+    const px = x * TILE, py = y * TILE, V = (dx, dy) => tileAt(x + dx, y + dy) === 'v', along = V(-1, 0) || V(1, 0) || !(V(0, -1) || V(0, 1)), R = 12;
+    for (let i = 5; i < TILE; i += 9) {
+      c.fillStyle = 'rgba(150,160,182,.85)'; along ? c.fillRect(px + i, py + R, 4, TILE - R * 2) : c.fillRect(px + R, py + i, TILE - R * 2, 4);
+      c.fillStyle = 'rgba(30,34,46,.7)'; along ? c.fillRect(px + i + 3, py + R, 1, TILE - R * 2) : c.fillRect(px + R, py + i + 3, TILE - R * 2, 1);
+    }
+  }
+  // a one-way drop as a short flight of stone steps going down the way you can cross, with a faint arrow
+  stairs(c, x, y, north) {
+    const px = x * TILE, py = y * TILE, N = 4, h = TILE / N;
+    for (let i = 0; i < N; i++) {
+      const k = north ? N - 1 - i : i, sy = py + i * h;   // k = how far down this step is
+      c.fillStyle = `rgba(20,10,35,${.06 + k * .11})`; c.fillRect(px, sy, TILE, h);
+      // tread edge (lit) and riser (shadow), the riser on the low side of each step
+      c.fillStyle = 'rgba(255,255,255,.4)'; c.fillRect(px, north ? sy + h - 3 : sy, TILE, 3);
+      c.fillStyle = 'rgba(20,10,35,.32)'; c.fillRect(px, north ? sy : sy + h - 4, TILE, 4);
+    }
+    // side walls only at the ends of the flight
+    const st = (dx) => { const q = tileAt(x + dx, y); return q === 'n' || q === 's'; };
+    c.fillStyle = 'rgba(20,10,35,.32)'; if (!st(-1)) c.fillRect(px, py, 6, TILE); if (!st(1)) c.fillRect(px + TILE - 6, py, 6, TILE);
+    // faint arrow so the one-way rule still reads
+    c.save(); c.globalAlpha = .38; c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = 'round'; c.lineJoin = 'round';
+    const cy = py + TILE / 2, d = north ? -1 : 1; c.beginPath(); c.moveTo(px + TILE / 2 - 10, cy - d * 5); c.lineTo(px + TILE / 2, cy + d * 5); c.lineTo(px + TILE / 2 + 10, cy - d * 5); c.stroke(); c.restore();
+  }
+
   // ---------- pixel map dressing (drawn over the PixelLab tiles) ----------
   // soft light / dark patches so the repeating tile stops showing, contact shadow where floor meets a wall or
   // crate, and a scatter of small pixel-art details in the map's own style
@@ -270,7 +318,7 @@ export class Renderer {
     }[id];
     if (!D) return;
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-      if (!floor(x, y) || siteAt((x + .5) * TILE, (y + .5) * TILE)) continue;
+      if (!floor(x, y) || siteAt((x + .5) * TILE, (y + .5) * TILE) || tileAt(x, y) === 'n' || tileAt(x, y) === 's') continue;
       const n = rnd() < .5 ? 0 : rnd() < .7 ? 1 : 2;
       for (let k = 0; k < n; k++) D[(rnd() * D.length) | 0](x * TILE + 8 + rnd() * 40, y * TILE + 10 + rnd() * 40);
     }
@@ -360,7 +408,7 @@ export class Renderer {
           else { c.fillRect(px + 4, py + 2, TILE - 8, 10); c.strokeRect(px + 4, py + 2, TILE - 8, 10); }
         }
       } else if (t === 'v' && this.pxOn) {
-        c.globalAlpha = .55; c.save(); c.translate(px + TILE / 2, py + TILE / 2); c.imageSmoothingEnabled = false; item(c, 'vent', TILE); c.restore(); c.globalAlpha = 1;
+        this.ductGrate(c, d.x, d.y);
       } else if (t === 'v') {
         // vent grate over anyone crawling inside
         c.fillStyle = 'rgba(60,58,82,.62)'; c.fillRect(px, py, TILE, TILE);
