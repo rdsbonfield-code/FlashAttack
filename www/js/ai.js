@@ -106,6 +106,23 @@ export function findThrow(g, e, type, tx, ty, tol = 70) {
   throwCache.set(k, hit && { ang: hit.ang, power: hit.power });
   return hit;
 }
+// Where to shoot blind (see the call at the end of think), or null. A spot qualifies when it's a fresh sighting
+// (or a sound from the last 1.5 s) within the gun's range that we can't see: behind 1-2 tiles of wood with a gun
+// that goes through wood, or inside / behind a smoke with clear walls between. Fires in 0.5 s bursts with a 1.2 s
+// gap, and only with half a magazine or more.
+function wallbangAt(g, e, w, slot) {
+  const ai = e.ai;
+  if (ai.target || slot.mag < w.mag * .5 || w.pellets > 1 || e.acting) return null;
+  const L = ai.lastSeenT > 0 && ai.lastSeen ? ai.lastSeen : ai.heard && g.time - ai.heard.t < 1.5 ? ai.heard : null;
+  if (!L) return null;
+  const d = Math.hypot(L.x - e.x, L.y - e.y);
+  if (d < 80 || d > w.range * .9 || g.canSee(e.x, e.y, L.x, L.y)) return null;
+  const wood = (w.pen || 0) >= .5 ? woodBetween(e.x, e.y, L.x, L.y) : 0;
+  const smoke = los(e.x, e.y, L.x, L.y) && g.smokes.length > 0;  // clear walls, but a smoke hides them
+  if (!(wood >= 1 && wood <= 2) && !smoke) return null;
+  if (g.time > (ai.bangUntil || 0) + 1.2) ai.bangUntil = g.time + .5;
+  return L;
+}
 // The attack's execute (see the call in think): runs for a raider bot that's still waiting its turn after GO
 function execute(g, e, c) {
   const P = g.plan, ai = e.ai, b = g.bomb;
@@ -122,6 +139,22 @@ function execute(g, e, c) {
   ai.executed = true; used.add(choice.sp.x + ',' + choice.sp.y);
   c.throw = choice.type; c.throwAng = choice.t.ang; c.power = choice.t.power;
   if (choice.type === 'smoke') ai.smoked = true;
+}
+// Where an enemy grenade in flight will go off (worked out once per grenade and shared: its flight is fixed)
+function nadePop(n) {
+  if (!n._pop) { const m = { ...n }; while (m.t > 0) stepNade(m, 1 / 60); n._pop = { x: m.x, y: m.y }; }
+  return n._pop;
+}
+// The straight line between two points crosses wood (crates, planks, doors) but no walls: 1 or 2 wooden tiles
+// means a gun with decent penetration can shoot through it
+function woodBetween(x0, y0, x1, y1) {
+  const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 16), seen = new Set();
+  for (let i = 1; i < n; i++) {
+    const tx = Math.floor((x0 + (x1 - x0) * i / n) / TILE), ty = Math.floor((y0 + (y1 - y0) * i / n) / TILE), t = tileAt(tx, ty);
+    if (t === '#') return 0;
+    if (t === 'c' || t === 'p' || t === 'd') seen.add(tx + ',' + ty);
+  }
+  return seen.size;
 }
 // How long a flash popping at p would blind v if v keeps facing the way they face now (same maths as Game.flashBang)
 function blindFor(g, v, p) {
@@ -775,6 +808,15 @@ function think(g, e, dt) {
 
   if (ai.lookAwayT > 0) { ai.lookAwayT -= dt; c.aimAng = ai.lookAwayAng; return c; } // just threw a flash: turn away
 
+  // an enemy flash about to go off in view: turn away from it (how often depends on skill; decided once per flash)
+  if (!ai.noUtilReact) for (const n of g.nades) {
+    if (n.type !== 'flash' || !n.owner || n.owner.team === e.team || n.t > .4) continue;
+    if ((ai.dodged || (ai.dodged = new WeakSet())).has(n)) continue;
+    const d = Math.hypot(n.x - e.x, n.y - e.y), off = Math.abs(angDiff(Math.atan2(n.y - e.y, n.x - e.x), e.ang));
+    if (d > 820 || off > 1.8 || !g.canSee(e.x, e.y, n.x, n.y)) continue;
+    ai.dodged.add(n);
+    if (random() < Math.min(.85, .45 * ai.skill)) { ai.lookAwayT = n.t + .35; ai.lookAwayAng = Math.atan2(e.y - n.y, e.x - n.x); c.aimAng = ai.lookAwayAng; return c; }
+  }
   // blinded: stumble and maybe spray
   if (e.blindT > .35) {
     ai.target = null; ai.sweep += dt;
@@ -876,7 +918,8 @@ function think(g, e, dt) {
       const ang = Math.atan2(dy, dx);
       // flash: only if it pops where the target sees it and no teammate is looking at it; then turn away from it
       // (the bot faces the target, so without turning away it would blind itself)
-      if (e.flash > 0 && d > 300 && random() < (e.persona === 'support' ? .75 : .35)) {
+      const keepFlash = g.role(e) === 'def' && g.bomb.state !== 'planted' && e.flash === 1 && e.persona !== 'support'; // saved for a retake
+      if (e.flash > 0 && !keepFlash && d > 300 && random() < (e.persona === 'support' ? .75 : .35)) {
         const power = Math.min(1, d / 460), p = predictNade(e, 'flash', power, ang);
         if (blindFor(g, t, p) > 1 && flashSafe(g, e, p)) {
           c.throw = 'flash'; c.throwAng = ang; c.power = power;
@@ -911,16 +954,22 @@ function think(g, e, dt) {
     // (its own peek delay) so it isn't re-peeking the same angle the enemy is now aiming at
     const settle = goal.mode === 'hold' && Math.hypot(goal.x - e.x, goal.y - e.y) < 60 && g.time - (ai.lostT ?? -99) < ai.peekDelay;
     if (ok && !settle) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; } else if (!ok) ai.lastSeenT = 0;
+    // they went into (or behind) a smoke: don't walk in blind, hold at the edge and watch the smoke
+    if (ok && !ai.noUtilReact && g.smokes.length) {
+      const L = ai.lastSeen, mid = { x: (L.x + e.x) / 2, y: (L.y + e.y) / 2 };
+      if ((g.smokeAt(L.x, L.y) || g.smokeAt(mid.x, mid.y)) && !g.smokeAt(e.x, e.y)) { gx = e.x; gy = e.y; ai.smokeWatch = { x: L.x, y: L.y, t: g.time }; }
+    }
     // pushing someone who's out of sight round a corner: pop a flash on them first (banked or lobbed so it goes
     // off where they can see it), wait for it to go off, then go
-    if (ok && !settle && e.flash > 0 && !ai.noLineups && g.time > (ai.popFlashT || -99) + 6) {
+    // (not with a teammate close by: they'd walk into it)
+    if (ok && !settle && e.flash > 0 && !ai.noLineups && !ai.noPopFlash && g.time > (ai.popFlashT || -99) + 6 && !g.ents.some(o => o !== e && o.alive && o.team === e.team && Math.hypot(o.x - e.x, o.y - e.y) < 500)) {
       const L = ai.lastSeen, dd = Math.hypot(L.x - e.x, L.y - e.y);
       if (dd > 220 && dd < 700 && !los(e.x, e.y, L.x, L.y)) {
         const t = findThrow(g, e, 'flash', L.x, L.y, 110);
         if (t && flashSafe(g, e, t)) {
           ai.popFlashT = g.time; ai.popWait = g.time + 1.1;
           c.throw = 'flash'; c.throwAng = t.ang; c.power = t.power;
-          if (blindFor(g, { x: e.x, y: e.y, ang: t.ang }, t) > .4) { ai.lookAwayT = 1.25; ai.lookAwayAng = t.ang + Math.PI; }
+          ai.lookAwayT = 1.25; ai.lookAwayAng = t.ang + Math.PI; // face away until it's gone off (a bank shot can come back toward us)
         }
       }
     }
@@ -978,11 +1027,11 @@ function think(g, e, dt) {
   // covers its way onto the site, or molotovs the deepest guard spot (each spot used once per hit; thrown
   // from where it stands, banked or lobbed if need be)
   if (g.cfg.bomb && g.role(e) === 'atk' && !c.throw && !ai.noLineups) execute(g, e, c);
-  // utility: raiders smoke the site they're hitting (or faking) on the way in (without a lineup);
+  // utility: raiders smoke the site they're hitting (or faking) on the way in (the fallback when the execute had no lineup);
   // guards smoke the doorway they're watching once the attack is called on their site
   if (e.smoke > 0 && !ai.smoked && !c.throw) {
     let at = null;
-    if (g.cfg.bomb && g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode !== 'fetch' && (ai.noLineups || !g.plan.go)) {
+    if (g.cfg.bomb && g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode !== 'fetch') {
       const s = SITES[g.plan.fakeOn ? g.plan.fake : g.plan.site], d = Math.hypot(s.cx - e.x, s.cy - e.y);
       if (d > 300 && d < 620 && los(e.x, e.y, s.cx, s.cy)) at = { ang: Math.atan2(s.cy - e.y, s.cx - e.x), power: Math.min(1, Math.max(.35, (d - 60) / 408)) };
     } else if (g.role(e) === 'def' && g.intel && ai.holdSite === g.intel && ai.watch && Math.hypot(goal.x - e.x, goal.y - e.y) < 40) {
@@ -1008,6 +1057,12 @@ function think(g, e, dt) {
   }
   if (dist < 26 && ai.lastSeenT > 0 && !objective) ai.lastSeenT = 0;
 
+  // an enemy frag about to land near us: get out of its blast (not while planting or defusing)
+  if (!ai.noUtilReact && !e.acting) for (const n of g.nades) {
+    if (n.type !== 'frag' || !n.owner || n.owner.team === e.team || n.t > 1.2) continue;
+    const p = nadePop(n), d = Math.hypot(p.x - e.x, p.y - e.y);
+    if (d < 260 && los(p.x, p.y, e.x, e.y)) { const l = d || 1; c.mx = (e.x - p.x) / l; c.my = (e.y - p.y) / l; break; }
+  }
   // where to look
   let want = e.ang;
   const holding = (goal.mode === 'hold' || goal.mode === 'lurk') && dist < 30 && ai.watch && !(ai.lastSeenT > 0);
@@ -1019,7 +1074,12 @@ function think(g, e, dt) {
   else if (ai.alert != null) { want = ai.alert; ai.alertT = (ai.alertT || 0) + dt; if (ai.alertT > 1) { ai.alert = null; ai.alertT = 0; } }
   else if (Math.hypot(c.mx, c.my) > .2) want = Math.atan2(c.my, c.mx);
   else { ai.sweep += dt; want = e.ang + Math.sin(ai.sweep * 1.3 + e.id) * 2.2 * dt * 3; }
+  // shoot where an enemy was just seen or heard through wood (1-2 crate/plank/door tiles, guns that punch through),
+  // or into a smoke they're behind: short bursts, not a whole magazine
+  const bang = ai.noWallbang ? null : wallbangAt(g, e, w, slot);
+  if (bang) want = Math.atan2(bang.y - e.y, bang.x - e.x);
   turnTo(e, c, want, 7, dt);
+  if (bang && Math.abs(angDiff(want, c.aimAng)) < .06 && g.time < (ai.bangUntil || 0)) c.fire = true;
 
   if (slot.mag < WEAPONS[slot.id].mag * .45 && e.reloadT <= 0) c.reload = true;
   if (e.cur === 1 && e.slots[0] && e.reloadT <= 0) c.swap = true;
