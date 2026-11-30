@@ -26,18 +26,47 @@ const merge = (a, b) => { for (const k in b) a[k] = (a[k] || 0) + b[k]; return a
 // Play one match, adding to bag c. Returns { ticks, wallMs, rounds, over }.
 function playMatch(c, seed, mapDef, atkFirst) {
   let g = null, goT = 0, rounds = 0, planted = false, recent = [];
+  // per-round tactic / intel tracking, filled by sampleRound() (polls g.intel / g.intelSoft; no hooks into the game)
+  let rs = null;
+  const sampleRound = () => {
+    if (!rs) return;
+    const P = g.plan || {};
+    if (P.fake) rs.fake = P.fake;
+    const fi = g.intel || null, so = g.intelSoft || null, t = g.time - goT;
+    if (fi !== rs.firm) {
+      if (fi && rs.firm) rs.flips++; // firm call changed from one site to the other
+      if (fi && rs.firstFirm === null) rs.firstFirm = t;
+      rs.firm = fi;
+    }
+    if (fi && rs.fake && fi === rs.fake) rs.fakeBit = true;
+    if (so && rs.firstSoft === null) rs.firstSoft = t;
+  };
   const emit = (type, d) => {
     switch (type) {
-      case 'round': planted = false; recent = []; break;
+      case 'round': planted = false; recent = []; rs = null; break;
       case 'go': { // live phase begins: economy snapshot
         goT = g.time;
+        rs = { tac: (g.plan && g.plan.tac) || '?', fake: null, firm: null, firstFirm: null, firstSoft: null, flips: 0, fakeBit: false, plantSite: null, lastFirmAtPlant: null };
+        sampleRound();
         for (const t of [0, 1]) { const p = g.teamPlan[t]; if (p) inc(c, 'eco.' + p.eco); }
         for (const e of g.ents) { inc(c, 'moneyLeftSum', e.money); inc(c, 'moneyLeftN'); }
         const pistol = g.round === 1 || g.round === g.cfg.swapAfter + 1;
         if (pistol) for (const e of g.ents) { inc(c, 'pistolBots'); if (!e.buyLog || !e.buyLog.length) inc(c, 'pistolNoBuy'); }
         break;
       }
-      case 'planted': planted = true; break;
+      case 'planted': {
+        planted = true;
+        if (rs) {
+          sampleRound();
+          rs.plantSite = d.site; rs.lastFirmAtPlant = g.intel || null;
+          const b = g.bomb;
+          let near = 0, alive = 0;
+          for (const o of g.ents) if (o.alive && g.role(o) === 'def') { alive++; if (Math.hypot(o.x - b.x, o.y - b.y) <= 900) near++; }
+          inc(c, 'plantN'); inc(c, 'plantGuardsNear', near); inc(c, 'plantGuardsAlive', alive);
+          inc(c, 'firmAtPlantN'); if (rs.lastFirmAtPlant) { inc(c, 'firmCalled'); if (rs.lastFirmAtPlant === d.site) inc(c, 'firmRight'); } else inc(c, 'noFirmAtPlant');
+        }
+        break;
+      }
       case 'hit': { // grenade damage to a teammate (bullets never hit teammates)
         const { e, by, wid, dmg } = d;
         if (by && by !== e && by.team === e.team && (wid === 'frag' || wid === 'molly')) inc(c, 'teamNadeDmg', dmg);
@@ -62,6 +91,18 @@ function playMatch(c, seed, mapDef, atkFirst) {
         rounds++; inc(c, 'rounds'); inc(c, 'liveSecs', g.time - goT);
         const { winner, reason } = d, atkWon = winner === g.atkTeam;
         if (atkWon) inc(c, 'atkWins');
+        if (rs) {
+          sampleRound();
+          const k = 'tac.' + rs.tac; inc(c, k + '.n'); if (atkWon) inc(c, k + '.w');
+          if (rs.firstFirm !== null) { inc(c, 'firstFirmN'); inc(c, 'firstFirmSum', rs.firstFirm); }
+          if (rs.firstSoft !== null) { inc(c, 'firstSoftN'); inc(c, 'firstSoftSum', rs.firstSoft); }
+          inc(c, 'flips', rs.flips);
+          if (rs.tac === 'fake' || rs.fake) {
+            inc(c, 'fakeRounds'); if (atkWon) inc(c, 'fakeW');
+            const b = rs.fakeBit ? 'fakeBit' : 'fakeNoBit'; inc(c, b); if (atkWon) inc(c, b + 'W');
+          }
+          rs = null;
+        }
         inc(c, 'win.' + (reason === 'wipe' ? 'elimination' : reason));
         if (planted) { inc(c, 'planted'); inc(c, atkWon ? 'postPlantAtkWin' : 'retakeWin'); }
         // saves: bots that ended the round alive in 'save' mode, and whether their team still won
@@ -89,7 +130,10 @@ function playMatch(c, seed, mapDef, atkFirst) {
   g.player = null; // no human: bot skill is not scaled by difficulty against "the player"
   resetBot(g, p);
   const t0 = process.hrtime.bigint();
-  while (!g.over && g.tick < MAXTICKS && !(MAXR && rounds >= MAXR)) g.update(TICK);
+  while (!g.over && g.tick < MAXTICKS && !(MAXR && rounds >= MAXR)) {
+    g.update(TICK);
+    if (rs && g.tick % 15 === 0) sampleRound(); // every 0.25 s of game time
+  }
   const wallMs = Number(process.hrtime.bigint() - t0) / 1e6;
   inc(c, 'matches'); inc(c, 'ticks', g.tick); inc(c, 'wallMs', wallMs);
   if (!g.over) inc(c, 'unfinished');
@@ -129,6 +173,13 @@ function report(c) {
     eco: sub(c, 'eco.'), avgMoneyUnspentAtGo: per(c.moneyLeftSum, c.moneyLeftN),
     pistol: { bots: c.pistolBots || 0, boughtNothingPct: pct(c.pistolNoBuy, c.pistolBots) },
     saves: { count: c.saves || 0, perRound: per(c.saves, R), teamStillWonPct: pct(c.saveTeamWon, c.saves) },
+    tactics: Object.fromEntries(['pushA', 'pushB', 'split', 'fake'].map(t => [t, { rounds: c['tac.' + t + '.n'] || 0, atkWinPct: pct(c['tac.' + t + '.w'], c['tac.' + t + '.n']) }])),
+    firmCall: { accuracyPct: pct(c.firmRight, c.firmAtPlantN), noCallBeforePlantPct: pct(c.noFirmAtPlant, c.firmAtPlantN), plants: c.firmAtPlantN || 0 },
+    secsGoToFirstFirm: per(c.firstFirmSum, c.firstFirmN), secsGoToFirstSoft: per(c.firstSoftSum, c.firstSoftN),
+    firmCallRoundsPct: pct(c.firstFirmN, R), softCallRoundsPct: pct(c.firstSoftN, R),
+    fake: { rounds: c.fakeRounds || 0, bitPct: pct(c.fakeBit, c.fakeRounds), atkWinPctBit: pct(c.fakeBitW, c.fakeBit), atkWinPctNoBit: pct(c.fakeNoBitW, c.fakeNoBit), atkWinPct: pct(c.fakeW, c.fakeRounds) },
+    guardsAtPlant: { nearSite900: per(c.plantGuardsNear, c.plantN), alive: per(c.plantGuardsAlive, c.plantN) },
+    intelFlipsPerRound: per(c.flips, R),
     killsByWeapon: sub(c, 'kw.'), killsByPersona: sub(c, 'kp.'),
   };
 }
@@ -154,6 +205,12 @@ row('flash enemy blinds /rnd', r => r.flashesPerRound.enemy); row('flash team bl
 row('trade rate %', r => r.tradeRatePct); row('avg $ unspent at go', r => r.avgMoneyUnspentAtGo);
 row('pistol: bought nothing %', r => r.pistol.boughtNothingPct);
 row('saves (count)', r => r.saves.count); row('  team still won %', r => r.saves.teamStillWonPct);
+for (const t of ['pushA', 'pushB', 'split', 'fake']) row('atk tac ' + t + ' win %', r => (r.tactics[t].atkWinPct ?? '-') + ' (' + r.tactics[t].rounds + ')');
+row('firm call = plant site %', r => r.firmCall.accuracyPct); row('plants, no firm call %', r => r.firmCall.noCallBeforePlantPct);
+row('go->1st firm call (s)', r => r.secsGoToFirstFirm); row('go->1st soft call (s)', r => r.secsGoToFirstSoft);
+row('fake rounds', r => r.fake.rounds); row('  fake bit %', r => r.fake.bitPct); row('  atk win % | bit', r => r.fake.atkWinPctBit); row('  atk win % | no bit', r => r.fake.atkWinPctNoBit);
+row('guards near site @plant', r => r.guardsAtPlant.nearSite900); row('guards alive @plant', r => r.guardsAtPlant.alive);
+row('intel flips /rnd', r => r.intelFlipsPerRound);
 console.log('\nflash blinds >1s (totals)   ' + names.map((n, i) => `${n}: ${kv(reps[i].flashBlinds)}`).join(' | '));
 console.log('eco calls (team-rounds)     ' + kv(out.overall.eco));
 console.log('kills by weapon             ' + kv(out.overall.killsByWeapon));
