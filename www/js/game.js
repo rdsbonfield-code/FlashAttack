@@ -2,8 +2,10 @@
 import { random, getRng, setRng, newSeed } from './rng.js';
 import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
 import { MAPS } from './maps.js';
-import { botThink, resetBot } from './ai.js';
-import { DEF_SLOTS, recommendEco, autoTactic, tally } from './strategy.js';
+import { botThink, resetBot, hear, onArrive, findPath } from './ai.js';
+import { resetKnow, stepKnow, share, forget, track, STEP_HEAR } from './knowledge.js';
+import { winChance } from './odds.js';
+import { DEF_SLOTS, recommendEco, enemyEco, autoTactic, tally } from './strategy.js';
 import { randomLook } from './cosmetics.js';
 import { PERSONA_IDS, where, line } from './bots.js';
 import { MODES, ARMS, giveLoadout, roamPoints, respawnSpot } from './modes.js';
@@ -36,6 +38,57 @@ export function setTile(x, y, c) { if (x >= 0 && y >= 0 && x < MW && y < MH) gri
 export const rand = (a, b) => a + random() * (b - a);
 export const pick = arr => arr[(random() * arr.length) | 0];
 export const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+
+// ---------- grenade flight ----------
+// Grenades fly in an arc: they leave the hand at about crate height, rise (higher on a harder throw), and land
+// after `air` seconds, then skid along the floor until the fuse runs out. While higher than a crate they sail
+// over crates; walls, planks and doors are taller and always stop them. Coming down over a crate, a grenade
+// lands on top of it. Horizontal speed and drag are the same in the air and on the ground, so a throw goes as far
+// as it always did; the arc only decides what it clears. Game.stepNades and the bots' throw predictor
+// (ai.js predictNade) both run stepNade, so a bot's prediction is exactly what will happen.
+export const CRATE_H = 30;
+const FUSE = { flash: 1.15, molly: 1, smoke: 1.2, frag: 1.5 };
+export function newNade(e, type, power, ang) {
+  const p = Math.max(.35, Math.min(1, power)), s = 820 * p;
+  return { type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: FUSE[type] || 1.5, owner: e, spin: 0,
+    age: 0, air: .3 + .45 * p, z0: 28, peak: 34 + 50 * p, z: 28 };
+}
+function nadeHeight(n) {
+  if (n.age >= n.air) return 0;
+  const u = n.age / n.air;
+  return n.z0 * (1 - u) + 4 * n.peak * u * (1 - u);
+}
+const nadeBlocked = (n, tx, ty) => opaque(tx, ty) && !(tileAt(tx, ty) === 'c' && n.z >= CRATE_H);
+// one tick of flight for one grenade; returns how many times it bounced off something
+export function stepNade(n, dt) {
+  const f = Math.exp(-1.7 * dt); n.vx *= f; n.vy *= f; n.spin += Math.hypot(n.vx, n.vy) * dt * .03;
+  n.age += dt; n.z = nadeHeight(n);
+  if (n.z < CRATE_H && tileAt(Math.floor(n.x / TILE), Math.floor(n.y / TILE)) === 'c') n.z = CRATE_H; // resting on a crate
+  let bounces = 0;
+  const steps = Math.ceil(Math.hypot(n.vx, n.vy) * dt / 12) || 1;
+  for (let s = 0; s < steps; s++) {
+    const nx = n.x + n.vx * dt / steps;
+    if (nadeBlocked(n, Math.floor(nx / TILE), Math.floor(n.y / TILE))) { n.vx *= -.55; bounces++; } else n.x = nx;
+    const ny = n.y + n.vy * dt / steps;
+    if (nadeBlocked(n, Math.floor(n.x / TILE), Math.floor(ny / TILE))) { n.vy *= -.55; bounces++; } else n.y = ny;
+  }
+  n.t -= dt;
+  return bounces;
+}
+// A grenade that goes off on top of a crate acts from the nearest open floor beside it
+// (so its blast, flash and fire aren't swallowed by the crate it's sitting on)
+export function unstickNade(n) {
+  const tx = Math.floor(n.x / TILE), ty = Math.floor(n.y / TILE);
+  if (!opaque(tx, ty)) return;
+  let best = null, bd = 1e9;
+  for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) {
+    if (opaque(x, y) || solid(x, y)) continue;
+    const px = Math.max(x * TILE + 2, Math.min((x + 1) * TILE - 2, n.x)), py = Math.max(y * TILE + 2, Math.min((y + 1) * TILE - 2, n.y));
+    const d = Math.hypot(px - n.x, py - n.y);
+    if (d < bd) { bd = d; best = { x: px, y: py }; }
+  }
+  if (best) { n.x = best.x; n.y = best.y; }
+}
 
 // Distance along a ray until it hits an opaque tile (grid DDA).
 export function raycast(x, y, dx, dy, max) {
@@ -259,7 +312,7 @@ export class Game {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0]; this.orders = [null, null]; this.orderFx = null;
     resetTiles(); this.tileHp = new Map(); this.doors = new Map();
-    this.intel = null; this.defFocus = null; this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
+    resetKnow(this); this.defFocus = null; // (clears the guards' calls too) this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
     for (const e of this.ents) { e.saidLow = false; e.needsGun = false; }
     this.clutch = [null, null]; this.planter = null; this.defuser = null;
     for (const e of this.ents) { e.rk = 0; e.rdmg = 0; }
@@ -296,7 +349,7 @@ export class Game {
     const carrier = pick(atk);
     this.bomb = { state: 'carried', x: 0, y: 0, t: 0, carrier, site: null };
     this.plan = { site: SITES.A ? 'A' : 'B', tac: null };
-    this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null;
+    this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null; this.playerGroup = null;
     for (const e of this.ents) if (!e.isPlayer || e.selfDrive) resetBot(this, e);
     this.phase = 'vote'; this.timer = RULES.voteTime;
     this.modeRound();
@@ -328,6 +381,8 @@ export class Game {
   }
   resolveVotes() {
     this.phase = 'buy'; this.timer = RULES.buyTime; // buying needs the buy phase open
+    // what each team thinks the other is doing: enemyEcoGuess[t] is team t's read of its opponent (see strategy.js enemyEco)
+    this.enemyEcoGuess = [enemyEco(this, 0), enemyEco(this, 1)];
     for (const team of [0, 1]) {
       const role = this.role({ team }), humans = this.ents.some(o => o.isPlayer && o.team === team);
       // a bot team remembers how its last round went on this side
@@ -337,9 +392,15 @@ export class Game {
       let tac = humans ? tally(this.voteCounts(team, 'tac'), auto) : this.readHuman(team, auto);
       if (this.cfg.oneSite) { const only = Object.keys(SITES)[0]; tac = role === 'atk' ? 'push' + only : 'all' + only; }
       this.teamPlan[team] = { eco, tac };
-      for (const e of this.ents) if (e.team === team && !e.isPlayer) this.botBuy(e, eco);
+      const bots = this.ents.filter(e => e.team === team && !e.isPlayer);
+      for (const e of bots) this.botBuy(e, eco, 'gun');
+      this.botGifts(team, eco); // (after the guns, before the vests and grenades eat the givers' money)
+      for (const e of bots) this.botBuy(e, eco, 'rest');
       this.teamDrops(team, eco);
+      this.teamGear(team, eco);
+      if (humans) this.explainBuy(team, eco);
       role === 'atk' ? this.applyAttack(team, tac) : this.applyDefense(team, tac);
+      if (role === 'def' && eco !== 'eco') this.teamKits(team); // (not on a save round)
     }
     this.emit('plan', { plans: this.teamPlan });
   }
@@ -348,22 +409,64 @@ export class Game {
     if (tac === 'pushA' || tac === 'pushB') P.site = tac.slice(-1);
     if (tac === 'fake') { P.fake = P.site === 'A' ? 'B' : 'A'; P.fakeOn = true; }
     if (tac === 'split') {
-      // alternate bots between the sites; a human counts as part of the charge group
-      const other = P.site === 'A' ? 'B' : 'A', human = this.ents.some(o => o.isPlayer && o.team === team) ? 1 : 0;
-      shuffle(this.ents.filter(e => e.team === team && !e.isPlayer)).forEach((e, i) => { e.ai.group = (i + human) % 2 ? other : P.site; });
+      // half the team to each site (the charge site gets the odd one): whoever is nearer to a site goes to it,
+      // humans included, and the charge carrier always goes with the charge
+      const other = P.site === 'A' ? 'B' : 'A', es = this.ents.filter(e => e.team === team && e.alive);
+      const jobs = es.map((_, i) => i % 2 ? other : P.site);
+      const carrier = this.bomb.carrier;
+      const pick = this.assignJobs(es, jobs, (e, site) => this.siteDist(e, site) + (e === carrier && site !== P.site ? 1e4 : 0));
+      for (const [e, site] of pick) if (e.ai && !e.isPlayer) e.ai.group = site;
+      const me = es.find(e => e.isPlayer); this.playerGroup = me ? pick.get(me) : null;
     }
   }
+  // Walking distance in tiles from where a player stands now to a site (a straight-line guess if there's no path)
+  siteDist(e, siteId) {
+    const s = SITES[siteId]; if (!s) return 1e3;
+    const path = findPath(Math.floor(e.x / TILE), Math.floor(e.y / TILE), Math.floor(s.cx / TILE), Math.floor(s.cy / TILE));
+    return path.length || Math.hypot(s.cx - e.x, s.cy - e.y) / TILE * 1.45;
+  }
+  // Hand out jobs (one each) to players so the total cost is as low as possible. cost(e, job) is mostly walking
+  // distance, so whoever is nearest a site gets sent there. Teams are at most 4, so every assignment is tried.
+  assignJobs(players, jobs, cost) {
+    const n = players.length, used = new Array(jobs.length).fill(false), cur = [];
+    const c = players.map(e => jobs.map(j => cost(e, j)));
+    let best = null, bc = Infinity;
+    const go = (i, sum) => {
+      if (sum >= bc) return;
+      if (i === n) { bc = sum; best = cur.slice(); return; }
+      for (let k = 0; k < jobs.length; k++) {
+        if (used[k]) continue;
+        used[k] = true; cur[i] = k; go(i + 1, sum + c[i][k]); used[k] = false;
+      }
+    };
+    go(0, 0);
+    const out = new Map();
+    if (best) players.forEach((e, i) => out.set(e, jobs[best[i]]));
+    return out;
+  }
+  // Guards' spots for the chosen setup (DEF_SLOTS): the players nearest each site get that site's spots, humans
+  // included (a 2-2 split sends the two nearest A to A and the other two to B; a 3-1 stack sends whoever is
+  // relatively nearest the lone site there). The mid and roaming spots go to whoever's left. The anchor overrides
+  // distance: it always gets a holding spot on a site (never a rotating, mid or roaming one); distance still picks
+  // which site. Otherwise play styles only break near-ties: snipers and humans would rather hold than rotate.
   applyDefense(team, tac) {
-    const slots = DEF_SLOTS[tac].slice();
-    if (this.ents.some(o => o.isPlayer && o.team === team)) this.playerSpot = slots.shift();
-    const order = { anchor: 0, sniper: 1, support: 2, entry: 3, lurker: 4 };
+    const slots = DEF_SLOTS[tac].slice(), es = this.ents.filter(e => e.team === team && e.alive);
     const fixed = s => !s.endsWith('*') && s !== 'M' && s !== 'F';
-    slots.sort((a, b) => fixed(b) - fixed(a));
-    shuffle(this.ents.filter(e => e.team === team && !e.isPlayer)).sort((a, b) => (order[a.persona] ?? 2) - (order[b.persona] ?? 2)).forEach((e, i) => {
-      const s = slots[i % slots.length], ai = e.ai;
+    const dist = new Map(es.map(e => [e, { A: this.siteDist(e, 'A'), B: this.siteDist(e, 'B') }]));
+    const cost = (e, s) => {
+      const walk = s[0] === 'A' || s[0] === 'B' ? dist.get(e)[s[0]] : 0;
+      if (e.persona === 'anchor' && !e.isPlayer && !e.ai.noAnchorLock && !fixed(s) && slots.some(fixed)) return 1e4 + walk; // anchors anchor (noAnchorLock: A/B switch)
+      const holder = e.isPlayer || e.persona === 'sniper';
+      return walk + (holder && !fixed(s) ? .02 : 0) + (e.persona === 'lurker' && fixed(s) ? .01 : 0);
+    };
+    const pick = this.assignJobs(es, slots, cost);
+    for (const [e, s] of pick) {
+      e.defSpot = s;
+      if (e.isPlayer) { if (e === this.player || this.playerSpot == null) this.playerSpot = s; continue; }
+      const ai = e.ai;
       ai.site = s[0] === 'A' || s[0] === 'B' ? s[0] : null;
       ai.rot = s.endsWith('*'); ai.float = s === 'F'; ai.mid = s === 'M';
-    });
+    }
   }
 
   // round start: the charge carrier, lurkers and anchors say what they're up to
@@ -398,6 +501,51 @@ export class Game {
     const mate = this.mate(human);
     if (role === 'def') { if (mate) this.say(mate, 'read', { site }, { delay: 1.2, force: true }); return 'stack' + site; }
     return 'push' + (site === 'A' ? 'B' : 'A');
+  }
+  // guards make sure at least half the team can defuse fast: rotators, mid and floaters first, then the richest
+  teamKits(team) {
+    const guards = this.ents.filter(o => o.team === team && o.alive), want = Math.ceil(guards.length / 2);
+    let have = guards.filter(o => o.kit).length;
+    const moving = o => o.ai && (o.ai.rot || o.ai.float || o.ai.mid) ? 1 : 0;
+    for (const b of guards.filter(o => o.ai && !o.isPlayer && !o.kit).sort((p, q) => moving(q) - moving(p) || q.money - p.money)) {
+      if (have >= want) break;
+      if (b.money >= ITEMS.kit.price + 200 && this.buy(b, 'kit')) have++; // (keep a little back)
+    }
+  }
+  // how many teammates (not counting e) already have a main gun / grenade of this kind
+  teamOwns(e, id) { return this.ents.filter(o => o !== e && o.team === e.team && (o.slots[0] && o.slots[0].id === id || o[id] > 0)).length; }
+  // bot-to-bot drops: on a full or force call the richest bot buys a gun for a teammate bot that still has no main
+  // gun (Lancer, else Triad, else Buzzer), as long as it keeps $650 for itself. One gift per receiver.
+  botGifts(team, eco) {
+    if (eco !== 'full' && eco !== 'force') return;
+    const bots = this.ents.filter(o => o.team === team && o.ai && !o.isPlayer && o.alive);
+    for (const r of bots.filter(o => !o.slots[0]).sort((a, b) => a.money - b.money)) {
+      const giver = bots.filter(b => b !== r && b.money >= WEAPONS.buzzer.price + 650).sort((a, b) => b.money - a.money)[0];
+      if (!giver) break;
+      for (const id of ['lancer', 'triad', 'buzzer']) {
+        if (giver.money - WEAPONS[id].price < 650 || !this.buyFor(giver, r, id, true)) continue;
+        this.say(giver, 'gave', { gun: WEAPONS[id].name }, { force: true, delay: .4 });
+        this.say(r, 'thanks', {}, { force: true, delay: 1 });
+        break;
+      }
+    }
+  }
+  // team-level gear pass after the individual buys: every bot on a full buy has a flash if it can pay, the support
+  // has a smoke (the shop caps smokes at 1 per player), no team ends up with more than 2 molotovs
+  teamGear(team, eco) {
+    if (eco !== 'full') return;
+    const bots = this.ents.filter(o => o.team === team && o.ai && !o.isPlayer && o.alive);
+    for (const b of bots) if (b.money >= ITEMS.flash.price && b.flash < 1) this.buy(b, 'flash');
+    for (const b of bots) if (b.persona === 'support' && b.smoke < 1) this.buy(b, 'smoke');
+  }
+  // one bot on a team with a human says why the team is buying what it is buying
+  explainBuy(team, eco) {
+    if (this.round === 1 || this.round === this.cfg.swapAfter + 1) return; // pistol rounds explain themselves
+    const m = this.mate({ team });
+    if (!m) return;
+    const foe = this.enemyEcoGuess[team];
+    const anti = foe === 'eco' && (eco === 'partial' || (eco === 'full' && random() < .4));
+    this.say(m, anti ? 'ecoAntiEco' : { eco: 'ecoWhyEco', force: 'ecoWhyForce', full: 'ecoWhyFull', partial: 'ecoWhyPartial' }[eco], {}, { delay: .3, force: true });
   }
   // teammates sort out guns for each other
   teamDrops(team, eco) {
@@ -457,32 +605,55 @@ export class Game {
     if (e.isPlayer) this.emit('buy', { id });
     return true;
   }
-  botBuy(e, eco = 'full') {
-    if (eco === 'eco') return; // saving up
+  // part: undefined = the whole buy; 'gun' = just the main gun (so bots can gift each other before spending on the
+  // rest); 'rest' = everything after the gun. resolveVotes runs 'gun', botGifts, then 'rest'.
+  botBuy(e, eco = 'full', part) {
+    const gunPart = part !== 'rest', restPart = part !== 'gun';
+    const foe = this.enemyEcoGuess ? this.enemyEcoGuess[e.team] : 'full';
+    if (eco === 'eco') {
+      if (part === 'rest') return;
+      // stacked eco: against a full buy we still save for next round's full buy (3700), but spend any $500+ above that on a Whisper
+      if (foe === 'full' && this.round !== 1 && this.round !== this.cfg.swapAfter + 1 && e.money - 3700 >= WEAPONS.whisper.price) this.buy(e, 'whisper');
+      return;
+    }
+    if (this.round === 1 || this.round === this.cfg.swapAfter + 1) {
+      if (part === 'rest') return;
+      // pistol round ($800): each play style spends it its own way
+      const atk = this.role(e) === 'atk';
+      const kit = e.persona === 'anchor' || e.persona === 'sniper' ? ['vest'] : e.persona === 'lurker' ? ['whisper', 'flash']
+        : e.persona === 'support' ? ['flash', 'smoke', 'flash'] : atk ? ['vest'] : ['kit', 'flash'];
+      for (const id of kit) this.buy(e, id);
+      return;
+    }
     if (eco === 'force') {
       // everything on the table: the best gun this money buys, then armour, then whatever's left
-      if (!e.slots[0]) for (const w of ['lancer', 'triad', 'thumper', 'buzzer']) if (this.buy(e, w)) break;
+      if (gunPart && !e.slots[0]) for (const w of ['lancer', 'triad', 'thumper', 'buzzer']) if (this.buy(e, w)) break;
+      if (!restPart) return;
       if (!e.slots[0] && e.money >= 500) this.buy(e, 'whisper');
       this.buy(e, 'vest');
       for (const it of ['flash', 'frag', 'smoke', 'flash']) this.buy(e, it);
       return;
     }
-    if (!e.slots[0]) {
+    if (gunPart && !e.slots[0]) {
       const m = e.money;
       const smg = ['buzzer', 'thumper', 'buzzer'];
-      const r = random();
-      const opts = eco === 'partial' ? (m >= 2150 ? smg : [])
-        : e.persona === 'sniper' && m >= 4700 && r < .8 ? ['longshot'] : e.persona === 'entry' && m >= 3350 ? ['lancer', 'triad', 'lancer']
-        : m >= 4850 && r < .2 ? ['longshot'] : m >= 4350 && r < .3 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
+      const r = random(), r2 = random();
+      // at most one Longshot per team; against a team on an eco, non-snipers go for cheap kill-reward guns half the time
+      const ls = !this.teamOwns(e, 'longshot'), cheap = foe === 'eco' && e.persona !== 'sniper' && r2 < .5 && m >= 1500;
+      const opts = cheap ? ['buzzer', 'thumper'] : eco === 'partial' ? (m >= 2150 ? smg : [])
+        : e.persona === 'sniper' && ls && m >= 4700 && r < .8 ? ['longshot'] : e.persona === 'entry' && m >= 3350 ? ['lancer', 'triad', 'lancer']
+        : ls && m >= 4850 && r < .2 ? ['longshot'] : m >= 4350 && r < .3 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
       if (opts.length) this.buy(e, pick(opts));
     }
+    if (!restPart) return;
     this.buy(e, 'vest');
     if (eco === 'partial') { if (random() < .4) this.buy(e, 'flash'); return; }
-    if (e.persona === 'support') { for (const it of ['flash', 'smoke', 'flash', 'molly']) this.buy(e, it); }
-    if (e.persona === 'anchor') { this.buy(e, 'kit'); this.buy(e, 'molly'); }
+    const molly = () => { if (this.teamOwns(e, 'molly') < 2) this.buy(e, 'molly'); }; // team cap: 2 molotovs
+    if (e.persona === 'support') { for (const it of ['flash', 'smoke', 'flash']) this.buy(e, it); molly(); }
+    if (e.persona === 'anchor') { this.buy(e, 'kit'); molly(); }
     if (random() < .6) this.buy(e, 'flash');
     if (random() < .4) this.buy(e, 'frag');
-    if (random() < .35) this.buy(e, 'molly');
+    if (random() < .35) molly();
     if (random() < .45) this.buy(e, 'smoke');
     if (random() < .5) this.buy(e, 'kit');
   }
@@ -520,6 +691,7 @@ export class Game {
     }
 
     if (this.cfg.respawn) for (const e of this.ents) if (!e.alive && e.respawnAt != null && this.time >= e.respawnAt) this.respawn(e);
+    stepKnow(this, onArrive); // radio messages land, the guards' calls update
     for (const e of this.ents) {
       if (!e.alive) continue;
       const c = e.ai && !e.isPlayer ? botThink(this, e, dt) : e.dummy ? { mx: 0, my: 0, aimAng: e.ang } : e.selfDrive ? ((e.ai && e.ai.ctrl) || resetBot(this, e), botThink(this, e, dt)) : this.cmdFor(e);
@@ -604,7 +776,7 @@ export class Game {
     // footsteps: only when running; creeping is silent
     if (spd > RULES.quietSpeed) {
       e.stride = (e.stride || 0) + spd * dt;
-      if (e.stride > RULES.stride) { e.stride -= RULES.stride; e.foot = !e.foot; this.emit('step', { e, foot: e.foot }); }
+      if (e.stride > RULES.stride) { e.stride -= RULES.stride; e.foot = !e.foot; this.emit('step', { e, foot: e.foot }); this.hearStep(e); }
     } else e.stride = RULES.stride * .6; // the first step after sneaking comes quickly
 
     if (acting) return;
@@ -684,10 +856,10 @@ export class Game {
       this.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * s, vy: Math.sin(a) * s, team: e.team, owner: e, dmg: w.dmg, life: w.range / s, wid: slot.id });
     }
     this.emit('shot', { e, wid: slot.id, x: mx, y: my, silent: !!w.silent });
-    // enemy bots hear loud gunfire and turn toward it (silenced guns don't give you away)
+    // enemy bots hear loud gunfire, turn toward it and tell their team (silenced guns don't give you away)
     if (!w.silent) for (const o of this.ents) {
-      if (!o.alive || !o.ai || o.team === e.team || o.ai.target) continue;
-      if (Math.hypot(o.x - e.x, o.y - e.y) < RULES.hearing) { o.ai.alert = Math.atan2(e.y - o.y, e.x - o.x); o.ai.alertT = 0; }
+      if (!o.alive || !o.ai || o.team === e.team) continue;
+      if (Math.hypot(o.x - e.x, o.y - e.y) < RULES.hearing) hear(this, o, e, 'shot');
     }
     if (slot.mag <= 0) { e.burstQ = 0; this.startReload(e); }
   }
@@ -823,7 +995,7 @@ export class Game {
     }
     e.hp -= dmg; e.hitT = .12;
     const kl = Math.hypot(kx, ky) || 1; e.vx += kx / kl * 60; e.vy += ky / kl * 60;
-    if (e.ai && by && by !== e) e.ai.alert = Math.atan2(by.y - e.y, by.x - e.x);
+    if (e.ai && by && by !== e && by.team !== e.team) e.ai.alert = Math.atan2(by.y - e.y, by.x - e.x); // (not toward a teammate's grenade)
     // from: angle pointing back toward where the damage came from (null if it had no direction)
     const from = kx || ky ? Math.atan2(-ky, -kx) : (by && by !== e ? Math.atan2(by.y - e.y, by.x - e.x) : null);
     this.emit('hit', { e, dmg, by, crit, wid, from });
@@ -853,31 +1025,27 @@ export class Game {
     }
     if (by && by !== e && by.team !== e.team && !this.tutorial) this.banterKill(e, by);
     for (const t of [0, 1]) { const cl = this.clutch[t]; if (cl && cl.e.ai && !cl.said && cl.vs >= 2) { cl.said = true; this.say(cl.e, 'clutch', {}, { delay: .8 }); } }
+    this.coachClutch();
     this.feed.push({ a: by ? by.name : '', at: by ? by.team : -1, b: e.name, bt: e.team, wid, t: 6 });
     if (this.feed.length > 5) this.feed.shift();
+    forget(this, e);
+    // a bot going down calls out where its killer is and how hurt they are (the same as its radio line)
+    if (e.ai && by && by !== e && by.team !== e.team && by.alive) share(this, e, by, 'death', by.x, by.y, { hp: Math.ceil(by.hp), react: true });
     this.emit('kill', { e, by, wid });
     if (this.mode !== 'classic' && this.cfg.bomb !== true) this.modeKill(e, by, wid);
   }
 
   // ---------- grenades ----------
   throwNade(e, type, power, ang = e.ang) {
-    const s = 820 * Math.max(.35, Math.min(1, power));
-    this.nades.push({ type, x: e.x, y: e.y, vx: Math.cos(ang) * s + e.vx * .5, vy: Math.sin(ang) * s + e.vy * .5, t: type === 'flash' ? 1.15 : type === 'molly' ? 1 : type === 'smoke' ? 1.2 : 1.5, owner: e, spin: 0 });
+    this.nades.push(newNade(e, type, power, ang));
     this.emit('throw', { e, type });
   }
   stepNades(dt) {
     for (let i = this.nades.length - 1; i >= 0; i--) {
       const n = this.nades[i];
-      const f = Math.exp(-1.7 * dt); n.vx *= f; n.vy *= f; n.spin += Math.hypot(n.vx, n.vy) * dt * .03;
-      const steps = Math.ceil(Math.hypot(n.vx, n.vy) * dt / 12) || 1;
-      for (let s = 0; s < steps; s++) {
-        const nx = n.x + n.vx * dt / steps;
-        if (opaque(Math.floor(nx / TILE), Math.floor(n.y / TILE))) { n.vx *= -.55; this.emit('bounce', n); } else n.x = nx;
-        const ny = n.y + n.vy * dt / steps;
-        if (opaque(Math.floor(n.x / TILE), Math.floor(ny / TILE))) { n.vy *= -.55; this.emit('bounce', n); } else n.y = ny;
-      }
-      n.t -= dt;
-      if (n.t <= 0) { this.nades.splice(i, 1); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : n.type === 'smoke' ? this.popSmoke(n) : this.fragBoom(n); }
+      const bounces = stepNade(n, dt);
+      for (let b = 0; b < bounces; b++) this.emit('bounce', n);
+      if (n.t <= 0) { this.nades.splice(i, 1); unstickNade(n); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : n.type === 'smoke' ? this.popSmoke(n) : this.fragBoom(n); this.hearNade(n); }
     }
   }
   flashBang(n) {
@@ -1078,6 +1246,23 @@ export class Game {
   }
   mate(e, fn = () => true) { const l = this.ents.filter(o => o !== e && o.alive && o.ai && o.team === e.team && fn(o)); return l.length ? pick(l) : null; }
 
+  // A human is the last one alive on their team: a dead bot teammate tells them, once, whether to save the gun or go
+  // for it (from what the team knows, with the same thresholds the bots use for themselves)
+  coachClutch() {
+    if (this.phase !== 'live' || !this.cfg.bomb || !this.cfg.buy) return;
+    for (const t of [0, 1]) {
+      const cl = this.clutch[t];
+      if (!cl || cl.coached || !cl.e.isPlayer || !cl.e.alive) continue;
+      cl.coached = true;
+      const coach = this.ents.find(o => o.team === t && o.ai && !o.alive); if (!coach) continue;
+      const foes = this.ents.filter(o => o.alive && o.team !== t), p = winChance(this, t, t);
+      const gun = cl.e.slots[0] ? WEAPONS[cl.e.slots[0].id].price : 0, theirs = this.score[1 - t];
+      const worthless = !this.ot && (this.round === this.cfg.swapAfter || theirs >= this.cfg.winScore - 1);
+      const hurt = foes.map(o => track(this, t, o)).filter(r => r && r.hp != null && r.hp < 60).sort((a, b) => a.hp - b.hp)[0];
+      const kind = gun >= 1500 && !worthless && p < .2 ? 'coachSave' : hurt ? 'coachGoHp' : 'coachGo';
+      this.say(coach, kind, { n: foes.length, hp: hurt ? hurt.hp : '' }, { delay: 1.2, force: true });
+    }
+  }
   // team orders from the order bar: 'go', 'wait', 'save'
   order(e, type) {
     if (!e.alive || this.phase === 'vote') return false; // (calls made while buying count too)
@@ -1085,6 +1270,7 @@ export class Game {
     this.orderFx = { e, type, t: 2.2 };
     this.orders[team] = null;
     for (const o of bots) { o.ai.pingGoal = null; o.ai.path = null; }
+    if (type === 'go') for (const o of bots) { o.ai.noSave = true; if (o.ai.stand === 'save') o.ai.stand = null; } // GO means nobody saves this round
     if (type === 'wait') {
       this.orders[team] = { type, until: this.time + 15, by: e };
       for (const o of bots) o.ai.waitAt = { x: o.x, y: o.y };
@@ -1126,9 +1312,25 @@ export class Game {
   botCallout(e, target) {
     if (this.time < this.botPingT[e.team]) return;
     this.botPingT[e.team] = this.time + 1.5;
-    this.ping(e, target.x, target.y);
+    this.ping(e, target.x, target.y, true);                                     // the marker shows straight away...
+    share(this, e, target, 'callout', target.x, target.y, { react: true });   // ...teammate bots act on it after the radio delay
     const n = this.ents.filter(o => o.alive && o.team !== e.team && Math.hypot(o.x - target.x, o.y - target.y) < 420 && this.canSee(e.x, e.y, o.x, o.y)).length;
     this.say(e, n > 1 ? 'spotN' : 'spot1', { n, at: where(this, e.team, target.x, target.y) });
+  }
+
+  // enemy bots near a running player hear the footsteps (walls muffle them; walking or crawling is silent)
+  hearStep(e) {
+    for (const o of this.ents) {
+      if (!o.alive || !o.ai || o.team === e.team) continue;
+      const d = Math.hypot(o.x - e.x, o.y - e.y);
+      if (d > STEP_HEAR || (d > STEP_HEAR * .6 && !los(o.x, o.y, e.x, e.y))) continue;
+      hear(this, o, e, 'step');
+    }
+  }
+  // a grenade going off is loud: enemy bots in earshot learn roughly where its thrower's team is playing
+  hearNade(n) {
+    if (!n.owner) return;
+    for (const o of this.ents) if (o.alive && o.ai && o.team !== n.owner.team && Math.hypot(o.x - n.x, o.y - n.y) < RULES.hearing) hear(this, o, n.owner, 'nade', n.x, n.y);
   }
 
   // ---------- smoke ----------
@@ -1166,7 +1368,7 @@ export class Game {
       if (f.tick <= 0) {
         f.tick += .25;
         for (const e of this.ents) {
-          if (!e.alive || (e.team === f.owner.team && e !== f.owner)) continue; // no team damage, like frags
+          if (!e.alive) continue; // fire burns everyone, teammates included (bullets never hit teammates)
           if (!f.cells.has(Math.floor(e.x / TILE) + ',' + Math.floor(e.y / TILE))) continue;
           this.hurt(e, RULES.fireDps * .25 * (e === f.owner ? .5 : 1), f.owner, 'molly');
         }
@@ -1176,10 +1378,9 @@ export class Game {
   }
 
   fragBoom(n) {
-    const R = 230;
+    const R = 230; // hurts everyone in range, teammates included; the thrower takes half
     for (const e of this.ents) {
       if (!e.alive) continue;
-      if (e.team === n.owner.team && e !== n.owner) continue;
       const d = Math.hypot(e.x - n.x, e.y - n.y);
       if (d > R || !los(n.x, n.y, e.x, e.y)) continue;
       this.hurt(e, 120 * (1 - d / R) * (e === n.owner ? .5 : 1), n.owner, 'frag', e.x - n.x, e.y - n.y);

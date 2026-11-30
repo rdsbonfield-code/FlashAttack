@@ -1,6 +1,7 @@
 // Flash Attack — team votes: economy + tactic options, tallying, and bot defaults
 import { random } from './rng.js';
 import { pick } from './game.js';
+import { WEAPONS, RULES } from './config.js';
 
 export const ECO = [
   { id: 'eco',     name: 'ECO',      short: 'ECO',     desc: 'Save cash · pistols only' },
@@ -26,7 +27,8 @@ export const TACTICS = {
   ],
 };
 
-// Guard positions per tactic. First slot is the human's suggested spot.
+// Guard positions per tactic. Each round they're handed out by distance (Game.applyDefense): whoever is
+// nearest a site gets that site's spots, humans included.
 // 'A'/'B' anchor a site, a trailing '*' rotates when the attack is called elsewhere,
 // 'M' lurks forward in mid, 'F' roams near spawn and rotates on the first call.
 export const DEF_SLOTS = {
@@ -43,19 +45,63 @@ export function teamCash(g, team) {
   return Math.round(es.reduce((s, e) => s + e.money, 0) / es.length);
 }
 
-// What a sensible team would do with its money
+// What a sensible team would do with its money. Uses the mode's own rules (Wingman halves are 5 rounds, first to 6).
+const FULL = 3700; // rifle + vest + a grenade or two
 export function recommendEco(g, team) {
+  const es = g.ents.filter(e => e.team === team), C = g.cfg, half = C.swapAfter, theirs = g.score[1 - team];
   const avg = teamCash(g, team);
-  if (avg >= 3700) return 'full';
-  // short on money but can't afford to lose this one: the round right after the pistol round,
-  // or the other side is a round from winning the half or the match
-  const theirs = g.score[1 - team], mustWin = theirs >= 6 || g.round === 2 || g.round === RULES_SWAP + 2;
-  // ...or they've lost two in a row and need to break the other team's run before it snowballs
-  const behind = g.lossStreak && g.lossStreak[team] >= 2;
-  if (avg >= 1100 && (mustWin && avg < 2100 || behind)) return 'force';
+  // money is worth nothing after this round: the last round of a half (money resets at the swap),
+  // a round that ends the match if it's lost, and pistol rounds (spend the $800 on a vest, pistol or utility)
+  const pistol = g.round === 1 || g.round === half + 1;
+  const lastOfHalf = !g.ot && g.round === half, theyWinIfWeLose = !g.ot && theirs >= C.winScore - 1;
+  // a gun kept from last round counts as money already spent on this one
+  const kept = es.reduce((s, e) => s + (e.alive && e.slots[0] ? WEAPONS[e.slots[0].id].price : 0), 0) / es.length;
+  if (avg + kept >= FULL) return 'full';
+  if (pistol || lastOfHalf || theyWinIfWeLose) return 'force';
+  // on a losing run, look one round ahead: if saving now means a full buy next round even after losing
+  // this one too, save (a team that just won keeps the pressure on with SMGs instead)
+  const streak = (g.lossStreak && g.lossStreak[team]) || 0;
+  const lossPay = Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * streak); // what losing this round pays
+  if (streak > 0 && avg + kept + lossPay >= FULL) return 'eco';
+  // otherwise: SMGs if the money's there, else save
   return avg >= 2100 ? 'partial' : 'eco';
 }
-const RULES_SWAP = 6;
+
+// What is the OTHER team probably doing this round? Returns 'eco' | 'force' | 'full'.
+// Uses only what a real player could work out: the round number, the loss-bonus maths, the other team's loss
+// streak, the call we guessed for them last round, and the guns their survivors visibly kept (dead players are
+// reset by newRound, so any main gun on their side now is a survivor's). Their actual cash is never read.
+//   * pistol rounds: 'eco' (nobody has a main gun yet; they spend the $800). Overtime: 'full' (max money).
+//   * otherwise we keep a running per-player cash estimate in g.ecoEst[team]: what we think was left after last
+//     round's guessed call (a full buy costs ~3700, a force spends it all but ~400, an eco keeps everything)
+//     plus this round's income (win reward if they won, else the loss bonus for their streak), plus the average
+//     value of the guns their survivors kept.
+//   * >= 3700: 'full'. Last round of a half or a loss that ends the match: they must spend, so at least 'force'.
+//     >= 2100: 'force' (SMG / vest buys). Else 'eco'.
+// Kill rewards are not counted (we can't know their kills' worth cheaply), so the estimate runs a little low.
+const LEFTOVER = 400; // assumed cash left after a force buy / a pistol round
+export function enemyEco(g, team) {
+  const foe = 1 - team, C = g.cfg, half = C.swapAfter;
+  const st = (g.ecoEst || (g.ecoEst = [{}, {}]))[foe];
+  if (st.round === g.round && st.call) return st.call;
+  const pistol = g.round === 1 || g.round === half + 1;
+  let cash, call;
+  if (g.ot) { cash = RULES.maxMoney; call = 'full'; }
+  else if (pistol) { cash = RULES.startMoney; call = 'eco'; }
+  else {
+    let carry = LEFTOVER;
+    if (st.round === g.round - 1 && !g.ot) carry = st.call === 'full' ? Math.max(LEFTOVER, st.cash - FULL) : st.call === 'eco' && !st.pistol ? st.cash : LEFTOVER;
+    const streak = (g.lossStreak && g.lossStreak[foe]) || 0;
+    cash = Math.min(RULES.maxMoney, carry + (streak > 0 ? Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * (streak - 1)) : RULES.winReward));
+    const es = g.ents.filter(e => e.team === foe);
+    const keptVal = es.reduce((s, e) => s + (e.slots[0] ? WEAPONS[e.slots[0].id].price : 0), 0) / (es.length || 1);
+    const eff = cash + keptVal;
+    const lastOfHalf = g.round === half, theyLoseOut = g.score[team] >= C.winScore - 1;
+    call = eff >= FULL ? 'full' : lastOfHalf || theyLoseOut || eff >= 2100 ? 'force' : 'eco';
+  }
+  Object.assign(st, { round: g.round, cash, call, pistol });
+  return call;
+}
 
 export function autoTactic(role, last) {
   const r = random();
@@ -96,7 +142,7 @@ export function playerHint(g, e) {
   if (g.role(e) === 'atk') {
     const P = g.plan;
     if (p.tac === 'fake') return `Everyone shows at ${P.fake} first, then hits ${P.site}`;
-    if (p.tac === 'split') return `Half the team hits each site · charge goes to ${P.site}`;
+    if (p.tac === 'split') { const mine = g.playerGroup; return mine ? `Split: your half hits ${mine}` + (mine === P.site ? ' with the charge' : ` · charge goes to ${P.site}`) : `Half the team hits each site · charge goes to ${P.site}`; }
     return `Whole team pushes ${P.site}`;
   }
   const s = g.playerSpot || 'A';
