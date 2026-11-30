@@ -101,6 +101,8 @@ function resize() {
 window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { R.buildMap(); });
 window.__R = R;
+try { R.botDebug = new URLSearchParams(location.search).has('botdebug'); } catch { R.botDebug = false; } // developer bot overlay, off by default
+window.addEventListener('keydown', e => { if (e.key === 'F9') { R.botDebug = !R.botDebug; e.preventDefault(); } });
 
 // distance-based loudness relative to whoever we are watching
 const SURFACE_OF = { dustbowl: 'sand', frostbite: 'snow', ruins: 'grass' };
