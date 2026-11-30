@@ -34,10 +34,12 @@ animations of one skin, plus retries). Get the user's go-ahead with the cost bef
    **Show the user before animating.**
 
 3. **Animate** - `node tools/pixellab/skin_animate.mjs <skin>` then `node tools/pixellab/skin_download.mjs <skin>`
-   v3 mode only (redraws the actual character each frame, so the gun stays in his hands). Directions east, south-east,
-   south, north-east, north; the left side is mirrored at pack time. Resumable: re-run to continue.
+   v3 mode only (redraws the actual character each frame, so the gun stays in his hands). All 8 directions - never mirror
+   the left-facing ones (a mirror swaps his hands; he must be right-handed everywhere). Resumable: re-run to continue.
 
 4. **Finish** - `python3 tools/pixellab/skin_finish.py <skin> && python3 tools/pixellab/skin_clean.py <skin>`
+   (firing: make a second held-gun version in a firing stance - stock in the shoulder, gun level, pointing straight ahead
+   in every direction - and animate `shoot` from it; firing from the normal holding pose drifts back to a hip hold)
    Character -> the game palette (team parts become the magenta team key the game paints red / blue); lime -> the gun's
    body ramp, magenta -> its accent ramp (`guns.json`), so every gun matches its icon from every angle; gun masks written
    alongside for gun skins and the firing flash.
@@ -70,7 +72,9 @@ animations of one skin, plus retries). Get the user's go-ahead with the cost bef
   like they came out of the barrel. Firing is now asked per direction ("pointing straight toward the bottom-right corner"),
   stock at the shoulder. Walking north hid pistols behind the body and flipped long guns between shoulders: the north walk
   raises pistols beside the head and pins long guns to the left shoulder.
-- **Left-facing directions**: PixelLab sometimes turns the character the wrong way in west / south-west; mirror the right side.
+- **Mirroring the left-facing directions** made him left-handed in west / south-west / north-west (the user spotted the gun
+  swapping hands). Animate all 8 directions and say he's right-handed; PixelLab can turn the wrong way in those directions,
+  so check facing (the TURNED check and the preview sheet) and redo any that do.
 - **Bigger canvases on some clips**: `pack_px.py` centres frames in the cell - never paste from the corner.
 - **Drawing arms / guns onto frames by code** looks bad at this resolution. Let PixelLab draw poses; use the workbench
   for exact fixes (recolours, stray pixels, small patches) and QA.

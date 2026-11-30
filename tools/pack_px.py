@@ -78,12 +78,12 @@ for k in sorted(os.listdir(adir)) if os.path.isdir(adir) else []:
 def build(base_dir, anims, out_name):
     rows = []; meta = {}
     for key, folder in anims.items():
-        SRC_DIR = {'south': 'south-east', 'south-west': '~south-east', 'west': '~east', 'north-west': '~north-east'} if key == 'shoot' else {}
-        # left-facing directions that weren't made are mirrors of the right-facing ones; a missing south borrows south-east
+        # real frames wherever they exist. Only a direction that wasn't made borrows another: left-facing ones mirror the
+        # right-facing ones (which makes him left-handed, so animate all 8 for anything new) and a missing south uses south-east
+        SRC_DIR = {}
         if folder:
             for d_, m_ in (('west', '~east'), ('south-west', '~south-east'), ('north-west', '~north-east'), ('south', 'south-east')):
-                if not os.path.isdir(os.path.join(base_dir, 'animations', folder, d_)): SRC_DIR.setdefault(d_, m_)
-                elif d_ in SRC_DIR and key == 'shoot' and d_ == 'south': SRC_DIR.pop(d_)
+                if not os.path.isdir(os.path.join(base_dir, 'animations', folder, d_)): SRC_DIR[d_] = m_
         fb = []
         for d in DIRS:
             sd = SRC_DIR.get(d, d); flip = sd.startswith('~'); sd = sd.lstrip('~')
