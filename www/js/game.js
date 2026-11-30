@@ -446,15 +446,17 @@ export class Game {
   }
   // Guards' spots for the chosen setup (DEF_SLOTS): the players nearest each site get that site's spots, humans
   // included (a 2-2 split sends the two nearest A to A and the other two to B; a 3-1 stack sends whoever is
-  // relatively nearest the lone site there). The mid and roaming spots go to whoever's left. Play styles only break
-  // near-ties: anchors and snipers would rather hold than rotate, and so would a human.
+  // relatively nearest the lone site there). The mid and roaming spots go to whoever's left. The anchor overrides
+  // distance: it always gets a holding spot on a site (never a rotating, mid or roaming one); distance still picks
+  // which site. Otherwise play styles only break near-ties: snipers and humans would rather hold than rotate.
   applyDefense(team, tac) {
     const slots = DEF_SLOTS[tac].slice(), es = this.ents.filter(e => e.team === team && e.alive);
     const fixed = s => !s.endsWith('*') && s !== 'M' && s !== 'F';
     const dist = new Map(es.map(e => [e, { A: this.siteDist(e, 'A'), B: this.siteDist(e, 'B') }]));
     const cost = (e, s) => {
       const walk = s[0] === 'A' || s[0] === 'B' ? dist.get(e)[s[0]] : 0;
-      const holder = e.isPlayer || e.persona === 'anchor' || e.persona === 'sniper';
+      if (e.persona === 'anchor' && !e.isPlayer && !fixed(s) && slots.some(fixed)) return 1e4 + walk; // anchors anchor
+      const holder = e.isPlayer || e.persona === 'sniper';
       return walk + (holder && !fixed(s) ? .02 : 0) + (e.persona === 'lurker' && fixed(s) ? .01 : 0);
     };
     const pick = this.assignJobs(es, slots, cost);
