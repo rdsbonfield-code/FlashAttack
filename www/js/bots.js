@@ -47,6 +47,8 @@ const LINES = {
   wait: ['Holding', 'Waiting', 'Copy, holding here'],
   onme: ['On my way', 'Coming to you', 'With you'],
   save: ['Saving', 'Falling back', 'Copy, saving'],
+  siteAtk: ['Rotating to {site}!', 'Switching to {site}, go', '{site} it is'],
+  siteDef: ['All on {site}, copy', 'Stacking {site}', 'Heading to {site}'],
   hunt: ['He\'s saving — I\'ll hunt him', 'Going to find the last one', 'Not letting him keep that gun'],
   read: ['They\'ve read us — probably stacking {site}', 'Careful, they\'ll be waiting on {site} again'],
   readDef: ['They keep holding {site}… hitting the other side', 'They always sit {site}, let\'s avoid it'],

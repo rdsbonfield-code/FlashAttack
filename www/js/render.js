@@ -1085,7 +1085,7 @@ export class Renderer {
       of.t -= dt;
       if (of.t <= 0 || !of.e.alive) g.orderFx = null;
       else {
-        const OC = { go: ['GO GO GO!', '#5cf08a'], wait: ['WAIT!', '#ffd23f'], onme: ['ON ME!', '#3fd0ff'], save: ['SAVE!', '#ff9aa8'] }[of.type];
+        const OC = { go: ['GO GO GO!', '#5cf08a'], wait: ['WAIT!', '#ffd23f'], onme: ['ON ME!', '#3fd0ff'], save: ['SAVE!', '#ff9aa8'], site: [of.label, '#ff9d2e'] }[of.type];
         const sx = ox + of.e.x * this.scale, sy = oy + of.e.y * this.scale - 52 * u - Math.min(1, (2.2 - of.t) * 6) * 8 * u;
         c.globalAlpha = Math.min(1, of.t / .4);
         c.font = `${15 * u}px ${FONT}`; const tw = c.measureText(OC[0]).width + 18 * u;

@@ -174,6 +174,7 @@ export class Game {
         case 'drop': r = this.dropMain(e); break;
         case 'ping': r = this.ping(e, a[0], a[1]); break;
         case 'order': r = this.order(e, a[0]); break;
+        case 'site': r = this.swapSite(e); break;
       }
     } finally { this.rng = getRng(); setRng(prev); }
     if (r) this.log.push([this.tick, 'a', e.id, kind, ...a]);
@@ -258,7 +259,7 @@ export class Game {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0]; this.orders = [null, null]; this.orderFx = null;
     resetTiles(); this.tileHp = new Map(); this.doors = new Map();
-    this.intel = null; this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
+    this.intel = null; this.defFocus = null; this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
     for (const e of this.ents) { e.saidLow = false; e.needsGun = false; }
     this.clutch = [null, null]; this.planter = null; this.defuser = null;
     for (const e of this.ents) { e.rk = 0; e.rdmg = 0; }
@@ -1096,6 +1097,29 @@ export class Game {
     }
     const ack = this.mate(e); if (ack && e.isPlayer) this.say(ack, type, {}, { force: true });
     this.emit('order', { e, type, team });
+    return true;
+  }
+  // SITE button: raiders switch the site the team is hitting; guards send every bot to hold one site
+  siteNext(team) {
+    const atk = this.role({ team }) === 'atk', other = s => s === 'A' ? 'B' : 'A';
+    const n = atk ? other(this.plan.site) : this.defFocus ? other(this.defFocus) : (this.player && siteAt(this.player.x, this.player.y)) || 'A';
+    return SITES[n] ? n : null;
+  }
+  swapSite(e) {
+    if (!e.alive || this.phase === 'vote' || !this.cfg.bomb || this.bomb.state === 'planted' || this.cfg.oneSite) return false;
+    const team = e.team, atk = this.role(e) === 'atk', site = this.siteNext(team); if (!site) return false;
+    const bots = this.ents.filter(o => o.alive && o.ai && o.team === team);
+    if (atk) {
+      const P = this.plan; P.site = site; P.fakeOn = false; P.tac = 'push' + site; P.readyT = null;
+      if (this.teamPlan[team]) this.teamPlan[team].tac = 'push' + site;
+      for (const o of bots) { o.ai.group = null; o.ai.path = null; o.ai.pingGoal = null; }
+    } else {
+      this.defFocus = site; this.intel = site;
+      for (const o of bots) Object.assign(o.ai, { site, rot: false, float: false, mid: false, holdSpot: null, holdSite: null, path: null, pingGoal: null });
+    }
+    this.orderFx = { e, type: 'site', t: 2.2, label: (atk ? 'HIT ' : 'ALL ON ') + site + '!' };
+    const ack = this.mate(e); if (ack && e.isPlayer) this.say(ack, atk ? 'siteAtk' : 'siteDef', { site }, { force: true });
+    this.emit('order', { e, type: 'site', team, site });
     return true;
   }
   // bots call out enemies they spot (at most one callout per team every 1.5s)

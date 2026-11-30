@@ -649,48 +649,11 @@ for (const b of $('b-orders').children) {
   const fire = e => { e.preventDefault(); e.stopPropagation(); if (game && game.act(game.player, 'order', b.dataset.o)) { sfx.ping('site'); b.classList.add('tap'); setTimeout(() => b.classList.remove('tap'), 150); } else sfx.deny(); };
   b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);
 }
-// PING: tap to mark the spot ahead; hold to open the command wheel and push your thumb at GO / WAIT / ON ME / SAVE
-const pw = { on: false, id: null, x: 0, y: 0, t0: 0, open: false, sel: null, done: false, timer: 0 };
-const PW_DIRS = { go: [0, -1], save: [0, 1], wait: [-1, 0], onme: [1, 0] };
-function pwShow() {
-  const b = $('b-ping').getBoundingClientRect(), r = Math.round(62 * R.u), w = $('pwheel');
-  const cx = Math.max(r + 44 * R.u, Math.min(R.W - r - 44 * R.u, b.left + b.width / 2)), cy = Math.max(r + 26 * R.u, Math.min(R.H - r - 26 * R.u, b.top + b.height / 2));
-  Object.assign(w.style, { left: cx + 'px', top: cy + 'px' }); w.style.setProperty('--r', r + 'px');
-  w.classList.remove('hidden'); pw.open = true;
-}
-function pwEnd() { clearTimeout(pw.timer); pw.on = false; pw.open = false; pw.sel = null; $('pwheel').classList.add('hidden'); for (const o of document.querySelectorAll('.pw')) o.classList.remove('on'); $('b-ping').classList.remove('down'); }
-function pwFire(type) { if (game && game.act(game.player, 'order', type)) sfx.ping('site'); pw.done = true; pwEnd(); }
-function pwStart(x, y, id) {
-  const g = game; if (!g || !g.player.alive || g.phase === 'vote' || g.phase === 'buy') return;
-  Object.assign(pw, { on: true, id, x, y, t0: performance.now(), done: false, sel: null });
-  $('b-ping').classList.add('down');
-  pw.timer = setTimeout(() => { if (pw.on) pwShow(); }, 200);
-}
-function pwMove(x, y) {
-  if (!pw.on) return;
-  const dx = x - pw.x, dy = y - pw.y, d = Math.hypot(dx, dy);
-  if (d > 14 * R.u && !pw.open) { clearTimeout(pw.timer); pwShow(); }
-  let sel = null;
-  if (d > 16 * R.u) { let best = -1; for (const [k, [ux, uy]] of Object.entries(PW_DIRS)) { const dot = (dx * ux + dy * uy) / d; if (dot > best) { best = dot; sel = k; } } }
-  pw.sel = sel;
-  for (const o of document.querySelectorAll('.pw')) o.classList.toggle('on', o.dataset.o === sel);
-  if (sel && d > 50 * R.u) pwFire(sel); // pushed far enough: send it straight away
-}
-function pwUp() {
-  if (!pw.on) return;
-  if (pw.sel) pwFire(pw.sel);
-  else if (!pw.open && performance.now() - pw.t0 < 350) { pwEnd(); pingAhead(); } // a quick tap: plain ping
-  else pwEnd();
-}
+// SITE: raiders switch the site the team hits; guards send every bot to one site (ping = tap the minimap or Z)
 {
-  const pb = $('b-ping'), touchOf = e => [...e.changedTouches].find(t => t.identifier === pw.id);
-  pb.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; pwStart(t.clientX, t.clientY, t.identifier); }, { passive: false });
-  pb.addEventListener('touchmove', e => { e.preventDefault(); const t = touchOf(e); if (t) pwMove(t.clientX, t.clientY); }, { passive: false });
-  pb.addEventListener('touchend', e => { e.preventDefault(); if (touchOf(e)) pwUp(); }, { passive: false });
-  pb.addEventListener('touchcancel', () => pwEnd());
-  pb.addEventListener('mousedown', e => { e.preventDefault(); pwStart(e.clientX, e.clientY, 'mouse'); });
-  window.addEventListener('mousemove', e => { if (pw.on && pw.id === 'mouse') pwMove(e.clientX, e.clientY); });
-  window.addEventListener('mouseup', () => { if (pw.on && pw.id === 'mouse') pwUp(); });
+  const pb = $('b-ping');
+  const press = e => { e.preventDefault(); if (game && game.act(game.player, 'site')) { sfx.ping('site'); buzz(15); } else sfx.deny(); };
+  pb.addEventListener('touchstart', press, { passive: false }); pb.addEventListener('mousedown', press);
 }
 input.minimapTap = (x, y) => {
   const m = R.miniRect, g = game;
@@ -1282,6 +1245,8 @@ function frame(now) {
       for (const id of ['flash', 'frag', 'molly', 'smoke']) { const b = $('b-' + id); b.classList.toggle('gone', !p[id]); b.querySelector('.cnt').textContent = p[id]; }
       $('b-swap').classList.toggle('gone', !p.slots[0]);
       $('b-orders').classList.toggle('gone', !game.cfg.bomb || game.cfg.teamSize < 2 || game.tutorial || !p.alive);
+      { const n = game.cfg.bomb && !game.cfg.oneSite && game.cfg.teamSize > 1 && game.bomb.state !== 'planted' ? game.siteNext(p.team) : null, t = n ? (game.role(p) === 'atk' ? '⇆ ' : 'ALL ') + n : '—';
+        $('b-ping').classList.toggle('gone', !n || !p.alive); if ($('b-site').textContent !== t) $('b-site').textContent = t; }
       { const o = game.orders && game.orders[p.team]; for (const b of $('b-orders').children) b.classList.toggle('on', !!o && o.type === b.dataset.o); }
       const sl = p.slots[p.cur]; $('b-reload').classList.toggle('gone', !(sl.mag < WEAPONS[sl.id].mag && sl.res > 0 && !(p.reloadT > 0)));
       if (buyOpen) $('buy-cash').textContent = '$' + p.money;
