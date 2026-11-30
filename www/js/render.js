@@ -3,7 +3,7 @@ import { TILE, WEAPONS, RULES } from './config.js';
 import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
-import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
+import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand } from './game.js';
 import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
@@ -83,9 +83,11 @@ export class Renderer {
         for (const off of [-10, 10]) { const cy = py + TILE / 2 + off; c.beginPath(); c.moveTo(px + 18, cy + (up ? 7 : -7)); c.lineTo(px + TILE / 2, cy + (up ? -7 : 7)); c.lineTo(px + TILE - 18, cy + (up ? 7 : -7)); c.stroke(); }
       }
     }
+    if (pix) this.floorDetail(c, th);
     // sites
     for (const s of Object.values(SITES)) {
       const x = s.x0 * TILE, y = s.y0 * TILE, sw = (s.x1 - s.x0 + 1) * TILE, sh = (s.y1 - s.y0 + 1) * TILE;
+      if (pix) { this.siteDecal(c, s, x, y, sw, sh, th); continue; }
       c.save(); rr(c, x + 6, y + 6, sw - 12, sh - 12, 22); c.clip();
       if (pix) c.globalAlpha = .38;
       c.fillStyle = th.site; c.fillRect(x, y, sw, sh); c.globalAlpha = 1;
@@ -136,7 +138,11 @@ export class Renderer {
       // and ink outlines on the open edges. Drawn a row at a time later so troopers stand in front of / behind them.
       const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_H);
       k.imageSmoothingEnabled = false; k.lineJoin = 'round'; k.lineCap = 'round';
-      const tx = wallTex(currentMap.id), isW = (x, y) => tileAt(x, y) === '#';
+      const tx = wallTex(currentMap.id), isW = (x, y) => tileAt(x, y) === '#', wr = seeded(97), jit = () => (wr() - .5) * .08;
+      // distance (in tiles, up to 4) from each wall tile to the nearest non-wall tile
+      const dmap = new Map(), depth = (x, y) => { const key = x + ',' + y; if (dmap.has(key)) return dmap.get(key); let d = 4;
+        for (let r = 1; r < 4 && d === 4; r++) for (let yy = y - r; yy <= y + r && d === 4; yy++) for (let xx = x - r; xx <= x + r; xx++) if (xx >= 0 && yy >= 0 && xx < MW && yy < MH && !isW(xx, yy)) { d = r; break; }
+        dmap.set(key, d); return d; };
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
         const t = tileAt(x, y), px = x * TILE, py = y * TILE;
         if (t === '#') {
@@ -148,7 +154,14 @@ export class Renderer {
             k.fillStyle = 'rgba(26,14,48,.5)'; k.fillRect(px, B - F, TILE, F);
             k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
           }
-          if (!isW(x, y - 1)) { k.fillStyle = 'rgba(255,255,255,.22)'; k.fillRect(px, T0, TILE, 5); }
+          // depth: tops darken the further they are from an open edge, each tile a touch lighter or darker, and a
+          // lit rim on every exposed edge
+          const dist = depth(x, y); if (dist > 1) { k.fillStyle = `rgba(14,8,30,${Math.min(.42, .1 + dist * .08)})`; k.fillRect(px, T0, TILE, edge ? topH : TILE); }
+          const j = jit(); k.fillStyle = j > 0 ? `rgba(255,255,255,${j})` : `rgba(10,5,25,${-j})`; k.fillRect(px, T0, TILE, edge ? topH : TILE);
+          k.fillStyle = 'rgba(255,255,255,.2)';
+          if (!isW(x, y - 1)) k.fillRect(px, T0, TILE, 5);
+          if (!isW(x - 1, y)) k.fillRect(px, T0, 4, edge ? topH : TILE);
+          if (!isW(x + 1, y)) { k.fillStyle = 'rgba(14,8,30,.25)'; k.fillRect(px + TILE - 4, T0, 4, edge ? topH : TILE); }
           k.strokeStyle = INK; k.lineWidth = 4; k.beginPath();
           if (!isW(x, y - 1)) { k.moveTo(px, T0); k.lineTo(px + TILE, T0); }
           if (!isW(x, y + 1)) { k.moveTo(px, B - WALL_FACE); k.lineTo(px + TILE, B - WALL_FACE); k.moveTo(px, B); k.lineTo(px + TILE, B); }
@@ -190,6 +203,98 @@ export class Renderer {
         k.lineTo(px + i + s - 8, py + i + s); k.arcTo(px + i + s, py + i + s, px + i + s, py + i + s - 8, 8); k.lineTo(px + i + s, py + i - ch + s - 8); k.stroke();
       }
     }
+  }
+
+
+  // ---------- pixel map dressing (drawn over the PixelLab tiles) ----------
+  // soft light / dark patches so the repeating tile stops showing, contact shadow where floor meets a wall or
+  // crate, and a scatter of small pixel-art details in the map's own style
+  floorDetail(c, th) {
+    const id = currentMap.id, rnd = seeded(41 + id.length * 7), floor = (x, y) => { const t = tileAt(x, y); return t !== '#' && t !== 'c' && t !== 'w' && t !== 'v'; };
+    const W = MW * TILE, H = MH * TILE;
+    // 1. large patches
+    c.save();
+    for (let i = 0; i < MW * MH / 10; i++) {
+      const x = rnd() * W, y = rnd() * H, r = 60 + rnd() * 150, dark = rnd() < .55, g = c.createRadialGradient(x, y, 0, x, y, r);
+      const col = dark ? (id === 'frostbite' ? '70,110,170' : id === 'ruins' ? '20,60,30' : '30,15,40') : '255,250,225';
+      const a = dark ? (id === 'frostbite' ? .06 : .09) : (id === 'docks' || id === 'foundry' ? .035 : .07);
+      g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    c.restore();
+    // 2. contact shadow along the base of walls and crates (soft, all round)
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!floor(x, y)) continue;
+      const px = x * TILE, py = y * TILE;
+      for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+        if (floor(x + dx, y + dy)) continue;
+        const ax = dx > 0 ? px + TILE : px, ay = dy > 0 ? py + TILE : py, L = dy < 0 ? 22 : 12;
+        const g = dx ? c.createLinearGradient(ax, 0, ax - dx * L, 0) : c.createLinearGradient(0, ay, 0, ay - dy * L);
+        g.addColorStop(0, 'rgba(20,10,35,.30)'); g.addColorStop(1, 'rgba(20,10,35,0)'); c.fillStyle = g;
+        if (dx) c.fillRect(Math.min(ax, ax - dx * L), py, L, TILE); else c.fillRect(px, Math.min(ay, ay - dy * L), TILE, L);
+      }
+    }
+    // 3. details, on a 3px pixel grid so they match the art
+    const P = 3, dot = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(Math.round(x / P) * P, Math.round(y / P) * P, w * P, h * P); };
+    const D = {
+      dustbowl: [
+        (x, y) => { dot(x, y, 2, 1, '#b98a4c'); dot(x + 6, y + 3, 1, 1, '#b98a4c'); dot(x + 3, y - 4, 1, 1, '#c99a5a'); },                         // pebbles
+        (x, y) => { for (let i = 0; i < 6; i++) dot(x + i * P, y + Math.round(Math.sin(i * 1.7) * 2) * P, 1, 1, 'rgba(120,80,40,.55)'); },        // crack
+        (x, y) => { dot(x, y, 1, 2, '#9c8a3a'); dot(x + P, y - P, 1, 3, '#b8a24a'); dot(x + 2 * P, y, 1, 2, '#9c8a3a'); },                       // dry tuft
+        (x, y) => { dot(x, y, 4, 3, 'rgba(255,240,200,.35)'); dot(x + P, y + P, 2, 1, 'rgba(255,240,200,.4)'); },                                 // sun-bleached patch
+      ],
+      frostbite: [
+        (x, y) => { dot(x, y, 5, 2, 'rgba(255,255,255,.85)'); dot(x + P, y - P, 3, 1, 'rgba(255,255,255,.85)'); dot(x, y + 2 * P, 5, 1, 'rgba(150,180,220,.5)'); }, // drift
+        (x, y) => { for (let i = 0; i < 5; i++) dot(x + i * P, y + (i % 2) * P, 1, 1, 'rgba(120,170,230,.6)'); dot(x + 2 * P, y + 2 * P, 1, 1, 'rgba(120,170,230,.6)'); }, // ice crack
+        (x, y) => { dot(x, y, 1, 1, 'rgba(110,140,190,.5)'); dot(x + 2 * P, y + 3 * P, 1, 1, 'rgba(110,140,190,.5)'); dot(x, y + 6 * P, 1, 1, 'rgba(110,140,190,.5)'); }, // footprints
+        (x, y) => { dot(x, y, 2, 1, '#8b97ad'); dot(x + P, y - P, 1, 1, '#aab4c6'); },                                                             // stone
+      ],
+      ruins: [
+        (x, y) => { dot(x, y, 1, 1, '#ff6b9a'); dot(x + P, y + P, 1, 1, '#ffd23f'); dot(x + 2 * P, y, 1, 1, '#ff6b9a'); dot(x + P, y - P, 1, 1, '#ff6b9a'); }, // flowers
+        (x, y) => { dot(x, y, 3, 2, '#8a8a7a'); dot(x + P, y - P, 2, 1, '#a6a690'); dot(x, y + 2 * P, 3, 1, '#5e5e50'); },                       // stone
+        (x, y) => { dot(x, y, 4, 3, 'rgba(10,50,20,.22)'); dot(x - P, y + P, 6, 1, 'rgba(10,50,20,.18)'); },                                       // dark grass
+        (x, y) => { dot(x, y, 2, 1, '#c9a24a'); dot(x + 4 * P, y + 2 * P, 2, 1, '#b5862e'); },                                                     // fallen leaves
+      ],
+      docks: [
+        (x, y) => { dot(x, y, 5, 3, 'rgba(10,8,20,.35)'); dot(x + P, y + P, 3, 1, 'rgba(60,90,140,.35)'); },                                       // oil / puddle
+        (x, y) => { dot(x, y, 1, 1, '#9aa3b5'); dot(x + 8 * P, y, 1, 1, '#9aa3b5'); },                                                             // nails
+        (x, y) => { for (let i = 0; i < 4; i++) dot(x + i * P, y + (i % 2) * P, 1, 1, 'rgba(10,8,20,.45)'); },                                       // plank crack
+        (x, y) => { dot(x, y, 3, 3, 'rgba(200,170,110,.35)'); dot(x + P, y + P, 1, 1, 'rgba(10,8,20,.4)'); },                                       // rope / coil
+      ],
+      foundry: [
+        (x, y) => { dot(x, y, 5, 3, 'rgba(5,5,10,.45)'); dot(x + P, y + P, 2, 1, 'rgba(120,120,160,.25)'); },                                       // oil
+        (x, y) => { dot(x, y, 3, 2, 'rgba(170,80,30,.45)'); dot(x + P, y + 2 * P, 2, 1, 'rgba(170,80,30,.35)'); },                                  // rust
+        (x, y) => { dot(x, y, 4, 1, 'rgba(255,200,40,.35)'); dot(x, y + 2 * P, 4, 1, 'rgba(255,200,40,.35)'); },                                    // worn hazard paint
+        (x, y) => { dot(x, y, 1, 1, 'rgba(255,140,40,.6)'); dot(x + 2 * P, y + P, 1, 1, 'rgba(255,90,30,.5)'); },                                     // embers
+      ],
+    }[id];
+    if (!D) return;
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!floor(x, y) || siteAt((x + .5) * TILE, (y + .5) * TILE)) continue;
+      const n = rnd() < .5 ? 0 : rnd() < .7 ? 1 : 2;
+      for (let k = 0; k < n; k++) D[(rnd() * D.length) | 0](x * TILE + 8 + rnd() * 40, y * TILE + 10 + rnd() * 40);
+    }
+  }
+  // a site, painted on the ground: a light tint, a dashed painted border with corner brackets, and the letter
+  // stencilled faintly on the floor (was: loud stripes and a giant outlined letter)
+  siteDecal(c, s, x, y, sw, sh, th) {
+    const m = 10, x0 = x + m, y0 = y + m, w = sw - m * 2, h = sh - m * 2;
+    c.save();
+    c.globalAlpha = .16; c.fillStyle = th.site; c.fillRect(x0, y0, w, h); c.globalAlpha = 1;
+    // dashed border
+    c.strokeStyle = th.site; c.lineWidth = 6; c.setLineDash([18, 14]); c.globalAlpha = .75; c.strokeRect(x0, y0, w, h); c.setLineDash([]);
+    // corner brackets
+    c.globalAlpha = .95; c.lineWidth = 8; c.lineCap = 'square'; const L = 34;
+    for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x0 + w, y0, -1, 1], [x0, y0 + h, 1, -1], [x0 + w, y0 + h, -1, -1]]) { c.beginPath(); c.moveTo(cx + sx * L, cy); c.lineTo(cx, cy); c.lineTo(cx, cy + sy * L); c.stroke(); }
+    // the letter painted on the ground in chunky pixels (5x7 glyph), with a darker drop under it
+    const G = { A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'] }[s.id];
+    if (G) {
+      const u = Math.max(10, Math.min(18, Math.floor(h * .5 / 7))), gx = s.cx - 2.5 * u, gy = s.cy - 3.5 * u;
+      for (const [off, col, al] of [[4, '#1a1333', .22], [0, th.site, .55]]) {
+        c.globalAlpha = al; c.fillStyle = col;
+        G.forEach((row, yy) => [...row].forEach((v, xx) => { if (v === '1') c.fillRect(gx + xx * u + off, gy + yy * u + off, u, u); }));
+      }
+    }
+    c.restore();
   }
 
   // a raised pixel prop: its sprite as the top, lifted by h, and a darkened slice of it as the front face
