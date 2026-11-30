@@ -12,6 +12,7 @@ export const TEAM = [
   { main: '#ff4d6a', dark: '#c4264a', light: '#ffa3b1', shot: '#ffd0c2', name: 'RED' },
 ];
 const FONT = '"Titan One","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif';
+const GRAD_WRAPS = new Set(['gold', 'rainbow', 'aurora', 'master']);
 const WALL_H = 18;   // how far a block's top is lifted above its tile (= how much it hides behind it)
 const WALL_FACE = 40; // pixel mode: the wall's front face height; the extra over WALL_H comes out of the wall's own tile, so it looks taller without hiding more
 const KICK = w => w === 'hammer' || w === 'thumper' || w === 'longshot' ? 6 : w === 'pip' || w === 'whisper' ? 2.5 : 3.5;
@@ -383,7 +384,7 @@ export class Renderer {
     if (af) {} else if (away) gun();
     c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
     if (e.suit && e.suit !== 'none' && fr.mask) this.suitOver(fr, e, size, oy, alpha);
-    if (af) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha, e.recoil || 0);
+    if (af || (sf0 && fr.gun)) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha, af ? e.recoil || 0 : 0); // crouch / throw keep their gun skin too
     if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white || this.whiteOf(fr), fr.white ? fr.sx : 0, fr.white ? fr.sy : 0, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
     if (!af && !away) gun();
     // hats sit on the helmet
@@ -417,6 +418,19 @@ export class Renderer {
     const k = sc.getContext('2d'); k.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s); k.globalCompositeOperation = 'source-in'; k.fillStyle = '#fff'; k.fillRect(0, 0, fr.s, fr.s); return sc;
   }
   // colour the held gun: each weapon's accent colour, or the player's gun skin
+  // the gun's bounding box inside one sprite frame (from its mask), cached per frame
+  gunBox(fr) {
+    const cache = this.gunBoxes || (this.gunBoxes = new Map()), key = (fr.gun.src || fr.file || '') + ':' + fr.sx + ',' + fr.sy;
+    let bb = cache.get(key);
+    if (!bb) {
+      const t = this.boxScratch || (this.boxScratch = document.createElement('canvas')); t.width = t.height = fr.s;
+      const k = t.getContext('2d', { willReadFrequently: true }); k.clearRect(0, 0, fr.s, fr.s); k.drawImage(fr.gun, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s);
+      const d = k.getImageData(0, 0, fr.s, fr.s).data; let x0 = fr.s, y0 = fr.s, x1 = -1, y1 = -1;
+      for (let y = 0; y < fr.s; y++) for (let x = 0; x < fr.s; x++) if (d[(y * fr.s + x) * 4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      bb = x1 < 0 ? [0, 0, fr.s, fr.s] : [x0, y0, x1 - x0 + 1, y1 - y0 + 1]; cache.set(key, bb);
+    }
+    return bb;
+  }
   gunOver(fr, wid, wrap, size, oy, alpha, flash = 0) {
     const sc = this.gunScratch || (this.gunScratch = document.createElement('canvas')); sc.width = sc.height = fr.s;
     const k = sc.getContext('2d'), skin = wrap && wrap !== 'none', c = this.c;
@@ -424,8 +438,16 @@ export class Renderer {
     k.drawImage(fr.gun, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s); k.globalCompositeOperation = 'source-in';
     // guns drawn in their real colours only need painting for a gun skin; key-coloured ones get their accent tint
     if (skin || !fr.real) {
-      if (skin) { const o = this.c; this.c = k; this.wrapFill(wrap, 0, 0, fr.s); this.c = o; k.shadowBlur = 0; } else k.fillStyle = GUN_TINT[wid] || '#8a90a8';
-      k.fillRect(0, 0, fr.s, fr.s);
+      if (skin) {
+        // fit the skin to this frame's gun (its box in the sprite), not the whole frame: otherwise a gradient or pattern
+        // lands differently on the gun in every direction and pose and the colours seem to change
+        const bb = this.gunBox(fr), o = this.c; this.c = k;
+        k.save(); k.translate(bb[0], bb[1]);
+        if (GRAD_WRAPS.has(wrap)) { k.scale(Math.max(bb[2], bb[3]) / 40, bb[3] / 30); this.wrapFill(wrap, 0, 0, 40); k.fillRect(0, 0, 40, 30); } // gradients: stretched over the gun in the shop icon's proportions
+        else { this.wrapFill(wrap, 0, 0, bb[2]); k.fillRect(0, 0, bb[2], bb[3]); }                                                       // patterns: same size, anchored to the gun
+        k.restore();
+        this.c = o; k.shadowBlur = 0;
+      } else { k.fillStyle = GUN_TINT[wid] || '#8a90a8'; k.fillRect(0, 0, fr.s, fr.s); }
       c.globalAlpha = alpha * (skin ? .78 : .45); c.drawImage(sc, -size / 2, -size / 2 + oy, size, size);
     }
     if (flash > .55) { // the gun lights up for a moment as it fires
