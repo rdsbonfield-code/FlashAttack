@@ -99,19 +99,22 @@ for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
             parts[w] = build(os.path.join(root, w), {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot'}, f'skin_{sk}_{w}.png')
     if 'base' in parts: pack['skins'][sk] = {'parts': parts}
 
-# hand-drawn skins (traced and finished in the PixelLab workbench): SRC/hand/<skin>/<base|pistol|smg|rifle|shotgun|sniper|heavy>
-POSE = {'pip': 'pistol', 'whisper': 'whisper', 'buzzer': 'smg', 'thumper': 'shotgun', 'triad': 'triad', 'lancer': 'rifle', 'hammer': 'heavy', 'longshot': 'sniper'}
+# finished skins (one character, a set per gun, finished in the PixelLab workbench): SRC/hand/<skin>/<gun>/ with the
+# matching gun-pixel masks in SRC/hand_mask/<skin>/<gun>/ (same layout) for gun skins and the firing flash
+GUN_IDS = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot']
+HELD = {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot', 'crouch': 'crouching', 'death': 'falling_backward', 'throw': 'throw_object'}
 hdir = os.path.join(SRC, 'hand')
 for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
-    root = os.path.join(hdir, sk); parts = {}; built = {}
-    if os.path.isdir(os.path.join(root, 'base')):
-        parts['base'] = build(os.path.join(root, 'base'), {'idle': None, 'crouch': 'crouching', 'death': 'falling_backward', 'throw': 'throw_object', 'sneak': 'walking_while_crouched'}, f'skin_{sk}_base.png')
-    for w, pose in POSE.items():
-        d = os.path.join(root, pose)
+    root = os.path.join(hdir, sk); parts = {}
+    for w in GUN_IDS:
+        d = os.path.join(root, w)
         if not os.path.isdir(os.path.join(d, 'rotations')): continue
-        if pose not in built: built[pose] = build(d, {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot'}, f'skin_{sk}_{pose}.png')
-        parts[w] = built[pose]
-    if 'base' in parts: pack['skins'][sk] = {'parts': parts}
+        anims = {k: v for k, v in HELD.items() if os.path.isdir(os.path.join(d, 'animations', v))}
+        parts[w] = build(d, anims, f'skin_{sk}_{w}.png')
+        md = os.path.join(SRC, 'hand_mask', sk, w)
+        if os.path.isdir(md):
+            build(md, anims, f'skin_{sk}_{w}_gun.png'); parts[w]['mask'] = f'skin_{sk}_{w}_gun.png'
+    if parts: pack['skins'][sk] = {'parts': parts}
 
 # ---- items: trimmed single sprites
 # guns: the hand-drawn workbench icons (side view, pointing right, one shared pixel size)

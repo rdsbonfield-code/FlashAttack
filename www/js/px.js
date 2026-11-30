@@ -173,14 +173,19 @@ function bakeSkin(rec, team) {
   if (!rec.head) { rec.head = headAnchors(c, 48); PX.head[rec.file] = rec.head; PX.img[rec.file] = c; }
   return c;
 }
-function skinAtlas(file, team) {
+function skinAtlas(file, team, maskFile) {
   let rec = skinFiles.get(file);
   if (!rec) {
-    rec = { file, img: null, baked: [null, null], gun: null, head: null }; skinFiles.set(file, rec);
+    rec = { file, img: null, baked: [null, null], gun: null, head: null, maskImg: null, needMask: !!maskFile }; skinFiles.set(file, rec);
     load('assets/px/' + file + '?v=' + (PX.pack.v || '')).then(img => { rec.img = img; }).catch(() => { rec.failed = true; });
+    // art with real gun colours ships its gun pixels as a separate mask (for gun skins and the firing flash)
+    if (maskFile) load('assets/px/' + maskFile + '?v=' + (PX.pack.v || '')).then(img => {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
+      rec.maskImg = c; rec.gun = c; PX.gunMask[file] = c;
+    }).catch(() => { rec.needMask = false; });
     return null;
   }
-  if (!rec.img) return null;
+  if (!rec.img || (rec.needMask && !rec.maskImg)) return null;
   return rec.baked[team] || (rec.baked[team] = bakeSkin(rec, team));
 }
 export function hasSkin(sk) { return !!(PX.pack && PX.pack.skins && PX.pack.skins[sk]); }
@@ -188,14 +193,14 @@ export function hasSkin(sk) { return !!(PX.pack && PX.pack.skins && PX.pack.skin
 export function skinFrame(sk, part, team, ang, anim, f) {
   const s = PX.pack && PX.pack.skins && PX.pack.skins[sk], p = s && s.parts[part]; if (!p) return null;
   const m = p.anims[anim]; if (!m || (!m.real && anim !== 'idle')) return null;
-  const img = skinAtlas(p.file, team); if (!img) return null;
+  const img = skinAtlas(p.file, team, p.mask); if (!img) return null;
   let dir = ((Math.round(ang / (Math.PI / 4)) % 8) + 8) % 8;
   if (anim === 'shoot' && dir === 2 && Math.cos(ang) < 0) dir = 3;
   const col = Math.floor(f) % m.n, row = m.row + dir, rec = skinFiles.get(p.file);
-  return { skin: true, n: m.n, file: p.file, img, gun: part === 'base' ? null : rec.gun, head: headAt(p.file, p.size, col, row), s: p.size, sx: col * p.size, sy: row * p.size, dir };
+  return { skin: true, real: !!p.mask, n: m.n, file: p.file, img, gun: part === 'base' ? null : rec.gun, head: headAt(p.file, p.size, col, row), s: p.size, sx: col * p.size, sy: row * p.size, dir };
 }
 // start loading a skin's art ahead of time (the match's characters, the menu preview)
 export function warmSkin(sk, parts, teams = [0, 1]) {
   const s = PX.pack && PX.pack.skins && PX.pack.skins[sk]; if (!s) return;
-  for (const part of parts) { const p = s.parts[part]; if (p) for (const t of teams) skinAtlas(p.file, t); }
+  for (const part of parts) { const p = s.parts[part]; if (p) for (const t of teams) skinAtlas(p.file, t, p.mask); }
 }

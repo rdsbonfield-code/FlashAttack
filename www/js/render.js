@@ -340,7 +340,7 @@ export class Renderer {
       // character skin: the same character in every pose; falls back to the older art while its sprites load
       if (since < .5 && held) { const t0 = skinFrame(sk, wid, e.team, e.ang, 'shoot', 0); if (t0) af = skinFrame(sk, wid, e.team, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (t0.n - 1) : 1); }
       if (!af && held) af = skinFrame(sk, wid, e.team, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
-      if (!held) sf0 = skinFrame(sk, 'base', e.team, e.ang, anim, f);
+      if (!held) sf0 = skinFrame(sk, wid, e.team, e.ang, anim, f) || skinFrame(sk, 'base', e.team, e.ang, anim, f);   // crouch / throw with the gun he's holding
     }
     if (!af && !sf0 && since < .5 && held) { const sf = armedFrame(e.team, wid, e.ang, 'shoot', 0, true); if (sf) af = armedFrame(e.team, wid, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (sf.n - 1) : 1, true); }
     if (!af && !sf0) af = held && armedFrame(e.team, wid, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
@@ -412,11 +412,15 @@ export class Renderer {
   // colour the held gun: each weapon's accent colour, or the player's gun skin
   gunOver(fr, wid, wrap, size, oy, alpha, flash = 0) {
     const sc = this.gunScratch || (this.gunScratch = document.createElement('canvas')); sc.width = sc.height = fr.s;
-    const k = sc.getContext('2d'), skin = wrap && wrap !== 'none';
+    const k = sc.getContext('2d'), skin = wrap && wrap !== 'none', c = this.c;
+    if (!fr.gun) return;
     k.drawImage(fr.gun, fr.sx, fr.sy, fr.s, fr.s, 0, 0, fr.s, fr.s); k.globalCompositeOperation = 'source-in';
-    if (skin) { const o = this.c; this.c = k; this.wrapFill(wrap, 0, 0, fr.s); this.c = o; k.shadowBlur = 0; } else k.fillStyle = GUN_TINT[wid] || '#8a90a8';
-    k.fillRect(0, 0, fr.s, fr.s);
-    const c = this.c; c.globalAlpha = alpha * (skin ? .78 : .45); c.drawImage(sc, -size / 2, -size / 2 + oy, size, size);
+    // guns drawn in their real colours only need painting for a gun skin; key-coloured ones get their accent tint
+    if (skin || !fr.real) {
+      if (skin) { const o = this.c; this.c = k; this.wrapFill(wrap, 0, 0, fr.s); this.c = o; k.shadowBlur = 0; } else k.fillStyle = GUN_TINT[wid] || '#8a90a8';
+      k.fillRect(0, 0, fr.s, fr.s);
+      c.globalAlpha = alpha * (skin ? .78 : .45); c.drawImage(sc, -size / 2, -size / 2 + oy, size, size);
+    }
     if (flash > .55) { // the gun lights up for a moment as it fires
       k.globalCompositeOperation = 'source-in'; k.fillStyle = '#fff6a8'; k.fillRect(0, 0, fr.s, fr.s);
       c.globalAlpha = alpha * (flash - .55) * 1.6; c.drawImage(sc, -size / 2, -size / 2 + oy, size, size);
@@ -431,14 +435,14 @@ export class Renderer {
     return { x: e.x + (mx - l.fr.s / 2) * l.S, y: e.y + (my - l.fr.s / 2) * l.S + l.oy, a: fa + Math.max(-.4, Math.min(.4, Math.atan2(Math.sin(e.ang - fa), Math.cos(e.ang - fa)))) };
   }
   thrown(e) { this.thr.set(e, this.t); }
-  body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t, sk: hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null }); }
+  body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t, wid: e.slots && e.slots[e.cur] && e.slots[e.cur].id, sk: hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null }); }
   drawBodies(g) {
     const c = this.c; c.imageSmoothingEnabled = false;
     this.bodies = this.bodies.filter(b => !b.e.alive);
     for (const b of this.bodies) {
       if (b.e.alive) continue;
       const S = 2.3, real = hasAnim(b.team, 'death'), n = real ? animLen(b.team, 'death') : 1, f = Math.min(n - 1, (this.t - b.t0) * 12);
-      const sfr = b.sk && skinFrame(b.sk, 'base', b.team, b.ang, 'death', Math.min(6, (this.t - b.t0) * 12));
+      const sfr = b.sk && (skinFrame(b.sk, b.wid, b.team, b.ang, 'death', Math.min(6, (this.t - b.t0) * 12)) || skinFrame(b.sk, 'base', b.team, b.ang, 'death', Math.min(6, (this.t - b.t0) * 12)));
       const fr = sfr || trooperFrame(b.team, b.ang, real ? 'death' : 'idle', f), size = fr.s * S;
       c.save(); c.translate(b.x, b.y); c.globalAlpha = .9;
       if (!real && !sfr) { c.rotate(Math.PI / 2); c.globalAlpha = .6; }
