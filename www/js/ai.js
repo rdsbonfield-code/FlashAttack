@@ -337,13 +337,7 @@ function pickGoal(g, e) {
   if (ord) {
     if (g.time > ord.until || !ord.by.alive || (ord.type === 'wait' && b.state === 'planted')) g.orders[e.team] = null;
     else if (ord.type === 'wait' && ai.waitAt) return { x: ai.waitAt.x, y: ai.waitAt.y, mode: 'wait' };
-    else if (ord.type === 'onme') {
-      const p = ord.by, a = e.id * 2.1, d = Math.hypot(p.x - e.x, p.y - e.y);
-      if (d < 150) return { x: e.x, y: e.y, mode: 'wait' }; // close enough: cover them
-      let gx = p.x + Math.cos(a) * 70, gy = p.y + Math.sin(a) * 70;
-      if (solid(Math.floor(gx / TILE), Math.floor(gy / TILE))) { gx = p.x; gy = p.y; }
-      return { x: gx, y: gy, mode: 'follow' };
-    } else if (ord.type === 'save') {
+    else if (ord.type === 'save') {
       // save the gun: fall back towards your own spawn and stay out of fights
       const sp = SPAWNS[role === 'atk' ? 'atk' : 'def'], t = sp[e.id % sp.length];
       return { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE, mode: 'save' };

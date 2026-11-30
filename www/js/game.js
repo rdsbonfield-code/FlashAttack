@@ -1078,7 +1078,7 @@ export class Game {
   }
   mate(e, fn = () => true) { const l = this.ents.filter(o => o !== e && o.alive && o.ai && o.team === e.team && fn(o)); return l.length ? pick(l) : null; }
 
-  // quick commands from the ping wheel: 'go', 'wait', 'onme', 'save'
+  // team orders from the order bar: 'go', 'wait', 'save'
   order(e, type) {
     if (!e.alive || this.phase === 'vote') return false; // (calls made while buying count too)
     const team = e.team, atk = this.role(e) === 'atk', bots = this.ents.filter(o => o.alive && o.ai && o.team === team);
@@ -1089,7 +1089,7 @@ export class Game {
       this.orders[team] = { type, until: this.time + 15, by: e };
       for (const o of bots) o.ai.waitAt = { x: o.x, y: o.y };
       if (this.plan) this.plan.rush = false; // WAIT calls off a rush too
-    } else if (type === 'onme') this.orders[team] = { type, until: this.time + 18, by: e };
+    }
     else if (type === 'save') this.orders[team] = { type, until: this.time + 999, by: e };
     else if (type === 'go') {
       if (atk && this.plan) { this.plan.fakeOn = false; this.plan.go = true; this.plan.rush = true; for (const o of bots) o.ai.group = null; } // GO GO GO: drop the fake / split / waiting and rush the site now

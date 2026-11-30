@@ -48,7 +48,7 @@ export const TUTORIAL = [
     setup: (g, d) => { const p = g.player; p.slots[0] = null; p.cur = 1; const s = freeSpot(g, 150, 240); g.dropGun({ id: 'lancer', mag: 25, res: 75 }, s.x, s.y); },
     done: g => !!g.player.slots[0] },
 
-  { title: 'CALLOUTS', text: 'Tap anywhere on the minimap to ping a spot for your team. In a match, SITE switches which site your team hits (or, defending, sends them all to one site), and GO, WAIT, ON ME and SAVE give orders.', keys: 'Keyboard: Z', hint: null,
+  { title: 'CALLOUTS', text: 'Tap anywhere on the minimap to ping a spot for your team. In a match, SITE switches which site your team hits (or, defending, sends them all to one site), and GO, WAIT and SAVE give orders.', keys: 'Keyboard: Z', hint: null,
     on: (type, e, g, d) => { if (type === 'ping' && e.by === g.player) d.pinged = true; },
     done: (g, d) => !!d.pinged },
 

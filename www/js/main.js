@@ -644,7 +644,7 @@ function pingAhead() {
   const d = Math.max(40, raycast(p.x, p.y, dx, dy, 650) - 20);
   g.act(p, 'ping', Math.round(p.x + dx * d), Math.round(p.y + dy * d));
 }
-// order buttons: one tap sends GO / WAIT / ON ME / SAVE to your team
+// order buttons: one tap sends GO / WAIT / SAVE to your team
 for (const b of $('b-orders').children) {
   const fire = e => { e.preventDefault(); e.stopPropagation(); if (game && game.act(game.player, 'order', b.dataset.o)) { sfx.ping('site'); b.classList.add('tap'); setTimeout(() => b.classList.remove('tap'), 150); } else sfx.deny(); };
   b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);
@@ -1141,7 +1141,7 @@ input.onKey = k => {
   if (k === 'm') $('b-mute').click();
   if ((k === 'escape' || k === 'p') && game && !game.over) setPaused(!paused);
   if (k === 'z') pingAhead();
-  if (game && game.player && { t: 1, y: 1, u: 1, j: 1 }[k]) game.act(game.player, 'order', { t: 'go', y: 'wait', u: 'onme', j: 'save' }[k]);
+  if (game && game.player && { t: 1, y: 1, j: 1 }[k]) game.act(game.player, 'order', { t: 'go', y: 'wait', j: 'save' }[k]);
   // vote from the keyboard: 1-3 economy, 4 onward tactic
   if (game && game.phase === 'vote' && /^[1-9]$/.test(k)) {
     const n = +k;
