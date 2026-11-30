@@ -41,6 +41,7 @@ function announce(text, opts = {}) {
 const canvas = $('game');
 const R = new Renderer(canvas);
 const input = new Input(canvas);
+if (location.hostname === 'localhost') window.__fa = { get game() { return game; } }; // local testing only
 let game = null, viewer = null, buyOpen = false, sideSwapped = false, tickAcc = 0, carry = null;
 const TICK = 1 / 60;
 const ui = { viewer: null, sticks: [input.move, input.aim], fire: input.aim, safeTop: 0, safeLeft: 0, safeRight: 0, safeBottom: 0, fireHome: null, aimLine: null, nadeAim: null, nadeStick: null, touch: false };
@@ -106,6 +107,23 @@ const SURFACE_OF = { dustbowl: 'sand', frostbite: 'snow', ruins: 'grass' };
 function vol(x, y) { const v = viewer || R.cam; return Math.max(0, 1 - Math.hypot(x - v.x, y - v.y) / 1500); }
 const buzz = ms => { if (!S.vibrate) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* unsupported */ } };
 let killcam = null;
+// dead: watch a living teammate, with their fog of war (no free camera, no auto director); cycle with ◀ ▶ / arrow keys
+let watchId = null;
+function watchMate(step) {
+  const p = game && game.player; if (!p) return null;
+  const mates = game.ents.filter(e => e.alive && e.team === p.team && e !== p);
+  if (!mates.length) { watchId = null; return null; }
+  let i = mates.findIndex(e => e.id === watchId);
+  if (i < 0) i = 0; else i = (i + step + mates.length) % mates.length;
+  watchId = mates[i].id;
+  return mates[i];
+}
+function syncDeadcam() {
+  const p = game && game.player, on = !!(p && !p.alive && !killcam && !game.over && !paused && viewer && viewer !== p);
+  $('deadcam').classList.toggle('hidden', !on); ui.deadcam = on;
+  if (on && $('dc-who').textContent !== viewer.name) $('dc-who').textContent = viewer.name;
+}
+function cycleWatch(step) { if (!game || !game.player || game.player.alive) return; killcam = null; viewer = watchMate(step); R.vis.clear(); sfx.click(); syncDeadcam(); }
 
 function onEvent(type, d) {
   const g = game, p = g.player;
@@ -382,7 +400,7 @@ function finishTraining() {
 function goMenu() {
   summaryMode = 'end'; recorder = null;
   if (game && !game.over && !tut) { recordQuit(); if (game.ranked) finishRanked({ won: false, perf: -4 }); if (game.cup) reportMine(false, [game.score[0], Math.max(5, game.score[1])]); } // left a match part-way (a ranked quit is a loss)
-  tut = null; setHint(null); killcam = null;
+  tut = null; setHint(null); killcam = null; watchId = null; $('deadcam').classList.add('hidden');
   $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
   openBuy(false); closeVote();
   $('btns').classList.add('hidden'); $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); refreshHome();
@@ -1150,7 +1168,11 @@ for (const b of document.querySelectorAll('[data-press]')) {
   sb.addEventListener('touchstart', down, { passive: true }); sb.addEventListener('mousedown', down);
   for (const ev of ['touchend', 'touchcancel', 'mouseup', 'mouseleave']) sb.addEventListener(ev, up);
 }
+$('dc-prev').addEventListener('click', () => cycleWatch(-1));
+$('dc-next').addEventListener('click', () => cycleWatch(1));
 input.onKey = k => {
+  if (k === 'arrowleft') cycleWatch(-1);
+  if (k === 'arrowright') cycleWatch(1);
   if (k === 'x' && game) game.act(game.player, 'drop');
   if (k === 'b' && game && game.phase === 'buy') openBuy(!buyOpen);
   if (k === 'm') $('b-mute').click();
@@ -1202,8 +1224,9 @@ function frame(now) {
   else if (game) {
     const p = game.player;
     if (killcam && (killcam.t -= dt) <= 0) killcam = null;
-    viewer = p.alive ? p : killcam ? killcam.by : game.ents.find(e => e.alive && e.team === p.team) || null;
+    viewer = p.alive ? p : killcam ? killcam.by : watchMate(0);
     ui.viewer = viewer; ui.killcam = !p.alive && killcam ? killcam : null;
+    syncDeadcam();
     // nearest visible enemy for aim assist
     let near = null, nd = 760;
     if (p.alive) for (const e of game.ents) {

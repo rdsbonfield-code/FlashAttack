@@ -423,6 +423,8 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 .hcard .hmap { font-size: 15px; } .hcard .hkd { text-align: center; font-size: 15px; } .hcard .hico { color: var(--gold); font-size: 15px; text-align: right; }
 /* ---------- replay viewer ---------- */
 #rv { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
+#deadcam { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(78px + var(--sab)); z-index: 8; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 14px; background: rgba(26,19,51,.7); border: 3px solid var(--ink); }
+#deadcam .rvb { font-size: 18px; width: 48px; height: 40px; }
 #rv > div { pointer-events: auto; }
 .rv-top { position: absolute; bottom: calc(52px + var(--sab)); left: calc(10px + var(--sal)); right: calc(10px + var(--sar)); display: flex; align-items: center; gap: 10px; }
 .rv-lbl { font-family: system-ui, sans-serif; font-weight: 800; font-size: 10px; color: #d9d0ff; }
@@ -597,6 +599,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
   <div class="hist-list" id="hist-list"></div>
 </div>
 
+<div id="deadcam" class="hidden"><button class="rvb stroke" id="dc-prev" aria-label="Previous teammate">◀</button><span class="rv-whobox"><small>WATCHING</small><span class="stroke" id="dc-who"></span></span><button class="rvb stroke" id="dc-next" aria-label="Next teammate">▶</button></div>
 <div id="spec" class="hidden"></div>
 <div id="rv" class="hidden">
   <div class="rv-top">

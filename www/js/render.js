@@ -1039,7 +1039,7 @@ export class Renderer {
         c.fillStyle = '#ffd23f'; rr(c, px, py, Math.max(8 * u, pw * e.actT / (e.actNeed || 3)), 16 * u, 6 * u); c.fill();
         this.txt(e.acting === 'plant' ? 'PLANTING…' : 'DEFUSING…', cx, py - 18 * u, 16 * u);
       }
-      if (e !== p) this.txt('SPECTATING ' + e.name.toUpperCase(), cx, H - 62 * u, 14 * u, '#fff36b');
+      if (e !== p && !ui.deadcam) this.txt('SPECTATING ' + e.name.toUpperCase(), cx, H - 62 * u, 14 * u, '#fff36b'); // the ◀ name ▶ bar says it otherwise
       else if (b.carrier === p && g.phase !== 'end') this.txt('YOU HAVE THE CHARGE', cx, H - 58 * u, 13 * u, '#ffd23f', 'center', .3);
     }
 
