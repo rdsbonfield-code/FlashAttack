@@ -2,10 +2,10 @@
 import { random, getRng, setRng, newSeed } from './rng.js';
 import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
 import { MAPS } from './maps.js';
-import { botThink, resetBot, hear, onArrive, findPath } from './ai.js';
+import { botThink, resetBot, hear, onArrive, findPath, midControlSpot } from './ai.js';
 import { resetKnow, stepKnow, share, forget, track, STEP_HEAR } from './knowledge.js';
 import { winChance } from './odds.js';
-import { DEF_SLOTS, recommendEco, enemyEco, autoTactic, tally } from './strategy.js';
+import { DEF_SLOTS, recommendEco, enemyEco, autoTactic, tally, autoMid, midApplies } from './strategy.js';
 import { randomLook } from './cosmetics.js';
 import { PERSONA_IDS, where, line } from './bots.js';
 import { MODES, ARMS, giveLoadout, roamPoints, respawnSpot } from './modes.js';
@@ -349,7 +349,7 @@ export class Game {
     const carrier = pick(atk);
     this.bomb = { state: 'carried', x: 0, y: 0, t: 0, carrier, site: null };
     this.plan = { site: SITES.A ? 'A' : 'B', tac: null };
-    this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null; this.playerGroup = null;
+    this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null; this.playerGroup = null; this.playerMid = false;
     for (const e of this.ents) if (!e.isPlayer || e.selfDrive) resetBot(this, e);
     this.phase = 'vote'; this.timer = RULES.voteTime;
     this.modeRound();
@@ -367,7 +367,7 @@ export class Game {
   // Every human on a team votes on economy and tactic. Bots don't vote: a team with
   // no humans picks its own plan. Written per voter so more humans can join later.
   castVote(e, kind, id) {
-    if (this.phase !== 'vote' || (kind !== 'eco' && kind !== 'tac')) return false;
+    if (this.phase !== 'vote' || (kind !== 'eco' && kind !== 'tac' && kind !== 'mid')) return false; // mid: 'on' / 'off'
     const v = this.votes[e.team].get(e.id) || {}; v[kind] = id; this.votes[e.team].set(e.id, v);
     const voters = this.ents.filter(o => o.isPlayer);
     if (voters.every(o => { const x = this.votes[o.team].get(o.id); return x && x.eco && x.tac; })) this.timer = Math.min(this.timer, .7);
@@ -391,7 +391,9 @@ export class Game {
       const eco = humans ? tally(this.voteCounts(team, 'eco'), rec) : rec;
       let tac = humans ? tally(this.voteCounts(team, 'tac'), auto) : this.readHuman(team, auto);
       if (this.cfg.oneSite) { const only = Object.keys(SITES)[0]; tac = role === 'atk' ? 'push' + only : 'all' + only; }
-      this.teamPlan[team] = { eco, tac };
+      // the MID PLAYER toggle: a human team votes it (off unless voted on); a bot team sometimes turns it on
+      const mid = midApplies(role, tac) && (humans ? tally(this.voteCounts(team, 'mid'), 'off') === 'on' : autoMid(role, tac));
+      this.teamPlan[team] = { eco, tac, mid };
       const bots = this.ents.filter(e => e.team === team && !e.isPlayer);
       for (const e of bots) this.botBuy(e, eco, 'gun');
       this.botGifts(team, eco); // (after the guns, before the vests and grenades eat the givers' money)
@@ -399,16 +401,28 @@ export class Game {
       this.teamDrops(team, eco);
       this.teamGear(team, eco);
       if (humans) this.explainBuy(team, eco);
-      role === 'atk' ? this.applyAttack(team, tac) : this.applyDefense(team, tac);
+      role === 'atk' ? this.applyAttack(team, tac, mid) : this.applyDefense(team, tac, mid);
       if (role === 'def' && eco !== 'eco') this.teamKits(team); // (not on a save round)
     }
     this.emit('plan', { plans: this.teamPlan });
   }
-  applyAttack(team, tac) {
+  applyAttack(team, tac, mid = false) {
     const P = this.plan = { tac, site: SITES.B && (random() < .5 || !SITES.A) ? 'B' : 'A', fake: null, fakeOn: false, fakeArrive: 0 };
     if (tac === 'pushA' || tac === 'pushB') P.site = tac.slice(-1);
     // RUSH A / B: the GO GO GO hit from the start, everyone straight onto the site, no waiting, lurking or faking
     if ((tac === 'rushA' || tac === 'rushB') && SITES[tac.slice(-1)]) { P.site = tac.slice(-1); P.go = true; P.rush = true; P.goWhy = 'rush'; }
+    // MID → A / B: the whole team takes mid first, then hits the site from there (see ai.js pickGoal)
+    if ((tac === 'midA' || tac === 'midB') && SITES[tac.slice(-1)]) { P.site = tac.slice(-1); P.viaMid = true; }
+    // MID PLAYER: whoever is nearest mid takes it (humans included; never the charge carrier)
+    if (mid) {
+      const es = this.ents.filter(e => e.team === team && e.alive), spot = midControlSpot('atk');
+      if (spot && es.length > 1) {
+        const d = e => findPath(Math.floor(e.x / TILE), Math.floor(e.y / TILE), Math.floor(spot.x / TILE), Math.floor(spot.y / TILE)).length;
+        const pick = this.assignJobs(es, ['mid', ...es.slice(1).map(() => 'team')], (e, j) => j !== 'mid' ? 0
+          : d(e) + (e === this.bomb.carrier ? 1e4 : 0) - (e.persona === 'lurker' ? .02 : e.persona === 'entry' ? .01 : 0));
+        for (const [e, j] of pick) if (j === 'mid') { if (e.isPlayer) this.playerMid = true; else e.ai.midRole = true; }
+      }
+    }
     if (tac === 'fake') { P.fake = P.site === 'A' ? 'B' : 'A'; P.fakeOn = true; }
     if (tac === 'split') {
       // half the team to each site (the charge site gets the odd one): whoever is nearer to a site goes to it,
@@ -451,8 +465,10 @@ export class Game {
   // relatively nearest the lone site there). The mid and roaming spots go to whoever's left. The anchor overrides
   // distance: it always gets a holding spot on a site (never a rotating, mid or roaming one); distance still picks
   // which site. Otherwise play styles only break near-ties: snipers and humans would rather hold than rotate.
-  applyDefense(team, tac) {
+  applyDefense(team, tac, mid = false) {
     const slots = DEF_SLOTS[tac].slice(), es = this.ents.filter(e => e.team === team && e.alive);
+    // MID PLAYER: one spot becomes the mid spot (a rotating one if there is one, else the last)
+    if (mid && !slots.includes('M')) { const i = slots.findIndex(s => s.endsWith('*')); slots[i >= 0 ? i : slots.length - 1] = 'M'; }
     const fixed = s => !s.endsWith('*') && s !== 'M' && s !== 'F';
     const dist = new Map(es.map(e => [e, { A: this.siteDist(e, 'A'), B: this.siteDist(e, 'B') }]));
     const cost = (e, s) => {
@@ -468,6 +484,7 @@ export class Game {
       const ai = e.ai;
       ai.site = s[0] === 'A' || s[0] === 'B' ? s[0] : null;
       ai.rot = s.endsWith('*'); ai.float = s === 'F'; ai.mid = s === 'M';
+      ai.rushMid = tac === 'rushMid'; // RUSH MID: everyone pushes mid early first (see ai.js pickGoal)
     }
   }
 
