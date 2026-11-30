@@ -594,7 +594,7 @@ for (const r of document.querySelectorAll('.slide input')) r.addEventListener('i
 });
 for (const b of document.querySelectorAll('.tog')) b.addEventListener('click', () => { unlock(); S[b.dataset.key] = !S[b.dataset.key]; saveSettings(); applySettings(); sfx.click(); });
 $('open-settings').addEventListener('click', () => { unlock(); sfx.click(); $('settings').classList.remove('hidden'); });
-$('settings-close').addEventListener('click', () => { sfx.click(); $('settings').classList.add('hidden'); });
+for (const id of ['settings-close', 'settings-x']) $(id).addEventListener('click', () => { sfx.click(); $('settings').classList.add('hidden'); });
 
 // ---------- pause ----------
 let paused = false, quitArmed = false;
