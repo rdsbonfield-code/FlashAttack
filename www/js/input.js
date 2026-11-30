@@ -88,9 +88,11 @@ export class Input {
       let dx = (e.clientX - n.sx) / R(), dy = (e.clientY - n.sy) / R(); const l = Math.hypot(dx, dy);
       if (l > 1) { dx /= l; dy /= l; }
       n.dx = dx; n.dy = dy; n.moved = Math.max(n.moved, l);
-      // dragged out to aim and then back over the button: the throw is cancelled if you let go here
-      const r = el.getBoundingClientRect(), m = 12, over = e.clientX > r.left - m && e.clientX < r.right + m && e.clientY > r.top - m && e.clientY < r.bottom + m;
-      n.over = n.moved >= DEAD * 1.5 && over; el.classList.toggle('cancel', n.over);
+      // cancel: only once you've dragged right off the button, by coming back near its middle. Short throws (a small drag
+      // that never leaves the button) still throw.
+      const r = el.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2, d = Math.hypot(e.clientX - mx, e.clientY - my);
+      if (d > r.width * .75) n.left = true;
+      n.over = !!n.left && d < r.width * .38; el.classList.toggle('cancel', n.over);
     });
     const release = e => {
       const n = this.nade; if (!n || n.id !== e.pointerId) return;

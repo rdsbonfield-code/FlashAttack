@@ -54,6 +54,7 @@ export async function loadPx() {
     for (const ch of Object.values(pack.chars)) files.add(ch.file);
     for (const t of Object.values(pack.tiles)) files.add(t.file);
     for (const team of Object.values(pack.armed || {})) for (const a of Object.values(team)) files.add(a.file);
+    for (const f of Object.values(pack.fx || {})) files.add(f.file);
     await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f + '?v=' + (pack.v || '')); }));
     for (const [team, ch] of Object.entries(pack.chars)) { PX.white[ch.file] = silhouette(PX.img[ch.file]); PX.mask[ch.file] = teamMask(PX.img[ch.file], team === 'red'); }
     for (const [team, guns] of Object.entries(pack.armed || {})) for (const a of Object.values(guns)) {
@@ -67,6 +68,14 @@ export async function loadPx() {
   } catch (e) { console.warn('pixel pack unavailable, using classic graphics', e); }
   return PX.ready;
 }
+
+// an effect sprite (smoke, fire, explosion, scorch...): frame f of its strip, centred on x,y, w wide. False when missing.
+export function fxSprite(c, key, x, y, w, f = 0) {
+  const s = PX.pack && PX.pack.fx && PX.pack.fx[key], img = s && PX.img[s.file]; if (!img) return false;
+  const i = ((Math.floor(f) % s.n) + s.n) % s.n, h = w * s.h / s.w;
+  c.drawImage(img, i * s.w, 0, s.w, s.h, x - w / 2, y - h / 2, w, h); return true;
+}
+export const fxFrames = key => { const s = PX.pack && PX.pack.fx && PX.pack.fx[key]; return s ? s.n : 0; };
 
 // one item sprite (gun, grenade, prop), centred at 0,0 unless an anchor is given, scaled to width w
 export function item(c, key, w, ax = .5, ay = .5) {

@@ -2,14 +2,16 @@
 usage: python3 tools/pack_px.py <pixellab out dir>
        python3 tools/pack_px.py <finished dir> --skins-only   (rebuild just the character skins, keep the rest of the pack)
        python3 tools/pack_px.py <out dir> --items-only        (rebuild just items.png: gun icons, grenades, props)
-       python3 tools/pack_px.py <dir with tiles/> --tiles-only (rebuild just the map tilesets)"""
+       python3 tools/pack_px.py <dir with tiles/> --tiles-only (rebuild just the map tilesets)
+       python3 tools/pack_px.py <dir with fx/> --fx-only       (rebuild just the effect sprites)"""
 import json, os, sys
 from PIL import Image
 SRC = [a for a in sys.argv[1:] if not a.startswith('--')][0]; DST = os.path.join(os.path.dirname(__file__), '..', 'www', 'assets', 'px'); os.makedirs(DST, exist_ok=True)
 SKINS_ONLY = '--skins-only' in sys.argv
 ITEMS_ONLY = '--items-only' in sys.argv
 TILES_ONLY = '--tiles-only' in sys.argv
-PARTIAL = SKINS_ONLY or ITEMS_ONLY or TILES_ONLY
+FX_ONLY = '--fx-only' in sys.argv
+PARTIAL = SKINS_ONLY or ITEMS_ONLY or TILES_ONLY or FX_ONLY
 pack = {'chars': {}, 'items': {}, 'tiles': {}}
 if PARTIAL: pack = json.load(open(os.path.join(DST, 'pack.json')))
 DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']  # index = angle / 45deg
@@ -104,7 +106,7 @@ def build(base_dir, anims, out_name):
 
 pack.setdefault('skins', {})
 if not PARTIAL: pack['skins'] = {}
-sdir = '' if ITEMS_ONLY or TILES_ONLY else os.path.join(SRC, 'skins')
+sdir = '' if ITEMS_ONLY or TILES_ONLY or FX_ONLY else os.path.join(SRC, 'skins')
 for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
     # every download of a character group holds all its states; use the fullest one
     cands = [os.path.join(sdir, sk, d) for d in os.listdir(os.path.join(sdir, sk)) if os.path.isdir(os.path.join(sdir, sk, d))]
@@ -122,7 +124,7 @@ for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
 # matching gun-pixel masks in SRC/hand_mask/<skin>/<gun>/ (same layout) for gun skins and the firing flash
 GUN_IDS = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot']
 HELD = {'idle': 'idle', 'walk': 'walk_armed', 'shoot': 'shoot', 'walkshoot': 'walkfire', 'crouch': 'crouch', 'death': 'death', 'throw': 'throw'}
-hdir = '' if ITEMS_ONLY or TILES_ONLY else os.path.join(SRC, 'hand')
+hdir = '' if ITEMS_ONLY or TILES_ONLY or FX_ONLY else os.path.join(SRC, 'hand')
 for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
     root = os.path.join(hdir, sk); parts = {}
     for w in GUN_IDS:
@@ -145,7 +147,7 @@ ITEMS = {'gun_pip': 'icon_pip', 'gun_whisper': 'icon_whisper', 'gun_buzzer': 'ic
          'crate_docks': 'crate_docks_soft0', 'crate_foundry': 'crate_foundry_soft1'}
 FLIP = set()  # every icon is drawn pointing right
 sheet = []; x = 0
-for k, f in ({} if SKINS_ONLY or TILES_ONLY else ITEMS).items():
+for k, f in ({} if SKINS_ONLY or TILES_ONLY or FX_ONLY else ITEMS).items():
     im = trim(Image.open(os.path.join(SRC, 'img', f + '.png')).convert('RGBA'))
     if k in FLIP: im = im.transpose(Image.FLIP_LEFT_RIGHT)  # generated pointing left; every gun must point right
     sheet.append((k, im, x)); x += im.width + 2
@@ -163,6 +165,21 @@ for f in ([] if PARTIAL and not TILES_ONLY else sorted(os.listdir(os.path.join(S
         bb = t['bounding_box']; idx[i] = [bb['x'], bb['y']]
     Image.open(os.path.join(SRC, 'tiles', name + '.png')).save(os.path.join(DST, f'tiles_{name}.png'), optimize=True)
     pack['tiles'][name] = {'file': f'tiles_{name}.png', 'size': m['tile_size']['width'], 'idx': idx}
+# ---- effects: PixelLab sprites (smoke, fire, explosion, scorch, charge...). fx/<name>.png (one frame) or
+# fx/<name>/*.png (frames in order) -> fx_<name>.png, one strip of frames
+fxdir = os.path.join(SRC, 'fx')
+if os.path.isdir(fxdir) and (FX_ONLY or not PARTIAL):
+    pack['fx'] = {}
+    for n in sorted(os.listdir(fxdir)):
+        p = os.path.join(fxdir, n)
+        frames = [Image.open(os.path.join(p, f)).convert('RGBA') for f in sorted(os.listdir(p)) if f.endswith('.png')] if os.path.isdir(p) else [Image.open(p).convert('RGBA')] if n.endswith('.png') else []
+        if not frames: continue
+        key = n[:-4] if n.endswith('.png') else n; w, hh = frames[0].size
+        strip = Image.new('RGBA', (w * len(frames), hh))
+        for i, f in enumerate(frames): strip.paste(f.resize((w, hh), Image.NEAREST) if f.size != (w, hh) else f, (i * w, 0))
+        strip.save(os.path.join(DST, f'fx_{key}.png'), optimize=True)
+        pack['fx'][key] = {'file': f'fx_{key}.png', 'w': w, 'h': hh, 'n': len(frames)}
+
 import hashlib, time
 h = hashlib.sha1()
 for f in sorted(os.listdir(DST)):

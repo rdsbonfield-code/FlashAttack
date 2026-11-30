@@ -236,7 +236,8 @@ function onEvent(type, d) {
     case 'boom': {
       R.ring(d.x, d.y, d.r, '#ffb020', .5, 30); R.ring(d.x, d.y, d.r * .6, '#fff6a8', .35, 20);
       R.burst(d.x, d.y, d.big ? 60 : 26, '#ff9d2e', d.big ? 900 : 520, 14, .7); R.burst(d.x, d.y, 14, '#39344f', 300, 18, .9);
-      R.decals.push({ x: d.x, y: d.y, r: d.big ? 110 : 60, a: 0, color: '#3b2f5c' });
+      R.decals.push({ x: d.x, y: d.y, r: d.big ? 110 : 60, a: 0, color: '#3b2f5c', scorch: true });
+      R.explosion(d.x, d.y, d.big ? d.r * 1.6 : d.r * 2.2);
       const v = vol(d.x, d.y); R.shake = Math.max(R.shake, (d.big ? 30 : 16) * v); sfx.boom(Math.max(.2, v), d.big);
       break;
     }

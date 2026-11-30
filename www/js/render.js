@@ -4,7 +4,7 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand } from './game.js';
-import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
+import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -559,16 +559,16 @@ export class Renderer {
     };
     const away = fr.dir >= 5 && fr.dir <= 7;
     if (af) {} else if (away) gun();
+    // the charge strapped to his back: behind the sprite when he faces the camera (his back is turned away), on top otherwise
+    const carrying = g.bomb.state === 'carried' && g.bomb.carrier === e, backAway = Math.sin(e.ang) > .25;
+    if (carrying && backAway) this.backCharge(e, oy, true);
     c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
     if (af || (sf0 && fr.gun)) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha, af ? e.recoil || 0 : 0); // crouch / throw keep their gun skin too
     if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white || this.whiteOf(fr), fr.white ? fr.sx : 0, fr.white ? fr.sy : 0, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
     if (!af && !away) gun();
     // (hats and suits are retired until they're remade for this art)
     // the charge on your back
-    if (g.bomb.state === 'carried' && g.bomb.carrier === e) {
-      c.save(); c.translate(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 6); item(c, 'charge', 24); c.restore();
-      c.fillStyle = Math.sin(this.t * 10) > 0 ? '#ff3b3b' : '#7a1d1d'; c.beginPath(); c.arc(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 4, 3.5, 0, 7); c.fill();
-    }
+    if (carrying && !backAway) this.backCharge(e, oy, false);
     if (bare) { c.restore(); return; }
     if (this.ohq) this.ohq.push([e, alpha, mine]); else this.overhead(e, g, alpha, mine, -58);
     c.restore();
@@ -799,6 +799,8 @@ export class Renderer {
     }
     c.fillStyle = pat[id];
   }
+  // a PixelLab explosion played once at x,y (falls back to nothing: the rings and bursts still play)
+  explosion(x, y, size) { const n = fxFrames('explosion'); if (n) this.add({ kind: 'sprite', key: 'explosion', n, x, y, size, life: .7, drag: 0 }); }
   // kill effects: extra flourish when this player gets a kill
   killFx(id, x, y) {
     const rnd = (a, b) => a + Math.random() * (b - a);
@@ -883,12 +885,20 @@ export class Renderer {
     for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rad = i % 2 ? r * .45 : r; c.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
     c.closePath(); c.fillStyle = color; c.strokeStyle = INK; c.lineWidth = 2.5; c.fill(); c.stroke();
   }
+  // the charge worn on the back: a small brick at torso height, shifted away from where he's facing
+  backCharge(e, oy, behind) {
+    const c = this.c, bx = -Math.cos(e.ang) * 13, by = oy - 4 - (behind ? 16 : 0) - Math.sin(e.ang) * 6;
+    c.save(); c.imageSmoothingEnabled = false;
+    if (!fxSprite(c, 'charge', bx, by, 30)) { c.translate(bx, by); item(c, 'charge', 24); c.translate(-bx, -by); }
+    if (Math.sin(this.t * 9) > .2) { c.fillStyle = '#ff3b3b'; c.fillRect(bx + 7, by - 11, 4, 4); }
+    c.restore();
+  }
   charge(x, y, pulse, armed) {
     const c = this.c; c.save(); c.translate(x, y);
     if (armed) { c.globalAlpha = Math.max(0, pulse) * .5; c.fillStyle = '#ff3b3b'; c.beginPath(); c.arc(0, 0, 26 + (1 - pulse) * 40, 0, 7); c.fill(); c.globalAlpha = 1; }
     c.fillStyle = 'rgba(40,20,70,.28)'; c.beginPath(); c.ellipse(3, 8, 17, 10, 0, 0, 7); c.fill();
     if (this.pxOn) {
-      c.imageSmoothingEnabled = false; item(c, 'charge', 40);
+      c.imageSmoothingEnabled = false; if (!fxSprite(c, 'charge', 0, 0, 48)) item(c, 'charge', 40);
       if (armed && pulse > .4) { c.fillStyle = '#ff3b3b'; c.beginPath(); c.arc(0, -4, 4, 0, 7); c.fill(); }
       c.restore(); return;
     }
@@ -926,6 +936,7 @@ export class Renderer {
       const k = this.pxOn ? this.pxBegin(ox, oy, sc) : c;
     for (const d of this.decals) {
       if (!this.pxOn) { k.globalAlpha = .5; k.fillStyle = d.color; k.beginPath(); k.ellipse(d.x, d.y, d.r, d.r * .8, d.a, 0, 7); k.fill(); continue; }
+      if (d.scorch && fxFrames('scorch')) { k.globalAlpha = .85; fxSprite(k, 'scorch', d.x, d.y, d.r * 2.2); continue; }
       // pixel mode: a ragged blotch with a darker middle and a few flecks
       const sd = seeded(Math.floor(d.x * 7 + d.y * 13) + 1);
       k.globalAlpha = .42; k.fillStyle = d.color; k.beginPath();
@@ -938,7 +949,14 @@ export class Renderer {
     // molotov fire: one continuous glowing patch, then teardrop flames that flicker on every burning tile
     for (const f of g.fires) {
       const life = Math.max(0, Math.min(1, f.t / .7, (f.max - f.t) / .2));
-      if (this.pxOn) {
+      if (this.pxOn && fxFrames('fire')) {
+        // a soft glow under PixelLab flames on every burning tile
+        k.globalAlpha = .35 * life; k.fillStyle = '#ff6a1a'; k.beginPath();
+        for (const cell of f.list) { const cx = (cell.x + .5) * TILE, cy = (cell.y + .5) * TILE; k.moveTo(cx + TILE * .62, cy); k.arc(cx, cy, TILE * .62, 0, 7); } k.fill();
+        k.globalAlpha = life;
+        for (const cell of f.list) { const h = (cell.x * 31 + cell.y * 17 + f.seed) % 7; fxSprite(k, 'fire', (cell.x + .5) * TILE + (h - 3) * 3, (cell.y + .5) * TILE - 6, TILE * 1.25, this.t * 10 + h); }
+        k.globalAlpha = 1; continue;
+      } else if (this.pxOn) {
         // one ragged burning patch: dark red edge, orange body, yellow hot spots (bands, not soft blur)
         const blob = (m, col, al) => { k.globalAlpha = al * life; k.fillStyle = col; k.beginPath();
           for (const cell of f.list) { const h = (cell.x * 31 + cell.y * 17 + f.seed) % 7, cx = (cell.x + .5) * TILE + (h - 3) * 3, cy = (cell.y + .5) * TILE + ((h * 5) % 7 - 3) * 3, r = TILE * m * (1 + .06 * Math.sin(this.t * 5 + h)); k.moveTo(cx + r, cy); k.arc(cx, cy, r, 0, 7); }
@@ -1071,7 +1089,18 @@ export class Renderer {
     const texts = [];
     // smoke clouds sit on top of the world: solid pixel-art puffs (dark rim, light body, bright tops), faded as a
     // whole so the bands stay crisp
-    if (this.pxOn && g.smokes.length) {
+    if (this.pxOn && g.smokes.length && fxFrames('smoke')) {
+      // PixelLab smoke puffs, each billowing on its own beat, filling the cloud
+      for (const s of g.smokes) {
+        const R = g.smokeR(s), fade = Math.min(1, s.t / 1.5); c.save(); c.imageSmoothingEnabled = false; c.globalAlpha = .96 * fade;
+        const puffs = [];
+        // big overlapping puffs so they read as one dense cloud filling the smoke's radius
+        for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + s.seed, rr0 = (i % 3 === 0 ? .3 : .6) * R; puffs.push([s.x + Math.cos(a + this.t * .07) * rr0, s.y + Math.sin(a + this.t * .07) * rr0 * .9, R * (i % 3 === 0 ? 1.25 : 1.05), i]); }
+        puffs.push([s.x, s.y - R * .1, R * 1.5, 12]); puffs.sort((p, q) => p[1] - q[1]);
+        for (const [px, py, w, i] of puffs) fxSprite(c, 'smoke', px, py, w, this.t * 6 + i * 1.7);
+        c.restore();
+      }
+    } else if (this.pxOn && g.smokes.length) {
       for (const s of g.smokes) {
         const R = g.smokeR(s), fade = Math.min(1, s.t / 1.5), sk = this.pxBegin(ox, oy, sc), puffs = [];
         for (let i = 0; i < 14; i++) {
@@ -1118,6 +1147,8 @@ export class Renderer {
         else if (p.kind === 'star') this.star(0, 0, p.size, p.color);
         else { const s = p.size / 10; k.fillStyle = p.color; k.strokeStyle = INK; k.lineWidth = 2; k.beginPath(); k.moveTo(0, 4 * s); k.bezierCurveTo(-12 * s, -4 * s, -5 * s, -12 * s, 0, -5 * s); k.bezierCurveTo(5 * s, -12 * s, 12 * s, -4 * s, 0, 4 * s); k.fill(); k.stroke(); }
         k.restore();
+      } else if (p.kind === 'sprite') {
+        k.globalAlpha = Math.min(1, f / .3); fxSprite(k, p.key, p.x, p.y, p.size, Math.min(p.n - 1, (1 - f) / .75 * p.n)); // play through, hold the last frame and fade
       } else if (p.kind === 'coin') {
         k.globalAlpha = Math.min(1, f * 3); const sq = Math.abs(Math.cos((p.spin || 10) * (p.max - p.life)));
         k.save(); k.translate(p.x, p.y); k.scale(Math.max(.15, sq), 1); k.fillStyle = '#ffd23f'; k.strokeStyle = INK; k.lineWidth = 2.5; k.beginPath(); k.arc(0, 0, p.size, 0, 7); k.fill(); k.stroke();
