@@ -3,11 +3,13 @@
 // and teams swap sides at halftime, so neither side is favoured) and counts match wins for each team.
 //   node tools/ab.mjs <flag> [matches=100] [seed=3000]
 //   e.g. node tools/ab.mjs noSave 100 3000      (bots that never save vs bots that may)
-// Env SAVE_SCALE=<n> scales the bots' save threshold (ai.js SAVE.scale) for both teams.
+// Env SAVE_SCALE=<n> scales the bots' save threshold (ai.js SAVE.scale), GO_SCALE=<n> the gaps between players
+// going in on a hit (ai.js GO.scale), for both teams.
 import { Game } from '../www/js/game.js';
 import { MAPS } from '../www/js/maps.js';
-import { resetBot, SAVE } from '../www/js/ai.js';
+import { resetBot, SAVE, GO } from '../www/js/ai.js';
 if (process.env.SAVE_SCALE) SAVE.scale = +process.env.SAVE_SCALE;
+if (process.env.GO_SCALE) GO.scale = +process.env.GO_SCALE;
 const [, , FLAG, N = '100', SEED = '3000'] = process.argv;
 if (!FLAG) { console.error('usage: node tools/ab.mjs <flag> [matches] [seed]'); process.exit(1); }
 const wins = [0, 0], rounds = [0, 0]; // [without flag, with flag]

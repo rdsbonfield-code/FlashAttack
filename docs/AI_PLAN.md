@@ -442,6 +442,62 @@ matches) runs clean.
 - **Attacker round win rose to 56.6%** (Phase 1: 53.9%). Guards now walk away from lost retakes, so 12.5%
   of rounds end in an explosion. Phase 3's retake planning should win some of these back. Wingman: 39.9%.
 
+## Phase 3 status (done)
+
+**Behaviour** (`ai.js`):
+- **Entry and trade order on a hit:** the entry player goes first, support 0.5s later, traders 1s later,
+  and the charge carrier last (2s) once someone's on the site.
+- **Post-plant crossfire:** raiders take spots around the charge at least ~60° apart. If they have no
+  molotov for a defuse, they frag the defuser.
+- **Retake plan:**
+  - The defuser is whoever has a kit, else the nearest guard.
+  - The others clear and cover from spots that can see the charge.
+  - The defuser waits in cover while raiders are known near the charge, unless time is short or it's
+    alone.
+  - A defuser keeps defusing (sticks) while a teammate covers the charge and no enemy is within 300.
+- **Delay and fall back:**
+  - A guard molotovs the doorway it watches once the attack is called on its site and raiders are known
+    near that doorway.
+  - A guard alone on a site that 3 or more raiders are hitting (anchors: 4) falls back about 11 tiles
+    toward its spawn to play the retake.
+- **Peek delay:** a holder that loses sight of an enemy waits its peek delay before swinging back out.
+
+**Map analysis** (`www/js/mapinfo.js`, Sonnet agent, reviewed):
+- **What it computes:** site entrances (grouped, named, raider-side or guard-side, distance from each
+  spawn), ranked plant spots, and watch points.
+- **Finding:** on all five maps the sites are open rooms, so most "entrances" are slices of open floor,
+  not doorways, and site tiles almost never have cover next to them.
+- **Used for:**
+  - guards on a site watching different raider entrances
+  - retakes gathering outside the guards' two quickest ways in
+- **Not used:** ranked plant spots lost their A/B (47.7% over 400 matches), so carriers still plant on a
+  random tile.
+
+**Measured honestly** (match wins, `tools/ab.mjs`, team with the feature vs the same bots without it):
+
+| Feature | Matches | With the feature won |
+|---|---|---|
+| Retake plan (defuser + cover + stick) | 400 | 50.5% |
+| Fall back when outnumbered | 400 | 50.7% |
+| Entry/trade order (current waits) | 800 | 49.7% (half the waits: 47.0% of 400) |
+| Guards watch different entrances | 800 | 51.0% |
+| Retake gathers at guard-side entrances | 800 | 51.6% |
+
+None of these makes bots measurably stronger against other bots: all are within noise of 50%. They are
+kept because they're what a coordinated team does and they cost nothing.
+
+Round-level effect, Phase 2 → Phase 3 on the same 100 matches:
+- attacker round win 56.6% → 54.8% (back inside the 45–55% band)
+- plant rate 52% → 54%
+- retake success 28.2% → 27.4% (unchanged within noise)
+- trade rate ~18% (unchanged)
+
+Wingman, Retakes mode and a browser match all run clean.
+
+Each feature has a per-bot off switch for A/B testing (`noRetakePlan`, `noFallback`, `noGoOrder`,
+`noWatchSplit`, `noRetakeStage`, plus `noSave` from Phase 2). `SAVE.scale` and `GO.scale` are tuning
+knobs.
+
 ## 14. Roadmap
 
 | Phase | Contents | Measure with |

@@ -3,6 +3,7 @@ import { random } from './rng.js';
 import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
 import { share, track, siteEvidence } from './knowledge.js';
 import { winChance } from './odds.js';
+import { attackEntrances, retakeEntrances } from './mapinfo.js';
 import { MW, MH, currentMap, solid, opaque, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -207,6 +208,14 @@ function holdSpotFor(g, e, siteId, choices, ranked = false) {
     const sp = SPAWNS[g.role(e) === 'atk' ? 'def' : 'atk'], t = sp[(sp.length / 2) | 0];
     const path = findPath(Math.floor(ai.holdSpot.x / TILE), Math.floor(ai.holdSpot.y / TILE), t.x, t.y);
     ai.watch = path.length ? path[Math.min(path.length - 1, 5 + ((random() * 4) | 0))] : null;
+    ai.watchEnt = null;
+    // guards on a site split the raiders' ways in between them: each watches the nearest-to-the-raiders entrance
+    // (from mapinfo) that no teammate on this site is already watching and that it can see from its spot
+    if (g.role(e) === 'def' && SITES[siteId] && !ai.noWatchSplit) {
+      const hs = ai.holdSpot, mine = g.ents.filter(o => o !== e && o.alive && o.team === e.team && o.ai && o.ai.holdSite === siteId).map(o => o.ai.watchEnt);
+      const ent = attackEntrances(siteId).slice(0, 4).find(n => !mine.includes(n.id) && los(hs.x, hs.y, n.x, n.y));
+      if (ent) { ai.watchEnt = ent.id; ai.watch = los(hs.x, hs.y, ent.out.x, ent.out.y) ? { x: ent.out.x, y: ent.out.y } : { x: ent.x, y: ent.y }; }
+    }
     // pre-aim where the human has killed this team from before
     const hs = ai.holdSpot, learnt = g.read && g.read.kills.filter(k => k.team === e.team && Math.hypot(k.x - hs.x, k.y - hs.y) < 900 && Math.hypot(k.x - hs.x, k.y - hs.y) > 120 && los(hs.x, hs.y, k.x, k.y));
     if (learnt && learnt.length) { const k = learnt[learnt.length - 1]; ai.watch = { x: k.x, y: k.y }; ai.preaim = true; }
@@ -282,6 +291,8 @@ function postSpots(g) {
 
 // Tuning knob for how readily bots save (the sim's A/B runs vary it)
 export const SAVE = { scale: 1 };
+// Tuning knob for the gaps between players going in on a hit (entry 0, support .5s, traders 1s, carrier 2s, times this)
+export const GO = { scale: 1 };
 // How bad the odds must get before this bot saves its gun instead of playing on (0 = never save).
 // Saving only makes sense when the gun is worth keeping and money still matters after this round.
 function saveThreshold(g, e) {
@@ -600,11 +611,13 @@ function pickGoal(g, e) {
     const site = SITES[splitSite || g.plan.site];
     let dest;
     if (c === e) {
+      // (mapinfo's ranked plant spots were tried and lost the A/B test: on these open sites they bunch up by the
+      // raiders' way in, so the carrier still plants on a random site tile)
       if (!ai.plantSpot || ai.plantSite !== site.id) { const t = pick(site.tiles); ai.plantSpot = { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE }; ai.plantSite = site.id; }
       dest = { x: ai.plantSpot.x, y: ai.plantSpot.y, mode: 'plant' };
     } else { const s = holdSpotFor(g, e, site.id); dest = { x: s.x, y: s.y, mode: 'hold' }; }
     // the hit: everyone waits just short of the site on their own way in, then goes in together, in order
-    const held = b.state !== 'planted' && (!P.go ? !hitGo(g, e.team) : !P.rush && P.goT != null && g.time < P.goT + (ai.goWait || 0));
+    const held = b.state !== 'planted' && (!P.go ? !hitGo(g, e.team) : !P.rush && P.goT != null && !ai.noGoOrder && g.time < P.goT + (ai.goWait || 0) * GO.scale);
     if (held) {
       const st = stageFor(e, site, dest);
       if (st) return { x: st.x, y: st.y, mode: 'stage', look: { x: site.cx, y: site.cy } };
@@ -626,10 +639,15 @@ function pickGoal(g, e) {
     // getting spotted on the way in calls it off
     if (ai.ninja && ai.ninjaGo && ai.target) ai.ninja = false;
     if (ai.ninja && !ai.target && (ai.ninjaGo || ai.lastSeenT < -1.5)) { ai.ninjaGo = true; return { x: b.x, y: b.y, mode: 'defuse', ninja: true }; }
+    if (!g.retake && !ai.noRetakeStage) {
+      // gather just outside one of the guards' two quickest ways back in (bots split between them), looking at the charge
+      const ways = retakeEntrances(b.site).filter(n => !n.vent).slice(0, 2), w = ways.length ? ways[e.id % ways.length] : null;
+      if (w) return { x: w.out.x, y: w.out.y, mode: 'stage', look: { x: b.x, y: b.y } };
+    }
     if (!g.retake && Math.hypot(e.x - b.x, e.y - b.y) < 740) return { x: e.x, y: e.y, mode: 'stage' };
     // the retake: one defuser (whoever has a kit, else the closest), everyone else clears and covers the charge.
     // The defuser waits in cover until nobody's known near the charge, unless time is short or it's alone.
-    const d = retakeDefuser(g, e.team);
+    const d = ai.noRetakePlan ? null : retakeDefuser(g, e.team);
     if (d && d !== e) { const s = holdSpotFor(g, e, 'retake', retakeSpots(g), true); return { x: s.x, y: s.y, mode: 'hold' }; }
     if (d === e) {
       const need = Math.hypot(b.x - e.x, b.y - e.y) * 1.45 / RULES.speed + RULES.defuseTime / (e.kit ? 2 : 1);
@@ -659,7 +677,7 @@ function pickGoal(g, e) {
     const s = SITES[siteId], ev = siteEvidence(g, e.team, siteId, 800);
     const company = g.ents.some(o => o !== e && o.alive && o.team === e.team && Math.hypot(o.x - s.cx, o.y - s.cy) < 900);
     if (ai.fellBack === siteId && ev.n < 2) ai.fellBack = null;
-    else if (!ai.fellBack && !company && ev.n >= (e.persona === 'anchor' ? 4 : 3)) { ai.fellBack = siteId; g.say(e, 'fallBack', { site: siteId }, { delay: .2 }); }
+    else if (!ai.fellBack && !ai.noFallback && !company && ev.n >= (e.persona === 'anchor' ? 4 : 3)) { ai.fellBack = siteId; g.say(e, 'fallBack', { site: siteId }, { delay: .2 }); }
     if (ai.fellBack === siteId) { const f = fallbackSpot(siteId); if (f) return { x: f.x, y: f.y, mode: 'fallback' }; }
   }
   const s = holdSpotFor(g, e, siteId);
