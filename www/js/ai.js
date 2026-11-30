@@ -216,7 +216,7 @@ function lastStand(g, e) {
   const h = ai.hide;
   if (!h || foes.some(o => Math.hypot(o.x - h.x, o.y - h.y) < 420 || (los(o.x, o.y, h.x, h.y) && Math.hypot(o.x - h.x, o.y - h.y) < 900))) ai.hide = hideSpot(g, e, foes);
   const d = Math.hypot(ai.hide.x - e.x, ai.hide.y - e.y);
-  return { x: ai.hide.x, y: ai.hide.y, mode: 'save', ninja: d < 500 || foes.some(o => Math.hypot(o.x - e.x, o.y - e.y) < 700) };
+  return { x: ai.hide.x, y: ai.hide.y, mode: 'save', ninja: d < 320 }; // run to get clear, creep the last bit so they don't hear you settle in
 }
 // Hiding places: corners and nooks (two or more walls / crates around) and vents, cached per map
 const hideCache = new Map();
@@ -288,6 +288,42 @@ function hitGo(g, team) {
   return true;
 }
 
+// The other side is down to one player who's hiding to save their gun: a bot or two with a good gun
+// and the numbers on their side go and hunt them down (deny the save); the rest keep playing the objective.
+function hunting(g, e) {
+  const ai = e.ai, b = g.bomb, role = g.role(e), foes = g.ents.filter(o => o.alive && o.team !== e.team);
+  if (foes.length !== 1) { ai.hunt = null; return null; }
+  const f = foes[0], dSite = Math.min(...Object.values(SITES).map(s => Math.hypot(f.x - s.cx, f.y - s.cy)));
+  const saving = f.ai ? f.ai.stand === 'save'
+    : role === 'def' ? b.state !== 'planted' && g.timer < 45 && dSite > 12 * TILE   // a human raider hanging back late
+    : b.state === 'planted' && b.t < 22 && Math.hypot(f.x - b.x, f.y - b.y) > 12 * TILE; // a human guard not coming for the charge
+  if (!saving) return null;
+  if (ai.hunt == null) {
+    const mates = g.ents.filter(o => o.alive && o.team === e.team), n = mates.length;
+    const already = mates.filter(o => o.ai && o.ai.hunt === true).length, max = n >= 4 ? 2 : n >= 2 ? 1 : 0;
+    const gun = e.slots[0] ? WEAPONS[e.slots[0].id] : null, good = e.hp > 45 && ((gun && gun.price >= 1500) || (!f.slots[0] && e.hp > 60)); // a real gun, or they've only got a pistol too
+    ai.hunt = good && already < max && b.carrier !== e && random() < (e.persona === 'entry' ? .75 : e.persona === 'anchor' ? .25 : .5);
+    if (ai.hunt) g.say(e, 'hunt', {}, { delay: .5 });
+  }
+  if (!ai.hunt) return null;
+  // they don't know where the saver went: start from where the team last saw them and clear
+  // hiding places outward from there (the team shares which ones are cleared); a fresh sighting resets it
+  const mates = g.ents.filter(o => o.alive && o.team === e.team && o.ai);
+  const fresh = mates.map(o => o.ai).filter(a => a.lastSeen && a.lastSeenT > 0).sort((p, q) => q.lastSeenT - p.lastSeenT)[0];
+  const H = g.hunt && g.hunt.team === e.team && g.hunt.f === f ? g.hunt : (g.hunt = { team: e.team, f, from: null, t0: g.time, done: new Set() });
+  if (fresh) { H.from = { x: fresh.lastSeen.x, y: fresh.lastSeen.y }; H.t0 = g.time; H.done.clear(); ai.huntAt = null; }
+  if (!H.from) { const a = random() * 6.283, r = rand(250, 650); H.from = { x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r }; } // a rough idea where they ran
+  const near = (p, q, r) => Math.hypot(p.x - q.x, p.y - q.y) < r;
+  if (ai.huntAt && (near(ai.huntAt, e, 70) || (near(ai.huntAt, e, 320) && los(e.x, e.y, ai.huntAt.x, ai.huntAt.y)))) { H.done.add(ai.huntAt.k); ai.huntAt = null; }
+  if (!ai.huntAt || H.done.has(ai.huntAt.k)) {
+    const R = 5 * TILE + (g.time - H.t0) * 40;  // the search spreads out the longer it goes
+    const opts = hideSpots().filter(p => near(p, H.from, R) && !H.done.has(p.x + ',' + p.y) && !mates.some(o => o !== e && o.ai.huntAt && o.ai.huntAt.k === p.x + ',' + p.y));
+    const p = opts.length ? opts.reduce((a, q) => Math.hypot(q.x - e.x, q.y - e.y) + random() * 200 < Math.hypot(a.x - e.x, a.y - e.y) ? q : a) : H.from;
+    ai.huntAt = { x: p.x, y: p.y, k: p.x + ',' + p.y };
+  }
+  return { x: ai.huntAt.x, y: ai.huntAt.y, mode: 'hunt' };
+}
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
   // standing orders from a teammate (ping wheel)
@@ -307,7 +343,7 @@ function pickGoal(g, e) {
       return { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE, mode: 'save' };
     }
   }
-  if (g.cfg.bomb) { const ls = lastStand(g, e); if (ls) return ls; }
+  if (g.cfg.bomb) { const ls = lastStand(g, e) || hunting(g, e); if (ls) return ls; }
   // modes without the charge: hunt. Go where an enemy was last seen, otherwise roam (often towards
   // where you'd hear someone)
   if (!g.cfg.bomb) {
@@ -535,6 +571,8 @@ function think(g, e, dt) {
     if (d < 62 && ai.react <= 0) c.knife = true; // point blank: stab
     // burst at range: let the spray settle instead of holding the trigger
     if (ai.react <= 0 && Math.abs(angDiff(want, c.aimAng)) < .14 && d < w.range * 1.05 && (d < 300 || e.spray < 1.1)) c.fire = true;
+    // saving: keep shooting back but keep running for the hiding place instead of standing to trade
+    if (goal.mode === 'save' && d > 200 && Math.hypot(goal.x - e.x, goal.y - e.y) > 40) { navigate(g, e, goal.x, goal.y, dt); return c; }
     // anchored bots hold their angle; everyone else strafes
     if (ai.anchor && slot.mag > 0 && e.hp > 35) { ai.path = null; return c; }
     ai.strafeT -= dt;
