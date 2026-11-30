@@ -392,6 +392,56 @@ A tried variant used one 1100 radius for both calls. It gave 81.8% accuracy but 
 58.6%, because rotators left their sites for raiders seen in mid, so it was dropped. Wingman (50
 matches) runs clean.
 
+## Phase 2 status (done)
+
+**Win chance** (`www/js/odds.js`):
+- **Fight strength:** effective HP (armour counts) × gun quality (+ utility), compared Lanchester-style.
+- **Objective clock:** before the plant, time to get the charge to a site. After it, whether a guard can
+  still reach the charge and finish the defuse.
+- **Tuned with the sim's calibration table:** K = 2 before the plant and 3 after it, guards get a ×1.15
+  edge before the plant, results are capped to 3–97%.
+- **Results:** Brier score (lower is better) after the plant went from 0.103 to about 0.075. Before the
+  plant it's 0.17–0.185.
+- **Bots only use what their team knows.** Enemy HP comes from callouts, otherwise full. Guns and armour
+  match our own team unless the economy guess says they're saving. Guards don't know the attackers'
+  plan or where an unseen carrier or a dropped charge is.
+
+**Save vs clutch** (`standFor` in `ai.js`):
+- **The decision:** every bot re-checks it each second. It saves only when outnumbered or out of time,
+  and only if the win chance is below a threshold. The threshold rises with the gun's value and falls
+  when it could rebuy the gun anyway, at our match point, or after a plant. It goes back in only once the
+  odds are clearly better (+0.15).
+- **Never save:** a gun under $1500, in retakes, in the last round of a half, when losing ends the match,
+  or after a human's GO.
+- **Clutch play:**
+  - sneak near known enemies when the clock allows
+  - back off when two or more enemies can see you
+  - a lone guard holds the site the team called
+  - a lone guard with time fakes the defuse once
+  - a last raider with the charge switches to the empty site
+- **Coaching:** when a human is the last one alive, a dead bot tells them to save or go, quoting a hurt
+  enemy's HP if known.
+
+**Economy** (Sonnet agent, reviewed):
+- **Reading the enemy:** a guess at the enemy's economy built only from public information (round, loss
+  bonus, survivors' guns, the guess carried over from last round).
+- **Buys:** SMGs against a team on a save round, at most one Longshot and two molotovs per team, a flash
+  for every bot on a full buy.
+- **Teammates:** bots buy guns for gunless teammates.
+- **Radio:** the buy call is explained when a human is on the team. The shop allows only 1 smoke each,
+  so the support gets 1, not 2.
+
+**Measured honestly:**
+- **Save A/B:** bots that may save vs bots that never do (`tools/ab.mjs noSave`, 400 matches per
+  setting). The saving team won 47–50% at every threshold scale (0.5, 1, 2), which is no measurable
+  match-win effect either way. The value is that saves now look sensible instead of being random rolls.
+  - The economy guess was first used to assume rifles on every unseen enemy. That doubled saves and lost
+    more matches (88 vs 112 of 200), so it's only trusted when it says the enemy is saving.
+- **Clutch play:** 524 clutch situations in 40 matches, 23% won. Back-offs, sneak plants (35) and fake
+  defuses (6) all trigger.
+- **Attacker round win rose to 56.6%** (Phase 1: 53.9%). Guards now walk away from lost retakes, so 12.5%
+  of rounds end in an explosion. Phase 3's retake planning should win some of these back. Wingman: 39.9%.
+
 ## 14. Roadmap
 
 | Phase | Contents | Measure with |

@@ -22,15 +22,16 @@ export function strength(e) {
   const util = Math.min(.15, ((e.flash || 0) + (e.frag || 0) + (e.molly || 0) + (e.smoke || 0)) * .05);
   return hp / 100 * gunPower(e) * (1 + util);
 }
-// An enemy as a team sees it: HP if a death callout gave it, otherwise full. Guns and armour: guessed from what
-// the team thinks the enemy could afford this round (g.enemyEcoGuess[view], when the economy code has made one),
-// otherwise assumed to match our own team's (everyone's money moves in step).
+// An enemy as a team sees it: HP if a death callout gave it, otherwise full. Guns and armour: pistols and no vest
+// if the team thinks they're saving this round (g.enemyEcoGuess[view]), otherwise the same as our own team's.
 function seenStrength(g, view, e) {
   if (!e.alive) return 0;
   const tr = track(g, view, e), hp = tr && tr.hp != null ? tr.hp : 100;
   const eco = g.enemyEcoGuess && g.enemyEcoGuess[view];
   let armor, power;
-  if (eco) { armor = eco === 'eco' ? 0 : eco === 'force' ? 25 : 45; power = eco === 'eco' ? .5 : eco === 'force' ? .75 : .95; }
+  // (assuming a full buy for every unseen enemy made bots save twice as often and lose more matches in the A/B
+  // test, so the guess is only trusted when it says they're broke)
+  if (eco === 'eco') { armor = 0; power = .5; }
   else {
     const own = g.ents.filter(o => o.team === view);
     armor = own.reduce((s, o) => s + (o.armor || 0), 0) / own.length; power = own.reduce((s, o) => s + gunPower(o), 0) / own.length;

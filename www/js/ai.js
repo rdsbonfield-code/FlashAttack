@@ -260,6 +260,8 @@ function postSpots(g) {
   return (b.postSpots = out.length ? out : [{ x: b.x, y: b.y }]);
 }
 
+// Tuning knob for how readily bots save (the sim's A/B runs vary it)
+export const SAVE = { scale: 1 };
 // How bad the odds must get before this bot saves its gun instead of playing on (0 = never save).
 // Saving only makes sense when the gun is worth keeping and money still matters after this round.
 function saveThreshold(g, e) {
@@ -273,7 +275,7 @@ function saveThreshold(g, e) {
   if (e.money + lossPay >= gun + 1000) thr *= .5;              // could buy it all back next round anyway
   if (!g.ot && mine >= C.winScore - 1) thr *= .5;              // one round from winning the match: play for it
   if (g.role(e) === 'atk' && g.bomb.state === 'planted') thr *= .6; // the charge is down: the clock is on our side
-  return thr;
+  return thr * SAVE.scale;
 }
 
 // Save or play on, re-checked about once a second by every bot from what its team knows. A bot saves when its
