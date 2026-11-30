@@ -498,6 +498,93 @@ Each feature has a per-bot off switch for A/B testing (`noRetakePlan`, `noFallba
 `noWatchSplit`, `noRetakeStage`, plus `noSave` from Phase 2). `SAVE.scale` and `GO.scale` are tuning
 knobs.
 
+## Site redesign (between Phases 3 and 4)
+
+`www/js/maps.js` (Sonnet agent, reviewed against before and after renders of every map):
+- **Changes:** all ten bomb sites gained 2–5 crates on or touching the site, and short walls, pillars or a
+  plank wall at their edges. Wide open edges became 2–4 tile gaps.
+- **Constraints held:** spawns, map size, vents, doors and drops are untouched. Every walkable tile is
+  still reachable from both spawns, and routes changed by at most 5%.
+- **mapinfo results:** top plant spots now have cover (before, almost all were 0), and entrances are
+  mostly 2–4 wide instead of 4–6.
+
+## Phase 4 status (done)
+
+**Step 1: grenades fly in an arc** (`game.js` newNade / stepNade / unstickNade):
+- **Height:** follows a parabola from hand height (28) up to a peak of 51–84 depending on throw strength,
+  and lands after 0.46–0.75 s.
+- **What it clears:** above crate height (30) a grenade passes over crates; walls, planks and doors
+  always stop it. Coming down over a crate, it rests on top, and when it goes off it acts from the floor
+  beside the crate.
+- **Range unchanged:** throws go as far as they did before.
+- **Drawing:** airborne grenades are drawn raised, with a floor shadow. Replays record heights in a
+  separate list, so older replays still play.
+- **Bot prediction:** `ai.js` predictNade runs the same stepNade, with 0 error over 442 real throws.
+
+**Throw finder** (`findThrow`):
+- searches throw angles (±50°) and strengths through the exact predictor, coarse then fine
+- finds banked and lobbed throws with no line of sight
+- cached per tile pair, with fresh searches rationed to one per game tick
+
+**Utility uses:**
+- **Attack execute:** in the beat after GO, a waiting raider smokes the guard spot covering its way in,
+  or molotovs the deepest guard spot (each spot once per hit). The old site smoke is the fallback.
+- **Guards:** delay molotovs and doorway smokes thrown via lineups, no line of sight needed.
+- **Retakes:** molotov the raiders' most likely post-plant spot.
+- **Pop flash:** a flash on an enemy just round a corner before pushing. The thrower turns away for the
+  whole fuse, and it's never thrown with a teammate within 500.
+- **Reacting to enemy utility:**
+  - turn away from an enemy flash about to pop in view (chance scales with skill)
+  - get out of the blast of an enemy frag about to land nearby
+  - hold at the edge of a smoke instead of chasing into it
+- **Shooting blind:** wallbangs through 1–2 tiles of wood (guns with penetration ≥ 0.5), and sprays into
+  smokes, at a spot the bot saw an enemy or heard one in the last 1.5 s. Bursts of 0.5 s with 1.2 s
+  gaps, only with half a magazine or more.
+- **Guards keep their last flash** for a retake (the support role excepted).
+
+**Measured** (match-win A/B, 400 matches each, on the new maps):
+
+| Feature | Team using it won |
+|---|---|
+| Wallbangs + smoke sprays | **78.0%** |
+| Reacting to enemy utility | 53.5% |
+| Pop flash | 53.2% |
+| Lineups (execute, guard delay, retake molly) | 52.5% |
+
+Wallbangs are the first decisive strength gain. They only use what the bot itself saw or heard, the same
+information a human has. They'll be noticeable to players, so Phase 6's difficulty tiers should scale
+them (e.g. off on Easy).
+
+Utility numbers (same 100 matches; "before" = arc only, before the bot changes):
+
+| Metric | Before | After |
+|---|---|---|
+| Grenades thrown with no line of sight to where they went off | 4.6% | 17.1% |
+| Grenades that passed over a crate | 3.8% | 14.7% |
+| Kills through wood | 2.6% | 9.4% |
+| Smokes that blocked a real sightline | 65% | 67% |
+| Enemies blinded per flash | 1.32 | 0.85 |
+| Teammates blinded per flash | 0.17 | 0.16 |
+| Damage per frag | 34 | 22 |
+
+The last two rows dropped because the other side now reacts: bots turn away from flashes and step out of
+frag blasts.
+
+**Balance:**
+- Attacker round win is **57.5%** (dustbowl 58.6, frostbite 58.9, ruins 55.9, docks 55.4, foundry 59.3),
+  up from 54.8% after Phase 3.
+- About 2 points come from Phase 4's utility and about 1 from the new site cover (plant rate 52% → 58%).
+- Wingman 43.6%, Retakes mode runs clean.
+- Sides swap at halftime, so match fairness is unaffected. Bringing rounds back to ~50% is best done
+  with a game-rule tweak (e.g. a longer charge timer or plant time), which changes human play too, so
+  it's left as a decision.
+
+**Performance:**
+- CPU per tick went from 0.048 ms (original code) to about 0.066 ms.
+- Ticks over 4 ms: 30 in 232k when uncontended, so throw searches don't cause frame hitches.
+
+New A/B switches: `noLineups`, `noPopFlash`, `noUtilReact`, `noWallbang`.
+
 ## 14. Roadmap
 
 | Phase | Contents | Measure with |
