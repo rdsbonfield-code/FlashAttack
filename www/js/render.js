@@ -799,6 +799,11 @@ export class Renderer {
     }
     c.fillStyle = pat[id];
   }
+  // a player portrait (the PixelLab avatars), fitted to the canvas; falls back to the trooper if the art isn't there
+  portrait(canvas, idx, look) {
+    const k = canvas.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, canvas.width, canvas.height); k.imageSmoothingEnabled = false;
+    if (!fxSprite(k, 'portrait_' + ((idx % 5) + 5) % 5, canvas.width / 2, canvas.height / 2, canvas.width * .96)) this.preview(canvas, look || {}, 0);
+  }
   // a PixelLab explosion played once at x,y (falls back to nothing: the rings and bursts still play)
   explosion(x, y, size) { const n = fxFrames('explosion'); if (n) this.add({ kind: 'sprite', key: 'explosion', n, x, y, size, life: .7, drag: 0 }); }
   // kill effects: extra flourish when this player gets a kill

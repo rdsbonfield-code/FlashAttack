@@ -665,11 +665,17 @@ input.minimapTap = (x, y) => {
 };
 
 // ---------- profile ----------
+// portraits: yours is picked on the profile screen; bots get one from their name so it never changes
+function myAvatar() { return (S.avatar ?? 0) | 0; }
+function avatarOf(name) { let h = 7; for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % 5; }
+$('pf-av').addEventListener('click', e => { const b = e.target.closest('button[data-av]'); if (!b) return; sfx.click(); S.avatar = +b.dataset.av; saveSettings(); renderProfile(); refreshHome(); });
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 function showProfileButton() { refreshHome(); }
 function renderProfile() {
   const lv = levelInfo(P.xp), rk = rankFor(lv.level);
-  R.preview($('pf-canvas'), lookOf(), 0);
+  R.portrait($('pf-canvas'), myAvatar(), lookOf());
+  $('pf-av').innerHTML = [0, 1, 2, 3, 4].map(i => `<button class="${i === myAvatar() ? 'on' : ''}" data-av="${i}" aria-label="Portrait ${i + 1}"><canvas width="64" height="64"></canvas></button>`).join('');
+  $('pf-av').querySelectorAll('canvas').forEach((cv, i) => R.portrait(cv, i));
   $('pf-name').value = S.name || '';
   const tr = tierOf(RK.mmr);
   $('pf-rank').innerHTML = `${P.badge ? badgeHTML(achById(P.badge)) + ' ' : ''}<span style="color:${rk.color}">${rk.name.toUpperCase()}</span> · LEVEL ${lv.level}` + (RK.w + RK.l ? ` · <span style="color:${tr.color}">${tr.label.toUpperCase()}</span>` : '');
@@ -714,7 +720,7 @@ function refreshHome() {
   $('open-pass').classList.toggle('dot', Array.from({ length: passTier() }, (_, i) => i + 1).some(t => !PG.pass.claimed.includes(t)));
   $('home-cup').textContent = CUP && CUP.champion == null && !CUP.out ? STAGES[CUP.stage].toLowerCase() : TROPHIES ? `${TROPHIES} trophies` : 'knockout';
   const t = tierOf(RK.mmr); $('home-tier').textContent = RK.w + RK.l ? `${t.label} · ${RK.mmr}` : 'unranked'; 
-  R.preview($('home-mini'), lookOf(), 0);
+  R.portrait($('home-mini'), myAvatar(), lookOf());
   refreshCoins();
 }
 const store = initStore({ R, sfx, unlock, onChange: () => { checkAwards(); refreshHome(); } });
@@ -856,8 +862,8 @@ $('rk-find').addEventListener('click', () => {
   $('lb-a').innerHTML = p({ mmr: RK.mmr }, true) + lobbyMM.team.map(b => p(b)).join('') + `<div class="lb-avg">avg ${lobbyMM.teamAvg}</div>`;
   $('lb-b').innerHTML = lobbyMM.enemy.map(b => p(b)).join('') + `<div class="lb-avg">avg ${lobbyMM.enemyAvg}</div>`;
   const cv = [...document.querySelectorAll('#lobby canvas')];
-  R.preview(cv[0], lookOf(), 0);
-  [...lobbyMM.team, ...lobbyMM.enemy].forEach((b, i) => R.preview(cv[i + 1], b.look, i < 3 ? 0 : 1));
+  R.portrait(cv[0], myAvatar(), lookOf());
+  [...lobbyMM.team, ...lobbyMM.enemy].forEach((b, i) => R.portrait(cv[i + 1], avatarOf(b.name), b.look));
   const wc = Math.round(lobbyMM.winChance * 100), win = Math.round(32 * (1 - lobbyMM.winChance)), loss = Math.round(32 * lobbyMM.winChance);
   $('lb-odds').innerHTML = `Win chance ${wc}% · win about <span style="color:var(--mint)">+${Math.max(6, win)}</span> · lose about <span style="color:#ff9aa8">−${Math.max(6, loss)}</span> · random map and side`;
   $('lobby').classList.remove('hidden');
@@ -1077,7 +1083,7 @@ function renderCup() {
       const t = tierOf(b.mmr);
       return `<button class="cd${cupPick.includes(b.id) ? ' on' : ''}" data-id="${b.id}"><canvas width="76" height="76"></canvas><span class="t"><b class="stroke">${esc(b.name)}</b><small>${roleTag(b.style)} <span class="tchip" style="--bc:${t.color}">${t.name.slice(0, 4).toUpperCase()} ${t.div}</span> ${b.mmr} · ${b.w}–${b.l}</small></span></button>`;
     }).join('') + '</div>' + (cupPick.length ? `<div class="cup-note">Team rating ${teamRating(cupPick)} · ${cupPick.length}/3 picked</div>` : '');
-    const cvs = body.querySelectorAll('.cd canvas'); pool.forEach((b, i) => R.preview(cvs[i], b.look, 0));
+    const cvs = body.querySelectorAll('.cd canvas'); pool.forEach((b, i) => R.portrait(cvs[i], avatarOf(b.name), b.look));
     act.innerHTML = `<button class="btn stroke" id="cup-start" ${cupPick.length === 3 ? '' : 'disabled'}>START CUP</button>`;
     return;
   }
