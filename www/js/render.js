@@ -503,7 +503,9 @@ export class Renderer {
     const sk = hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null, held = anim === 'idle' || anim === 'walk' || anim === 'sneak';
     if (sk) {
       // character skin: the same character in every pose; falls back to the older art while its sprites load
-      if (since < .5 && held) { const t0 = skinFrame(sk, wid, e.team, e.ang, 'shoot', 0); if (t0) af = skinFrame(sk, wid, e.team, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (t0.n - 1) : 1); }
+      // firing on the move: the walk-and-fire clip, legs in step with the walk; standing still: the firing clip
+      if (since < .5 && held && (anim === 'walk' || anim === 'sneak')) af = skinFrame(sk, wid, e.team, e.ang, 'walkshoot', e.walk * (anim === 'sneak' ? .6 : .9));
+      if (!af && since < .5 && held) { const t0 = skinFrame(sk, wid, e.team, e.ang, 'shoot', 0); if (t0) af = skinFrame(sk, wid, e.team, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (t0.n - 1) : 1); }
       if (!af && held) af = skinFrame(sk, wid, e.team, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
       if (!held) sf0 = skinFrame(sk, wid, e.team, e.ang, anim, f) || skinFrame(sk, 'base', e.team, e.ang, anim, f);   // crouch / throw with the gun he's holding
     }

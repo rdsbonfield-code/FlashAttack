@@ -121,7 +121,7 @@ for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
 # finished skins (one character, a set per gun, finished in the PixelLab workbench): SRC/hand/<skin>/<gun>/ with the
 # matching gun-pixel masks in SRC/hand_mask/<skin>/<gun>/ (same layout) for gun skins and the firing flash
 GUN_IDS = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot']
-HELD = {'idle': 'idle', 'walk': 'walk_armed', 'shoot': 'shoot', 'crouch': 'crouch', 'death': 'death', 'throw': 'throw'}
+HELD = {'idle': 'idle', 'walk': 'walk_armed', 'shoot': 'shoot', 'walkshoot': 'walkfire', 'crouch': 'crouch', 'death': 'death', 'throw': 'throw'}
 hdir = '' if ITEMS_ONLY or TILES_ONLY else os.path.join(SRC, 'hand')
 for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
     root = os.path.join(hdir, sk); parts = {}

@@ -34,7 +34,7 @@ def main():
         for f in fs:
             if not f.endswith('.png'): continue
             p = os.path.join(dp, f); im = Image.open(p).convert('RGBA'); px = im.load(); cs = comps(im); frames += 1
-            shoot = os.sep + 'shoot' + os.sep in p; crouch = os.sep + 'crouch' + os.sep in p
+            shoot = os.sep + 'shoot' + os.sep in p or os.sep + 'walkfire' + os.sep in p; crouch = os.sep + 'crouch' + os.sep in p
             mp_path = p.replace(os.sep + 'hand' + os.sep, os.sep + 'hand_mask' + os.sep, 1)
             m = Image.open(mp_path).convert('RGBA') if os.path.exists(mp_path) else None; mp = m.load() if m else None
             gunbit = lambda c: mp is not None and any(mp[q][3] >= 128 for q in c)
@@ -78,6 +78,25 @@ def main():
                     if (x, y) not in near0 or (flash and new):
                         px[x, y] = (0, 0, 0, 0); mp[x, y] = (0, 0, 0, 0); ch = True
             if ch: im.save(fp); m.save(mp_path); m2 += 1
+    # walking while firing: the legs move, so no trimming against frame 0 - just take out PixelLab's own muzzle flashes
+    # and smoke (white / yellow pixels that aren't in frame 0); the game draws its own flash at the muzzle
+    wf = 0
+    for dp, _, fs in os.walk(root):
+        if os.path.basename(os.path.dirname(dp)) != 'walkfire': continue
+        fs = sorted(f for f in fs if f.endswith('.png'))
+        if not fs: continue
+        a0 = Image.open(os.path.join(dp, fs[0])).convert('RGBA').load()
+        for f in fs:
+            fp = os.path.join(dp, f); im = Image.open(fp).convert('RGBA'); px = im.load(); ch = False
+            mpth = fp.replace(os.sep + 'hand' + os.sep, os.sep + 'hand_mask' + os.sep, 1); m = Image.open(mpth).convert('RGBA'); mp = m.load()
+            for y in range(im.height):
+                for x in range(im.width):
+                    if px[x, y][3] < 128: continue
+                    r, g_, b_ = px[x, y][:3]; mx, mn = max(r, g_, b_), min(r, g_, b_)
+                    if mx > 200 and (mx - mn < 70 or (r > 200 and g_ > 170 and b_ < 140)) and a0[x, y][3] < 128:
+                        px[x, y] = (0, 0, 0, 0); mp[x, y] = (0, 0, 0, 0); ch = True
+            if ch: im.save(fp); m.save(mpth); wf += 1
+    print(f'walk-fire: flashes stripped from {wf} frames')
     # deaths: the dead drop their gun as a pickup on the floor, so the body never holds one (it read as lying prone, aiming)
     dg = 0
     for dp, _, fs in os.walk(root):
