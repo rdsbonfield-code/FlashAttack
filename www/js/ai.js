@@ -328,6 +328,13 @@ function midSpots() {
   const t = SPAWNS.atk[(SPAWNS.atk.length / 2) | 0];
   return route('mid', SPAWNS.def, t.x, t.y, .36, .44);
 }
+// Mid itself: the middle stretch of the walk between the two spawns, as reached from one side
+// (raiders taking mid, guards rushing it)
+function midControlSpots(role) {
+  const other = SPAWNS[role === 'atk' ? 'def' : 'atk'], t = other[(other.length / 2) | 0];
+  return route('ctl' + role, SPAWNS[role], t.x, t.y, .44, .56);
+}
+export function midControlSpot(role) { const m = midControlSpots(role); return m.length ? m[(m.length / 2) | 0] : null; }
 // Timings written for a mode's normal round length ("lurk for the first 40 s") scale with the round-time setting
 // (1 at the normal length, so default games are unchanged)
 const roundScale = g => { const base = MODES[g.mode] && MODES[g.mode].roundTime; return base ? g.cfg.roundTime / base : 1; };
@@ -463,7 +470,7 @@ function hitGo(g, team) {
   const elapsed = g.cfg.roundTime - g.timer, sites = Object.values(SITES);
   const nearSite = (x, y, r) => sites.some(s => Math.hypot(x - s.cx, y - s.cy) < r);
   const raiders = g.ents.filter(o => o.alive && o.team === team);
-  const bots = raiders.filter(o => o.ai && !(o.ai.holdSite && o.ai.holdSite.startsWith('lurk')));
+  const bots = raiders.filter(o => o.ai && !o.ai.midRole && !(o.ai.holdSite && o.ai.holdSite.startsWith('lurk')));
   const why = elapsed > g.cfg.roundTime * .42 ? 'late'
     : raiders.some(o => o.isPlayer && nearSite(o.x, o.y, 7 * TILE)) ? 'human'
     : bots.some(o => o.ai.target && nearSite(o.x, o.y, 5.5 * TILE)) ? 'contact'   // someone's already fighting on the site: commit
@@ -667,6 +674,23 @@ function pickGoal(g, e) {
         else { const s = holdSpotFor(g, e, 'fake' + P.fake, st); return { x: s.x, y: s.y, mode: 'hold' }; }
       } else P.fakeOn = false;
     }
+    // MID → A / B: everyone (the carrier too) takes a spot in mid first; once they're all there (or fighting) for a
+    // few seconds, or 30 s in, the hit goes on from mid as usual
+    if (P.viaMid && !P.midDone && !P.rush) {
+      const ms = midControlSpots('atk'), elapsed = g.cfg.roundTime - g.timer;
+      if (ms.length) {
+        const bots = g.ents.filter(o => o.alive && o.team === e.team && o.ai && !o.isPlayer);
+        const there = bots.every(o => o.ai.target || (o.ai.holdSite === 'amid' && o.ai.holdSpot && Math.hypot(o.ai.holdSpot.x - o.x, o.ai.holdSpot.y - o.y) < 120));
+        if (there && P.midT == null) { P.midT = g.time; g.say(e, 'midTaken', {}, { delay: .3 }); }
+        if ((P.midT != null && g.time - P.midT > 3) || elapsed > 30 * roundScale(g)) { P.midDone = true; for (const o of bots) o.ai.path = null; }
+        else { const s = holdSpotFor(g, e, 'amid', ms); return { x: s.x, y: s.y, mode: 'hold' }; }
+      } else P.midDone = true;
+    }
+    // MID PLAYER: holds mid for information until the hit is called, then joins it late from there
+    if (ai.midRole && !P.go && !P.rush && c !== e) {
+      const ms = midControlSpots('atk');
+      if (ms.length) { const s = holdSpotFor(g, e, 'amid', ms); return { x: s.x, y: s.y, mode: 'hold' }; }
+    }
     // lurker: wait quietly a few tiles short of the other site, catch rotations, then flank in after the plant or at 40s
     // (not when the team called PUSH A / B together, and not once the lurker is the only one left)
     const pushCall = (P.tac === 'pushA' || P.tac === 'pushB') && g.ents.some(o => o.isPlayer && o.team === e.team);
@@ -730,6 +754,12 @@ function pickGoal(g, e) {
     return { x: b.x, y: b.y, mode: 'defuse' };
   }
   const elapsed = g.cfg.roundTime - g.timer, call = g.intel, hint = g.intel || g.intelSoft;
+  // RUSH MID: every guard pushes into mid together for early picks, then goes back to its spot
+  // (cut short as soon as the team has a firm call on where the attack is going)
+  if (ai.rushMid && g.cfg.bomb === true && !call && elapsed < 22 * roundScale(g)) {
+    const ms = midControlSpots('def');
+    if (ms.length) { const s = holdSpotFor(g, e, 'dmid', ms); return { x: s.x, y: s.y, mode: 'push' }; }
+  }
   // last guard alive: no point holding an empty site, wait where the team thinks they're going to plant
   if (ai.stand === 'clutch' && hint && SITES[hint]) { const s = holdSpotFor(g, e, hint); return { x: s.x, y: s.y, mode: 'hold' }; }
   if (ai.mid && !hint && elapsed < 35 * roundScale(g)) {
@@ -803,6 +833,8 @@ export function botThink(g, e, dt) {
   return c;
 }
 
+// goal modes where the job is to sit at a spot and watch (or wait) rather than get somewhere
+const HOLD_MODES = new Set(['hold', 'lurk', 'stage', 'wait', 'save', 'fallback']);
 function think(g, e, dt) {
   const ai = e.ai, c = ai.ctrl, w = WEAPONS[e.slots[e.cur].id], slot = e.slots[e.cur];
   c.mx = c.my = 0; c.fire = false; c.knife = false; c.reload = false; c.swap = false; c.throw = null; c.action = false; c.aimAng = e.ang;
@@ -897,8 +929,14 @@ function think(g, e, dt) {
     if (ai.react <= 0 && Math.abs(angDiff(want, c.aimAng)) < .14 && d < w.range * 1.05 && (d < 300 || e.spray < 1.1)) c.fire = true;
     // saving: keep shooting back but keep running for the hiding place instead of standing to trade
     if ((goal.mode === 'save' || goal.mode === 'fallback') && d > 200 && Math.hypot(goal.x - e.x, goal.y - e.y) > 40) { navigate(g, e, goal.x, goal.y, dt); return c; }
-    // anchored bots hold their angle; everyone else strafes
-    if (ai.anchor && slot.mag > 0 && e.hp > 35) { ai.path = null; return c; }
+    // out of this gun's range: keep doing the job (aiming at them on the way) instead of standing and staring;
+    // a bot already at a spot it's meant to hold stays there
+    const toGoal = Math.hypot(goal.x - e.x, goal.y - e.y), holdJob = HOLD_MODES.has(goal.mode);
+    if (d > w.range * 1.05 && !(holdJob && toGoal < 40)) { navigate(g, e, goal.x, goal.y, dt); return c; }
+    // a bot holding an angle (its job right now is to hold or wait at this spot, and it's there) keeps it; everyone
+    // else strafes. Decided fresh each tick: a bot that spotted someone while waiting to go in must still go in
+    // when the hit is called.
+    if (holdJob && toGoal < 40 && slot.mag > 0 && e.hp > 35) { ai.path = null; return c; }
     ai.strafeT -= dt;
     if (ai.strafeT <= 0) { ai.strafeT = rand(.4, 1.1); ai.strafe = -ai.strafe; }
     const pref = e.persona === 'sniper' ? Math.min(w.range * .8, 640) : Math.min(w.range * .62, 420), nx = dx / d, ny = dy / d;
