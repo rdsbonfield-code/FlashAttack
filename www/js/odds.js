@@ -5,8 +5,11 @@
 // more than a straight sum). Then the objective: the clock before a plant, the fuse after one.
 import { WEAPONS, RULES } from './config.js';
 import { SITES } from './game.js';
+import { track } from './knowledge.js';
 
-export const ODDS = { K: 1.5 }; // tuned against the sim's calibration table
+// Tuned against the sim's calibration table (tools/sim.mjs --calOnly): fights here are more one-sided than a
+// plain strength ratio, more so once the charge is down, and guards holding a site have an edge before the plant.
+export const ODDS = { K: 2, postK: 3, hold: 1.15, min: .03, max: .97 };
 
 // how much a gun is worth in a fight, about 0.4 (starting pistol) to 1 (rifles and up)
 export const gunPower = e => {
@@ -19,34 +22,64 @@ export function strength(e) {
   const util = Math.min(.15, ((e.flash || 0) + (e.frag || 0) + (e.molly || 0) + (e.smoke || 0)) * .05);
   return hp / 100 * gunPower(e) * (1 + util);
 }
-const sideStrength = (g, team) => g.ents.reduce((s, e) => s + (e.team === team ? strength(e) : 0), 0);
+// An enemy as a team sees it: HP if a death callout gave it, otherwise full. Guns and armour: guessed from what
+// the team thinks the enemy could afford this round (g.enemyEcoGuess[view], when the economy code has made one),
+// otherwise assumed to match our own team's (everyone's money moves in step).
+function seenStrength(g, view, e) {
+  if (!e.alive) return 0;
+  const tr = track(g, view, e), hp = tr && tr.hp != null ? tr.hp : 100;
+  const eco = g.enemyEcoGuess && g.enemyEcoGuess[view];
+  let armor, power;
+  if (eco) { armor = eco === 'eco' ? 0 : eco === 'force' ? 25 : 45; power = eco === 'eco' ? .5 : eco === 'force' ? .75 : .95; }
+  else {
+    const own = g.ents.filter(o => o.team === view);
+    armor = own.reduce((s, o) => s + (o.armor || 0), 0) / own.length; power = own.reduce((s, o) => s + gunPower(o), 0) / own.length;
+  }
+  return (hp + Math.min(armor, hp * .67) * .8) / 100 * power;
+}
+const sideStrength = (g, team, view) => g.ents.reduce((s, e) => s + (e.team !== team ? 0 : view == null || e.team === view ? strength(e) : seenStrength(g, view, e)), 0);
+// where an enemy is, as far as a team knows: its last track, or (never seen) somewhere back near the charge's far side
+const seenPos = (g, view, e, fx, fy) => { if (view == null || e.team === view) return e; const tr = track(g, view, e); return tr || { x: fx, y: fy }; };
 const run = e => RULES.speed * (e.slots[e.cur] ? WEAPONS[e.slots[e.cur].id].move : 1);
 const eta = (e, x, y) => Math.hypot(x - e.x, y - e.y) * 1.45 / run(e); // paths are about 45% longer than a straight line
 
-// Chance that `team` wins the round, 0..1
-export function winChance(g, team) {
-  const a = sideStrength(g, team), b = sideStrength(g, 1 - team);
+// Chance that `team` wins the round, 0..1. With `view` (a team), the enemy side is judged only from what that
+// team knows (bots deciding whether to save use this); without it, from the true state (the sim's calibration).
+export function winChance(g, team, view = null) {
+  let a = sideStrength(g, team, view), b = sideStrength(g, 1 - team, view);
   if (!b) return 1;
   if (!a) return 0;
-  let p = Math.pow(a, ODDS.K) / (Math.pow(a, ODDS.K) + Math.pow(b, ODDS.K)); // a straight fight to the last player
-  if (g.cfg.bomb !== true && g.cfg.bomb !== 'planted') return p;
+  const clamp = p => Math.max(ODDS.min, Math.min(ODDS.max, p)), fight = (x, y, k) => Math.pow(x, k) / (Math.pow(x, k) + Math.pow(y, k));
+  if (g.cfg.bomb !== true && g.cfg.bomb !== 'planted') return clamp(fight(a, b, ODDS.K));
   const atk = g.atkTeam, b0 = g.bomb, raiders = g.ents.filter(e => e.alive && e.team === atk);
+  const planted = b0.state === 'planted';
+  if (!planted) { if (team === atk) b *= ODDS.hold; else a *= ODDS.hold; } // guards on their site have the edge
+  const p = fight(a, b, planted ? ODDS.postK : ODDS.K); // a straight fight to the last player
   const guards = g.ents.filter(e => e.alive && e.team !== atk);
   let pAtk = team === atk ? p : 1 - p;
   if (b0.state === 'planted') {
     // guards must get there and finish the defuse before it goes off; the less spare time, the worse for them
-    const slack = Math.max(...guards.map(e => b0.t - eta(e, b0.x, b0.y) - RULES.defuseTime / (e.kit ? 2 : 1)));
+    const slack = Math.max(...guards.map(e => {
+      const own = view == null || e.team === view, at = seenPos(g, view, e, b0.x + 900, b0.y);
+      const who = own ? e : { x: at.x, y: at.y, slots: [], cur: 0 }, kit = own ? e.kit : false; // (a raider can't see kits or guns)
+      return b0.t - eta(who, b0.x, b0.y) - RULES.defuseTime / (kit ? 2 : 1);
+    }));
     if (slack < 0) pAtk = 1;                                    // nobody can make it: it's going to blow
     else pAtk = 1 - (1 - pAtk) * Math.min(1, .45 + slack / 20); // a tight clock helps the raiders
   } else if (g.phase === 'live') {
     // raiders must win the fight or plant before the clock runs out; the charge has to get to a site
-    const site = SITES[g.plan && g.plan.site] || Object.values(SITES)[0];
-    const c = b0.state === 'carried' ? b0.carrier : null;
-    const toSite = c ? eta(c, site.cx, site.cy) : b0.state === 'dropped' && raiders.length
+    // guards don't know the raiders' plan, where the carrier is unless they've seen them, or where a dropped
+    // charge lies: for them, the charge is as close as the nearest site to the carrier's last sighting, or right there
+    const raiderView = view == null || view === atk;
+    const c = b0.state !== 'carried' ? null : raiderView ? b0.carrier : track(g, view, b0.carrier) ? { ...track(g, view, b0.carrier), slots: [], cur: 0 } : null;
+    const near = p => Object.values(SITES).reduce((a, s) => Math.hypot(p.x - s.cx, p.y - s.cy) < Math.hypot(p.x - a.cx, p.y - a.cy) ? s : a);
+    const site = raiderView ? SITES[g.plan && g.plan.site] || Object.values(SITES)[0] : c ? near(c) : null;
+    const toSite = c && site ? eta(c, site.cx, site.cy) : raiderView && b0.state === 'dropped' && raiders.length
       ? Math.min(...raiders.map(e => eta(e, b0.x, b0.y))) + Math.hypot(b0.x - site.cx, b0.y - site.cy) * 1.45 / RULES.speed : 0;
+    // a short clock hurts the raiders, less so when they're well ahead (they can plant when they like)
     const spare = g.timer - toSite - RULES.plantTime;
-    if (spare < 0) pAtk *= .25;                                 // only a fast full wipe wins it now
-    else pAtk *= Math.min(1, .55 + spare / 40);                 // a short clock hurts the raiders
+    const clock = spare < 0 ? .25 : Math.min(1, .55 + spare / 40);
+    pAtk *= clock + (1 - clock) * Math.max(0, pAtk - .5) * 2;
   }
-  return team === atk ? pAtk : 1 - pAtk;
+  return clamp(team === atk ? pAtk : 1 - pAtk);
 }

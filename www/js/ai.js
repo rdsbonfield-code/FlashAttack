@@ -1,7 +1,8 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
 import { random } from './rng.js';
 import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
-import { share, track } from './knowledge.js';
+import { share, track, siteEvidence } from './knowledge.js';
+import { winChance } from './odds.js';
 import { MW, MH, currentMap, solid, opaque, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -259,27 +260,43 @@ function postSpots(g) {
   return (b.postSpots = out.length ? out : [{ x: b.x, y: b.y }]);
 }
 
-// Last one standing: decide once whether the round is still winnable (clutch: play the objective)
-// or not (save: sneak off to a hidden corner away from the enemy and keep the gun for next round).
-function lastStand(g, e) {
-  const ai = e.ai, b = g.bomb, role = g.role(e);
-  if (g.ents.some(o => o !== e && o.alive && o.team === e.team)) { ai.stand = null; return null; }
+// How bad the odds must get before this bot saves its gun instead of playing on (0 = never save).
+// Saving only makes sense when the gun is worth keeping and money still matters after this round.
+function saveThreshold(g, e) {
+  const C = g.cfg, gun = e.slots[0] ? WEAPONS[e.slots[0].id].price : 0;
+  if (!C.buy || gun < 1500 || e.ai.noSave) return 0;           // no shop (retakes), a cheap gun, or told to go
+  const mine = g.score[e.team], theirs = g.score[1 - e.team];
+  if (!g.ot && (g.round === C.swapAfter || theirs >= C.winScore - 1)) return 0; // guns and money are wiped after this one
+  let thr = .1 + .15 * Math.min(1, gun / 4200);                // an SMG ~.16 .. the Longshot .25
+  const streak = (g.lossStreak && g.lossStreak[e.team]) || 0;
+  const lossPay = Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * streak);
+  if (e.money + lossPay >= gun + 1000) thr *= .5;              // could buy it all back next round anyway
+  if (!g.ot && mine >= C.winScore - 1) thr *= .5;              // one round from winning the match: play for it
+  if (g.role(e) === 'atk' && g.bomb.state === 'planted') thr *= .6; // the charge is down: the clock is on our side
+  return thr;
+}
+
+// Save or play on, re-checked about once a second by every bot from what its team knows. A bot saves when its
+// team's chance of winning drops below its threshold, and only goes back in once the odds are clearly better
+// (so it doesn't flip back and forth). The last one alive who plays on is clutching.
+// Saving means running to a hidden corner away from the enemy to keep the gun for next round.
+function standFor(g, e) {
+  const ai = e.ai, b = g.bomb;
   const foes = g.ents.filter(o => o.alive && o.team !== e.team);
-  if (!foes.length) return null;
-  if (!ai.stand) {
-    const run = RULES.speed * (e.slots[e.cur] ? WEAPONS[e.slots[e.cur].id].move : 1), eta = (x, y) => Math.hypot(x - e.x, y - e.y) * 1.45 / run;
-    let hopeless = false;
-    if (role === 'atk' && b.state !== 'planted') {
-      const sp = SITES[g.plan.site] || SITES[nearestSite(e)];
-      const need = (b.carrier === e || b.state !== 'dropped' ? eta(sp.cx, sp.cy) : eta(b.x, b.y) + Math.hypot(b.x - sp.cx, b.y - sp.cy) * 1.45 / run) + RULES.plantTime + 2;
-      const odds = foes.length >= 4 ? .85 : foes.length === 3 ? .55 : foes.length === 2 ? .2 : 0;
-      hopeless = g.timer < need || random() < odds * (e.persona === 'entry' ? .5 : 1) * (e.hp < 50 ? 1.3 : 1);
-    } else if (role === 'def' && b.state === 'planted') {
-      const need = eta(b.x, b.y) + RULES.defuseTime / (e.kit ? 2 : 1) + 1;
-      hopeless = b.t < need || (foes.length >= 3 && b.t < need + 6 && random() < .5);
-    }
-    ai.stand = hopeless ? 'save' : 'clutch';
-    if (hopeless) { g.say(e, 'save', {}, { delay: .4 }); ai.path = null; ai.hide = null; }
+  if (!foes.length || g.phase !== 'live') return null;
+  const mates = g.ents.filter(o => o.alive && o.team === e.team).length;
+  if (g.time >= (ai.standT || 0)) {
+    ai.standT = g.time + 1;
+    const p = winChance(g, e.team, e.team), thr = saveThreshold(g, e), was = ai.stand;
+    // only worth considering when outnumbered or when the clock makes the objective impossible
+    const run = RULES.speed * .95, role = g.role(e), site = SITES[g.plan && g.plan.site];
+    const noTime = role === 'atk' ? b.state !== 'planted' && site && g.timer < Math.hypot((b.state === 'carried' && b.carrier ? b.carrier : b).x - site.cx, (b.state === 'carried' && b.carrier ? b.carrier : b).y - site.cy) * 1.45 / run + RULES.plantTime
+      : b.state === 'planted' && g.ents.every(o => !o.alive || o.team !== e.team || cantDefuse(g, o));
+    const save = thr > 0 && (mates < foes.length || noTime) && (was === 'save' ? p < thr + .15 : p < thr);
+    ai.stand = save ? 'save' : mates === 1 ? 'clutch' : null;
+    ai.odds = p;
+    if (save && was !== 'save') { g.say(e, 'saveWhy', { n: foes.length, m: mates }, { delay: .4 }); ai.path = null; ai.hide = null; }
+    else if (!save && was === 'save') { g.say(e, 'recommit', {}, { delay: .3 }); ai.path = null; }
   }
   if (ai.stand !== 'save') return null;
   // re-pick the hiding place if it's been found or an enemy is heading that way
@@ -423,6 +440,28 @@ function blastExit(g, e) {
   return ai.exit;
 }
 
+// The last one alive moves silently near known enemies when the clock allows it
+// (raiders need time left to plant; guards after a plant need spare time on the fuse)
+function clutchSneak(g, e) {
+  const ai = e.ai, b = g.bomb;
+  if (ai.stand !== 'clutch' || ai.target) return false;
+  const near = g.ents.some(o => o.alive && o.team !== e.team && (() => { const t = track(g, e.team, o); return t && g.time - t.t < 8 && Math.hypot(t.x - e.x, t.y - e.y) < 1000; })());
+  if (!near) return false;
+  if (b.state === 'planted') return g.role(e) === 'def' ? b.t > Math.hypot(b.x - e.x, b.y - e.y) * 1.45 / (RULES.speed * .55) + RULES.defuseTime / (e.kit ? 2 : 1) + 3 : true;
+  return g.role(e) === 'def' || g.timer > 30;
+}
+// Last raider carrying the charge, and everyone they know about is at the planned site while the other site is
+// quiet: switch to the other site and sneak in (once a round, only with time to get there and plant)
+function ninjaPlant(g, e) {
+  const ai = e.ai, P = g.plan;
+  if (ai.ninjaPlant || ai.stand !== 'clutch' || g.bomb.carrier !== e || !P || !SITES[P.site]) return;
+  const other = P.site === 'A' ? 'B' : 'A', so = SITES[other];
+  if (!so) return;
+  const here = siteEvidence(g, e.team, P.site, 1100), there = siteEvidence(g, e.team, other, 1100);
+  const run = RULES.speed * .55, eta = Math.hypot(so.cx - e.x, so.cy - e.y) * 1.45 / run;
+  if (here.n >= 1 && !there.n && g.timer > eta + RULES.plantTime + 6) { ai.ninjaPlant = true; P.site = other; ai.path = null; }
+}
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
   // standing orders from a teammate (ping wheel)
@@ -436,7 +475,7 @@ function pickGoal(g, e) {
       return { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE, mode: 'save' };
     }
   }
-  if (g.cfg.bomb) { const ls = lastStand(g, e) || hunting(g, e); if (ls) return ls; }
+  if (g.cfg.bomb) { const ls = standFor(g, e) || hunting(g, e); if (ls) return ls; }
   // modes without the charge: hunt. Go where an enemy was last seen, otherwise roam (often towards
   // where you'd hear someone)
   if (!g.cfg.bomb) {
@@ -481,6 +520,7 @@ function pickGoal(g, e) {
       const dOther = Math.hypot(c.x - so.cx, c.y - so.cy); // only once you're clearly committing to the other site
       if (dOther < 700 && dOther + 300 < Math.hypot(c.x - sp.cx, c.y - sp.cy)) g.plan.site = other;
     }
+    ninjaPlant(g, e);
     const P = g.plan;
     if (P.fakeOn) {
       // show up at the fake site, make some noise, then go for the real one
@@ -542,6 +582,8 @@ function pickGoal(g, e) {
     return { x: b.x, y: b.y, mode: 'defuse' };
   }
   const elapsed = g.cfg.roundTime - g.timer, call = g.intel, hint = g.intel || g.intelSoft;
+  // last guard alive: no point holding an empty site, wait where the team thinks they're going to plant
+  if (ai.stand === 'clutch' && hint && SITES[hint]) { const s = holdSpotFor(g, e, hint); return { x: s.x, y: s.y, mode: 'hold' }; }
   if (ai.mid && !hint && elapsed < 35) {
     const ms = midSpots();
     if (ms.length) { const s = holdSpotFor(g, e, 'mid', ms); return { x: s.x, y: s.y, mode: 'hold' }; }
@@ -626,7 +668,7 @@ function think(g, e, dt) {
   ai.scanT -= dt;
   if (ai.scanT <= 0) {
     ai.scanT = .1;
-    let best = null, bs = -1e9;
+    let best = null, bs = -1e9; ai.visN = 0;
     for (const o of g.ents) {
       if (!o.alive || o.team === e.team) continue;
       const d = Math.hypot(o.x - e.x, o.y - e.y);
@@ -634,6 +676,7 @@ function think(g, e, dt) {
       const off = Math.abs(angDiff(Math.atan2(o.y - e.y, o.x - e.x), e.ang));
       if (off > 1.8 && d > 240) continue;
       if (!g.canSee(e.x, e.y, o.x, o.y)) continue;
+      ai.visN++;
       const sc = threatScore(g, e, o, d);
       if (sc > bs) { bs = sc; best = o; }
     }
@@ -681,8 +724,10 @@ function think(g, e, dt) {
     if (ai.strafeT <= 0) { ai.strafeT = rand(.4, 1.1); ai.strafe = -ai.strafe; }
     const pref = e.persona === 'sniper' ? Math.min(w.range * .8, 640) : Math.min(w.range * .62, 420), nx = dx / d, ny = dy / d;
     let fwd = d > pref * 1.25 ? .9 : d < pref * .55 ? -.8 : 0;
+    const isolate = ai.stand === 'clutch' && ai.visN >= 2;  // last one alive and two can see me: back out of sight, fight them one at a time
     if (w.rate > 1) fwd = d < 300 ? -1 : 0;
-    if (e.persona === 'entry' && e.hp > 45 && d > 170) fwd = .8; // entries take the fight to you
+    if (e.persona === 'entry' && e.hp > 45 && d > 170 && !isolate) fwd = .8; // entries take the fight to you
+    if (isolate) fwd = -.9;
     const knifeOnly = !e.slots[0] && slot.mag === 0 && slot.res === 0;
     if (knifeOnly) { fwd = 1; c.fire = false; } // nothing to shoot: run in with the knife
     c.mx = nx * fwd - ny * ai.strafe * .75; c.my = ny * fwd + nx * ai.strafe * .75;
@@ -776,10 +821,17 @@ function think(g, e, dt) {
   // don't walk into fire to reach a spot: wait at the edge until it burns out
   if (g.fires.length && g.fireAt(gx, gy) && !g.fireAt(e.x, e.y)) { gx = e.x; gy = e.y; }
   const dist = navigate(g, e, gx, gy, dt);
-  if ((goal.ninja || goal.mode === 'lurk') && dist > 50) { c.mx *= .55; c.my *= .55; } // sneak in silently
+  if ((goal.ninja || goal.mode === 'lurk' || clutchSneak(g, e)) && dist > 50) { c.mx *= .55; c.my *= .55; } // sneak in silently
 
   if (goal.mode === 'plant' && g.canPlant(e) && dist < 30) { c.action = true; c.mx = c.my = 0; }
-  if (goal.mode === 'defuse' && g.canDefuse(e)) { c.action = true; c.mx = c.my = 0; }
+  if (goal.mode === 'defuse' && g.canDefuse(e)) {
+    // last guard alive with time to spare: tap the defuse to make them peek, let go and watch, then do it for real
+    const need = RULES.defuseTime / (e.kit ? 2 : 1);
+    if (!ai.faked && ai.stand === 'clutch' && g.bomb.t > need + 2.6 && g.ents.some(o => o.alive && o.team !== e.team)) ai.faked = { until: g.time + .35, watch: g.time + 2 };
+    const f = ai.faked && ai.faked.watch ? ai.faked : null;
+    if (f && g.time >= f.until && g.time < f.watch && g.bomb.t > need + .3) { c.mx = c.my = 0; } // the bait: off the charge, gun up (the fight code takes any peek)
+    else { c.action = true; c.mx = c.my = 0; if (f && g.time >= f.watch) ai.faked = { done: true }; }
+  }
   if (dist < 26 && ai.lastSeenT > 0 && !objective) ai.lastSeenT = 0;
 
   // where to look

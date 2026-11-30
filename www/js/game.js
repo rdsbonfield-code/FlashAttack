@@ -3,7 +3,8 @@ import { random, getRng, setRng, newSeed } from './rng.js';
 import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
 import { MAPS } from './maps.js';
 import { botThink, resetBot, hear, onArrive } from './ai.js';
-import { resetKnow, stepKnow, share, forget, STEP_HEAR } from './knowledge.js';
+import { resetKnow, stepKnow, share, forget, track, STEP_HEAR } from './knowledge.js';
+import { winChance } from './odds.js';
 import { DEF_SLOTS, recommendEco, autoTactic, tally } from './strategy.js';
 import { randomLook } from './cosmetics.js';
 import { PERSONA_IDS, where, line } from './bots.js';
@@ -874,6 +875,7 @@ export class Game {
     }
     if (by && by !== e && by.team !== e.team && !this.tutorial) this.banterKill(e, by);
     for (const t of [0, 1]) { const cl = this.clutch[t]; if (cl && cl.e.ai && !cl.said && cl.vs >= 2) { cl.said = true; this.say(cl.e, 'clutch', {}, { delay: .8 }); } }
+    this.coachClutch();
     this.feed.push({ a: by ? by.name : '', at: by ? by.team : -1, b: e.name, bt: e.team, wid, t: 6 });
     if (this.feed.length > 5) this.feed.shift();
     forget(this, e);
@@ -1102,6 +1104,23 @@ export class Game {
   }
   mate(e, fn = () => true) { const l = this.ents.filter(o => o !== e && o.alive && o.ai && o.team === e.team && fn(o)); return l.length ? pick(l) : null; }
 
+  // A human is the last one alive on their team: a dead bot teammate tells them, once, whether to save the gun or go
+  // for it (from what the team knows, with the same thresholds the bots use for themselves)
+  coachClutch() {
+    if (this.phase !== 'live' || !this.cfg.bomb || !this.cfg.buy) return;
+    for (const t of [0, 1]) {
+      const cl = this.clutch[t];
+      if (!cl || cl.coached || !cl.e.isPlayer || !cl.e.alive) continue;
+      cl.coached = true;
+      const coach = this.ents.find(o => o.team === t && o.ai && !o.alive); if (!coach) continue;
+      const foes = this.ents.filter(o => o.alive && o.team !== t), p = winChance(this, t, t);
+      const gun = cl.e.slots[0] ? WEAPONS[cl.e.slots[0].id].price : 0, theirs = this.score[1 - t];
+      const worthless = !this.ot && (this.round === this.cfg.swapAfter || theirs >= this.cfg.winScore - 1);
+      const hurt = foes.map(o => track(this, t, o)).filter(r => r && r.hp != null && r.hp < 60).sort((a, b) => a.hp - b.hp)[0];
+      const kind = gun >= 1500 && !worthless && p < .2 ? 'coachSave' : hurt ? 'coachGoHp' : 'coachGo';
+      this.say(coach, kind, { n: foes.length, hp: hurt ? hurt.hp : '' }, { delay: 1.2, force: true });
+    }
+  }
   // team orders from the order bar: 'go', 'wait', 'save'
   order(e, type) {
     if (!e.alive || this.phase === 'vote') return false; // (calls made while buying count too)
@@ -1109,6 +1128,7 @@ export class Game {
     this.orderFx = { e, type, t: 2.2 };
     this.orders[team] = null;
     for (const o of bots) { o.ai.pingGoal = null; o.ai.path = null; }
+    if (type === 'go') for (const o of bots) { o.ai.noSave = true; if (o.ai.stand === 'save') o.ai.stand = null; } // GO means nobody saves this round
     if (type === 'wait') {
       this.orders[team] = { type, until: this.time + 15, by: e };
       for (const o of bots) o.ai.waitAt = { x: o.x, y: o.y };
