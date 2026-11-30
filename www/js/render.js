@@ -3,7 +3,7 @@ import { TILE, WEAPONS, RULES } from './config.js';
 import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
-import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand } from './game.js';
+import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand, newNade, stepNade, unstickNade } from './game.js';
 import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
@@ -861,11 +861,21 @@ export class Renderer {
       c.restore(); c.globalAlpha = 1;
     }
     if (pv && pv.alive && ui.nadeAim) {
-      const n = ui.nadeAim, T = n.type === 'flash' ? 1.15 : n.type === 'molly' ? 1 : n.type === 'smoke' ? 1.2 : 1.5, dx = Math.cos(n.ang), dy = Math.sin(n.ang);
-      const want = 820 * n.power * (1 - Math.exp(-1.7 * T)) / 1.7, d = Math.max(0, Math.min(want, raycast(pv.x, pv.y, dx, dy, want) - 14));
-      const lx = pv.x + dx * d, ly = pv.y + dy * d, col = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#ffb020' : n.type === 'smoke' ? '#d9d0ff' : '#8dffb0';
+      // run the grenade's real flight (game.js stepNade: the arc over crates, bounces off walls, the fuse) so the
+      // dots trace exactly where it will go, raised by its height like a flying grenade is drawn, and the ring
+      // sits where it will go off
+      const n = ui.nadeAim, col = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#ffb020' : n.type === 'smoke' ? '#d9d0ff' : '#8dffb0';
+      const fly = newNade(pv, n.type, n.power, n.ang), dots = [];
+      let walked = 0, px = fly.x, py = fly.y;
+      while (fly.t > 0) {
+        stepNade(fly, 1 / 60);
+        walked += Math.hypot(fly.x - px, fly.y - py); px = fly.x; py = fly.y;
+        if (walked >= 26) { walked = 0; dots.push({ x: fly.x, y: fly.y - fly.z * .55 }); }
+      }
+      unstickNade(fly);
+      const lx = fly.x, ly = fly.y;
       c.fillStyle = col; c.globalAlpha = .85;
-      for (let s = 30; s < d - 10; s += 26) { c.beginPath(); c.arc(pv.x + dx * s, pv.y + dy * s, 5, 0, 7); c.fill(); }
+      for (const p of dots) if (Math.hypot(p.x - pv.x, p.y - pv.y) > 30 && Math.hypot(p.x - lx, p.y - ly) > 12) { c.beginPath(); c.arc(p.x, p.y, 5, 0, 7); c.fill(); }
       c.globalAlpha = .25; c.beginPath(); c.arc(lx, ly, n.type === 'flash' ? 110 : n.type === 'molly' ? RULES.fireRadius : n.type === 'smoke' ? RULES.smokeRadius : 150, 0, 7); c.fill();
       c.globalAlpha = .9; c.lineWidth = 5; c.strokeStyle = col; c.setLineDash([14, 10]); c.stroke(); c.setLineDash([]);
       c.globalAlpha = 1;
