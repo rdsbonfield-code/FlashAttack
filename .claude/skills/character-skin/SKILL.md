@@ -43,6 +43,8 @@ animations of one skin, plus retries). Get the user's go-ahead with the cost bef
    Character -> the game palette (team parts become the magenta team key the game paints red / blue); lime -> the gun's
    body ramp, magenta -> its accent ramp (`guns.json`), so every gun matches its icon from every angle; gun masks written
    alongside for gun skins and the firing flash.
+   If a clip goes wrong only in its later frames (a second gun, a prop on the ground), list it in
+   `<work>/<skin>/holds.json` (`{"whisper/throw/north": 2}`) and `skin_clean.py` holds that good frame for the rest.
    `skin_clean.py` then strips the stray bits PixelLab leaves around frames (smoke trails, shells, 'bullets', hooks off
    the back in the firing clips; magenta specks that would show as red / blue blobs). The game draws its own muzzle flash.
 

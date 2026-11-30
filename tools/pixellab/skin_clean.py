@@ -3,10 +3,11 @@
 - firing clips: keep only the character (the game draws its own muzzle flash), so detached smoke, shells,
   streaks and 'bullets' go
 - every other clip: detached specks under 25 px, and any detached bit with team-key magenta in it, go
-  (they'd show up as red / blue blobs in game)
+  (they'd show up as red / blue blobs in game); crouch clips also lose loose bits that aren't the gun (sprouts, props)
 - firing clips again: pixels that stick out more than 3 px past the clip's first frame (trails, hooks, flung-out hands,
   ejected shells still touching the body) go, and so do PixelLab's own muzzle flashes and smoke (white / yellow pixels
   that weren't in the first frame) - the game draws its own flash at the muzzle, pointing the right way
+- holds.json in the skin's work folder: clips that hold one good frame for the rest of the clip
 Runs on <work>/<skin>/finished and clears the same pixels from the gun masks."""
 import os, sys
 from PIL import Image
@@ -32,11 +33,13 @@ def main():
         for f in fs:
             if not f.endswith('.png'): continue
             p = os.path.join(dp, f); im = Image.open(p).convert('RGBA'); px = im.load(); cs = comps(im); frames += 1
-            shoot = os.sep + 'shoot' + os.sep in p
-            drop = [c for c in cs[1:] if shoot or len(c) < 25 or any(px[q][:3] in TEAM for q in c)]
-            if not drop: continue
+            shoot = os.sep + 'shoot' + os.sep in p; crouch = os.sep + 'crouch' + os.sep in p
             mp_path = p.replace(os.sep + 'hand' + os.sep, os.sep + 'hand_mask' + os.sep, 1)
             m = Image.open(mp_path).convert('RGBA') if os.path.exists(mp_path) else None; mp = m.load() if m else None
+            gunbit = lambda c: mp is not None and any(mp[q][3] >= 128 for q in c)
+            # crouch ('plant something') sometimes grows a sprout or a prop on the ground: drop loose bits that aren't the gun
+            drop = [c for c in cs[1:] if shoot or len(c) < 25 or any(px[q][:3] in TEAM for q in c) or (crouch and (not gunbit(c) or len(c) < 80))]
+            if not drop: continue
             for c in drop:
                 for q in c:
                     px[q] = (0, 0, 0, 0)
@@ -74,5 +77,18 @@ def main():
                     if (x, y) not in near0 or (flash and new):
                         px[x, y] = (0, 0, 0, 0); mp[x, y] = (0, 0, 0, 0); ch = True
             if ch: im.save(fp); m.save(mp_path); m2 += 1
-    print(f'cleaned {n} of {frames} frames, trimmed {m2} firing frames')
+    # holds: clips whose later frames went wrong (a second gun, a prop) keep frame N for the rest of the clip.
+    # <work>/<skin>/holds.json: {"whisper/throw/north": 2, ...}
+    hp = os.path.join(WORK, skin, 'holds.json'); held = 0
+    if os.path.exists(hp):
+        import json, shutil
+        for key, k in json.load(open(hp)).items():
+            w, a, d = key.split('/')
+            for base in ('hand', 'hand_mask'):
+                dd = os.path.join(WORK, skin, 'finished', base, skin, w, 'animations', a, d)
+                if not os.path.isdir(dd): continue
+                fl = sorted(os.listdir(dd))
+                for f in fl[k + 1:]: shutil.copy(os.path.join(dd, fl[k]), os.path.join(dd, f))
+            held += 1
+    print(f'cleaned {n} of {frames} frames, trimmed {m2} firing frames, held {held} clips')
 if __name__ == '__main__': main()
