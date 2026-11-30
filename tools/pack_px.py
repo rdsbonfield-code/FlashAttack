@@ -1,12 +1,15 @@
 """Builds www/assets/px (the Pixel graphics pack) from PixelLab output.
 usage: python3 tools/pack_px.py <pixellab out dir>
-       python3 tools/pack_px.py <finished dir> --skins-only   (rebuild just the character skins, keep the rest of the pack)"""
+       python3 tools/pack_px.py <finished dir> --skins-only   (rebuild just the character skins, keep the rest of the pack)
+       python3 tools/pack_px.py <out dir> --items-only        (rebuild just items.png: gun icons, grenades, props)"""
 import json, os, sys
 from PIL import Image
 SRC = [a for a in sys.argv[1:] if not a.startswith('--')][0]; DST = os.path.join(os.path.dirname(__file__), '..', 'www', 'assets', 'px'); os.makedirs(DST, exist_ok=True)
 SKINS_ONLY = '--skins-only' in sys.argv
+ITEMS_ONLY = '--items-only' in sys.argv
+PARTIAL = SKINS_ONLY or ITEMS_ONLY
 pack = {'chars': {}, 'items': {}, 'tiles': {}}
-if SKINS_ONLY: pack = json.load(open(os.path.join(DST, 'pack.json')))
+if PARTIAL: pack = json.load(open(os.path.join(DST, 'pack.json')))
 DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']  # index = angle / 45deg
 ANIMS = {'idle': 'breathing_idle', 'walk': 'walking', 'crouch': 'crouching', 'death': 'falling_backward', 'sneak': 'walking_while_crouched', 'throw': 'throw_object'}
 
@@ -21,7 +24,7 @@ def trim(im):
     bb = im.getbbox(); return im.crop(bb) if bb else im
 
 # ---- troopers: one atlas per team, a row per (anim, direction), a column per frame
-for team in (() if SKINS_ONLY else ('blue', 'red')):
+for team in (() if PARTIAL else ('blue', 'red')):
     base = os.path.join(SRC, 'chars', team, 'Idle'); rows = []; meta = {}
     for key, folder in ANIMS.items():
         frames_by_dir = []
@@ -39,9 +42,9 @@ for team in (() if SKINS_ONLY else ('blue', 'red')):
     pack['chars'][team] = {'file': f'trooper_{team}.png', 'size': S, 'anims': meta}
 
 # ---- armed troopers (the gun is part of the pose, drawn in a lime key colour the game recolours)
-if not SKINS_ONLY: pack['armed'] = {}
+if not PARTIAL: pack['armed'] = {}
 ARMED_ANIMS = {'idle': 'breathing_idle', 'walk': 'walking', 'shoot': 'shoot'}
-adir = os.path.join(SRC, 'armed')
+adir = '' if PARTIAL else os.path.join(SRC, 'armed')
 for k in sorted(os.listdir(adir)) if os.path.isdir(adir) else []:
     base = os.path.join(adir, k, 'Idle')
     if not os.path.isdir(base): continue
@@ -98,8 +101,8 @@ def build(base_dir, anims, out_name):
     return {'file': out_name, 'size': S, 'anims': meta}
 
 pack.setdefault('skins', {})
-if not SKINS_ONLY: pack['skins'] = {}
-sdir = os.path.join(SRC, 'skins')
+if not PARTIAL: pack['skins'] = {}
+sdir = '' if ITEMS_ONLY else os.path.join(SRC, 'skins')
 for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
     # every download of a character group holds all its states; use the fullest one
     cands = [os.path.join(sdir, sk, d) for d in os.listdir(os.path.join(sdir, sk)) if os.path.isdir(os.path.join(sdir, sk, d))]
@@ -117,7 +120,7 @@ for sk in sorted(os.listdir(sdir)) if os.path.isdir(sdir) else []:
 # matching gun-pixel masks in SRC/hand_mask/<skin>/<gun>/ (same layout) for gun skins and the firing flash
 GUN_IDS = ['pip', 'whisper', 'buzzer', 'thumper', 'triad', 'lancer', 'hammer', 'longshot']
 HELD = {'idle': 'idle', 'walk': 'walk_armed', 'shoot': 'shoot', 'crouch': 'crouch', 'death': 'death', 'throw': 'throw'}
-hdir = os.path.join(SRC, 'hand')
+hdir = '' if ITEMS_ONLY else os.path.join(SRC, 'hand')
 for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
     root = os.path.join(hdir, sk); parts = {}
     for w in GUN_IDS:
@@ -131,7 +134,7 @@ for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
     if parts: pack['skins'][sk] = {'parts': parts}
 
 # ---- items: trimmed single sprites
-# guns: the hand-drawn workbench icons (side view, pointing right, one shared pixel size)
+# guns: the PixelLab icons picked in QA (side view, pointing right, one shared pixel size; matching the held guns)
 ITEMS = {'gun_pip': 'icon_pip', 'gun_whisper': 'icon_whisper', 'gun_buzzer': 'icon_buzzer', 'gun_thumper': 'icon_thumper',
          'gun_triad': 'icon_triad', 'gun_lancer': 'icon_lancer', 'gun_hammer': 'icon_hammer', 'gun_longshot': 'icon_longshot',
          'nade_frag': 'nade_frag_0', 'nade_flash': 'nade_flash_0', 'nade_molly': 'nade_molly_0', 'nade_smoke': 'nade_smoke_0',
@@ -150,7 +153,7 @@ if sheet:
     S2.save(os.path.join(DST, 'items.png'), optimize=True)
 
 # ---- tilesets: wang 2x2-corner tiles, indexed by NW*8 + NE*4 + SW*2 + SE (1 = upper terrain)
-for f in ([] if SKINS_ONLY else sorted(os.listdir(os.path.join(SRC, 'tiles')))):
+for f in ([] if PARTIAL else sorted(os.listdir(os.path.join(SRC, 'tiles')))):
     if not f.endswith('.json'): continue
     name = f[:-5]; m = json.load(open(os.path.join(SRC, 'tiles', f))); idx = [None] * 16
     for t in m['tileset_data']['tiles']:
