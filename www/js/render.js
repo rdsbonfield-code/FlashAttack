@@ -1021,7 +1021,7 @@ export class Renderer {
     const j = o => { try { return JSON.stringify(o) ?? '-'; } catch { return '?'; } };
     const lines = [
       'plan site=' + f(P.site) + ' tac=' + f(P.tac) + ' fakeOn=' + f(P.fakeOn) + ' go=' + f(P.go) + ' rush=' + f(P.rush),
-      'intel=' + j(g.intel) + ' retake=' + f(g.retake),
+      'intel=' + j(g.intel) + ' soft=' + j(g.intelSoft) + ' retake=' + f(g.retake),
       'teamPlan=' + j(g.teamPlan),
       'bomb ' + f(b.state) + ' site=' + f(b.site) + ' t=' + f(b.t),
       'avg $  ' + (TEAM[0].name) + ' ' + money[0] + '   ' + (TEAM[1].name) + ' ' + money[1],

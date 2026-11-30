@@ -1,6 +1,7 @@
 // Flash Attack — team votes: economy + tactic options, tallying, and bot defaults
 import { random } from './rng.js';
 import { pick } from './game.js';
+import { WEAPONS, RULES } from './config.js';
 
 export const ECO = [
   { id: 'eco',     name: 'ECO',      short: 'ECO',     desc: 'Save cash · pistols only' },
@@ -43,19 +44,27 @@ export function teamCash(g, team) {
   return Math.round(es.reduce((s, e) => s + e.money, 0) / es.length);
 }
 
-// What a sensible team would do with its money
+// What a sensible team would do with its money. Uses the mode's own rules (Wingman halves are 5 rounds, first to 6).
+const FULL = 3700; // rifle + vest + a grenade or two
 export function recommendEco(g, team) {
+  const es = g.ents.filter(e => e.team === team), C = g.cfg, half = C.swapAfter, theirs = g.score[1 - team];
   const avg = teamCash(g, team);
-  if (avg >= 3700) return 'full';
-  // short on money but can't afford to lose this one: the round right after the pistol round,
-  // or the other side is a round from winning the half or the match
-  const theirs = g.score[1 - team], mustWin = theirs >= 6 || g.round === 2 || g.round === RULES_SWAP + 2;
-  // ...or they've lost two in a row and need to break the other team's run before it snowballs
-  const behind = g.lossStreak && g.lossStreak[team] >= 2;
-  if (avg >= 1100 && (mustWin && avg < 2100 || behind)) return 'force';
+  // money is worth nothing after this round: the last round of a half (money resets at the swap),
+  // a round that ends the match if it's lost, and pistol rounds (spend the $800 on a vest, pistol or utility)
+  const pistol = g.round === 1 || g.round === half + 1;
+  const lastOfHalf = !g.ot && g.round === half, theyWinIfWeLose = !g.ot && theirs >= C.winScore - 1;
+  // a gun kept from last round counts as money already spent on this one
+  const kept = es.reduce((s, e) => s + (e.alive && e.slots[0] ? WEAPONS[e.slots[0].id].price : 0), 0) / es.length;
+  if (avg + kept >= FULL) return 'full';
+  if (pistol || lastOfHalf || theyWinIfWeLose) return 'force';
+  // on a losing run, look one round ahead: if saving now means a full buy next round even after losing
+  // this one too, save (a team that just won keeps the pressure on with SMGs instead)
+  const streak = (g.lossStreak && g.lossStreak[team]) || 0;
+  const lossPay = Math.min(RULES.lossMax, RULES.lossReward + RULES.lossStep * streak); // what losing this round pays
+  if (streak > 0 && avg + kept + lossPay >= FULL) return 'eco';
+  // otherwise: SMGs if the money's there, else save
   return avg >= 2100 ? 'partial' : 'eco';
 }
-const RULES_SWAP = 6;
 
 export function autoTactic(role, last) {
   const r = random();

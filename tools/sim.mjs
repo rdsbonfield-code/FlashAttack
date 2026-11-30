@@ -38,8 +38,14 @@ function playMatch(c, seed, mapDef, atkFirst) {
         break;
       }
       case 'planted': planted = true; break;
+      case 'hit': { // grenade damage to a teammate (bullets never hit teammates)
+        const { e, by, wid, dmg } = d;
+        if (by && by !== e && by.team === e.team && (wid === 'frag' || wid === 'molly')) inc(c, 'teamNadeDmg', dmg);
+        break;
+      }
       case 'kill': {
         const { e, by, wid } = d;
+        if (by && by !== e && by.team === e.team) inc(c, 'teamKills'); // a teammate's grenade
         if (!by) { // the charge blast has no killer
           if (wid === 'charge') inc(c, g.role(e) === 'def' ? 'charge.guardDeaths' : 'charge.atkDeaths');
           break;
@@ -115,6 +121,7 @@ function report(c) {
     atkWinPct: pct(c.atkWins, R),
     winReasonPct: Object.fromEntries(Object.entries(win).map(([k, v]) => [k, pct(v, R)])),
     plantRatePct: pct(c.planted, R), postPlantAtkWinPct: pct(c.postPlantAtkWin, c.planted), retakeSuccessPct: pct(c.retakeWin, c.planted),
+    teamNadeDmgPerRound: per(c.teamNadeDmg || 0, c.rounds), teamKills: c.teamKills || 0,
     chargeDeaths: { guards: c['charge.guardDeaths'] || 0, attackers: c['charge.atkDeaths'] || 0 },
     flashesPerRound: { enemy: per(c['flash.enemy'], R), team: per(c['flash.team'], R), self: per(c['flash.self'], R) },
     flashBlinds: { enemy: c['flash.enemy'] || 0, team: c['flash.team'] || 0, self: c['flash.self'] || 0 },
@@ -141,6 +148,7 @@ row('avg round time (s)', r => r.avgRoundSec); row('sim ticks/s (wall)', r => r.
 row('attacker round win %', r => r.atkWinPct);
 for (const k of ['exploded', 'defused', 'elimination', 'time']) row('  win by ' + k + ' %', r => r.winReasonPct[k] ?? 0);
 row('plant rate %', r => r.plantRatePct); row('post-plant atk win %', r => r.postPlantAtkWinPct); row('retake success %', r => r.retakeSuccessPct);
+row('team grenade dmg /rnd', r => r.teamNadeDmgPerRound); row('team kills', r => r.teamKills);
 row('charge deaths: guards', r => r.chargeDeaths.guards); row('charge deaths: attackers', r => r.chargeDeaths.attackers);
 row('flash enemy blinds /rnd', r => r.flashesPerRound.enemy); row('flash team blinds /rnd', r => r.flashesPerRound.team); row('flash self blinds /rnd', r => r.flashesPerRound.self);
 row('trade rate %', r => r.tradeRatePct); row('avg $ unspent at go', r => r.avgMoneyUnspentAtGo);

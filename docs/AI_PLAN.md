@@ -30,7 +30,7 @@ danger-weighted pathing, the persona system and the banter.
 
 1. **Fight flashes blind the thrower.** At `ai.js:593-598` the flash is thrown at the target the bot is
    facing, with no `lookAwayT`. `flashBang` blinds anyone facing the pop, so the bot blinds itself for about
-   2s at mid range. It also never checks whether teammates will be flashed (same for frags and mollies).
+   2s at mid range. It also never checks whether teammates will be flashed.
 2. **Bots buy nothing on pistol rounds.** At $800, `recommendEco` returns `eco` and `botBuy('eco')` returns
    straight away, so bots skip the vest, the Whisper and the flash.
 3. **The last round before halftime isn't treated as all-in.** `resetGear(e, true)` wipes money at the
@@ -248,8 +248,10 @@ roundValue: + a lot at match point or the last round of a half, + loss-bonus swi
 1. **Fix fight flashes:** pick a pop point near the enemy, set `throwAng` and the look-away the same way
    the retake flash already does. Prefer **bounce flashes**: search the angle with the lineup physics so
    the flash pops where the enemy sees it and the thrower doesn't.
-2. **Teammate safety check** before any throw: no frag or molly within its radius of a teammate, and no
-   flash where a teammate is facing it within 600.
+2. **Teammate safety check** before any throw. Friendly fire rule: bullets never hit teammates; flashes,
+   frags and molotov fire hit everyone (the thrower takes half frag and fire damage). So: no flash a
+   teammate is facing, no frag popping within 290 of a teammate, no molotov landing on one, and no
+   strafing into fire mid-fight. *(Done in Phase 0, using a throw predictor that copies the grenade physics.)*
 3. **Guards' delay utility:** molly or frag the choke on a confirmed hit, smoke the long sightline.
 4. **Raiders' execute utility:** see §6.3. Smoke crossings over long sightlines while moving.
 5. **Wallbangs:** shoot through planks, crates and doors at a high-confidence heard or callout track
@@ -327,6 +329,33 @@ Split difficulty into **aim** (the existing `skill`) and **brain** (a tactics ti
   enemy harder.
 
 ---
+
+## Phase 0 status (done)
+
+Bugs 1–9 are fixed. Bug 10 (unused code) is left for the phases that use it: FOLLOW ME in Phase 5 and
+peeking in Phase 3. `tools/sim.mjs` (headless runner) and the `?botdebug` / F9 overlay are in. While
+fixing bug 2 the sim showed an old rule forcing a buy after every 2 losses. Once bots spent their pistol
+money, that rule kept losing teams broke, so Phase 2's forward-looking eco rule was brought forward:
+- full buy if affordable, counting guns kept from last round
+- on a losing run, save if that guarantees a full buy next round
+- force only on pistol rounds, the last round of a half, or when a loss ends the match
+
+Friendly fire was also changed: frags and molotov fire now hurt teammates (bullets still don't). Kill
+credit and kill reward already ignore team kills.
+
+Same seeds, 100 matches, before → after:
+
+| Metric | Before | After |
+|---|---|---|
+| Thrower blinded by own flash, per round | 0.89 | 0.01 |
+| Teammates blinded, per round | 1.44 | 0.20 |
+| Enemies blinded, per round (unsafe flashes are held back) | 2.13 | 1.39 |
+| Deaths in the charge blast (guards / raiders) | 3 / 20 | 0 / 0 |
+| Pistol rounds with no purchase | 100% | 0% |
+| Grenade damage to teammates, per round (new rule) | n/a | 1.22 |
+| Team kills from grenades (new rule) | n/a | 11 in 1194 rounds |
+| Retake success | 27.8% | 29.9% |
+| Attacker round win % | 48.4 | 51.1 |
 
 ## 14. Roadmap
 

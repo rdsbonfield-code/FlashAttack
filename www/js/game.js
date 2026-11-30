@@ -259,7 +259,7 @@ export class Game {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0]; this.orders = [null, null]; this.orderFx = null;
     resetTiles(); this.tileHp = new Map(); this.doors = new Map();
-    this.intel = null; this.defFocus = null; this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
+    this.intel = null; this.intelSoft = null; this.intelSeen = null; this.defFocus = null; this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
     for (const e of this.ents) { e.saidLow = false; e.needsGun = false; }
     this.clutch = [null, null]; this.planter = null; this.defuser = null;
     for (const e of this.ents) { e.rk = 0; e.rdmg = 0; }
@@ -340,6 +340,7 @@ export class Game {
       for (const e of this.ents) if (e.team === team && !e.isPlayer) this.botBuy(e, eco);
       this.teamDrops(team, eco);
       role === 'atk' ? this.applyAttack(team, tac) : this.applyDefense(team, tac);
+      if (role === 'def' && eco !== 'eco') this.teamKits(team); // (not on a save round)
     }
     this.emit('plan', { plans: this.teamPlan });
   }
@@ -398,6 +399,16 @@ export class Game {
     const mate = this.mate(human);
     if (role === 'def') { if (mate) this.say(mate, 'read', { site }, { delay: 1.2, force: true }); return 'stack' + site; }
     return 'push' + (site === 'A' ? 'B' : 'A');
+  }
+  // guards make sure at least half the team can defuse fast: rotators, mid and floaters first, then the richest
+  teamKits(team) {
+    const guards = this.ents.filter(o => o.team === team && o.alive), want = Math.ceil(guards.length / 2);
+    let have = guards.filter(o => o.kit).length;
+    const moving = o => o.ai && (o.ai.rot || o.ai.float || o.ai.mid) ? 1 : 0;
+    for (const b of guards.filter(o => o.ai && !o.isPlayer && !o.kit).sort((p, q) => moving(q) - moving(p) || q.money - p.money)) {
+      if (have >= want) break;
+      if (b.money >= ITEMS.kit.price + 200 && this.buy(b, 'kit')) have++; // (keep a little back)
+    }
   }
   // teammates sort out guns for each other
   teamDrops(team, eco) {
@@ -459,6 +470,14 @@ export class Game {
   }
   botBuy(e, eco = 'full') {
     if (eco === 'eco') return; // saving up
+    if (this.round === 1 || this.round === this.cfg.swapAfter + 1) {
+      // pistol round ($800): each play style spends it its own way
+      const atk = this.role(e) === 'atk';
+      const kit = e.persona === 'anchor' || e.persona === 'sniper' ? ['vest'] : e.persona === 'lurker' ? ['whisper', 'flash']
+        : e.persona === 'support' ? ['flash', 'smoke', 'flash'] : atk ? ['vest'] : ['kit', 'flash'];
+      for (const id of kit) this.buy(e, id);
+      return;
+    }
     if (eco === 'force') {
       // everything on the table: the best gun this money buys, then armour, then whatever's left
       if (!e.slots[0]) for (const w of ['lancer', 'triad', 'thumper', 'buzzer']) if (this.buy(e, w)) break;
@@ -823,7 +842,7 @@ export class Game {
     }
     e.hp -= dmg; e.hitT = .12;
     const kl = Math.hypot(kx, ky) || 1; e.vx += kx / kl * 60; e.vy += ky / kl * 60;
-    if (e.ai && by && by !== e) e.ai.alert = Math.atan2(by.y - e.y, by.x - e.x);
+    if (e.ai && by && by !== e && by.team !== e.team) e.ai.alert = Math.atan2(by.y - e.y, by.x - e.x); // (not toward a teammate's grenade)
     // from: angle pointing back toward where the damage came from (null if it had no direction)
     const from = kx || ky ? Math.atan2(-ky, -kx) : (by && by !== e ? Math.atan2(by.y - e.y, by.x - e.x) : null);
     this.emit('hit', { e, dmg, by, crit, wid, from });
@@ -1166,7 +1185,7 @@ export class Game {
       if (f.tick <= 0) {
         f.tick += .25;
         for (const e of this.ents) {
-          if (!e.alive || (e.team === f.owner.team && e !== f.owner)) continue; // no team damage, like frags
+          if (!e.alive) continue; // fire burns everyone, teammates included (bullets never hit teammates)
           if (!f.cells.has(Math.floor(e.x / TILE) + ',' + Math.floor(e.y / TILE))) continue;
           this.hurt(e, RULES.fireDps * .25 * (e === f.owner ? .5 : 1), f.owner, 'molly');
         }
@@ -1176,10 +1195,9 @@ export class Game {
   }
 
   fragBoom(n) {
-    const R = 230;
+    const R = 230; // hurts everyone in range, teammates included; the thrower takes half
     for (const e of this.ents) {
       if (!e.alive) continue;
-      if (e.team === n.owner.team && e !== n.owner) continue;
       const d = Math.hypot(e.x - n.x, e.y - n.y);
       if (d > R || !los(n.x, n.y, e.x, e.y)) continue;
       this.hurt(e, 120 * (1 - d / R) * (e === n.owner ? .5 : 1), n.owner, 'frag', e.x - n.x, e.y - n.y);

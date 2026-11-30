@@ -1,7 +1,7 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
 import { random } from './rng.js';
 import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
-import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
+import { MW, MH, currentMap, solid, opaque, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
@@ -64,6 +64,42 @@ function walkClear(x0, y0, x1, y1, g) {
   }
   return true;
 }
+
+// Where a grenade thrown now would go off. Mirrors Game.throwNade + stepNades step for step
+// (same speed, drag, wall bounces and fuse at the fixed 1/60 tick), so bots can check a throw before making it.
+const FUSE = { flash: 1.15, molly: 1, smoke: 1.2, frag: 1.5 };
+export function predictNade(e, type, power, ang) {
+  const s = 820 * Math.max(.35, Math.min(1, power)), dt = 1 / 60;
+  let x = e.x, y = e.y, vx = Math.cos(ang) * s + e.vx * .5, vy = Math.sin(ang) * s + e.vy * .5, t = FUSE[type] || 1.5;
+  while (t > 0) {
+    const f = Math.exp(-1.7 * dt); vx *= f; vy *= f;
+    const steps = Math.ceil(Math.hypot(vx, vy) * dt / 12) || 1;
+    for (let i = 0; i < steps; i++) {
+      const nx = x + vx * dt / steps;
+      if (opaque(Math.floor(nx / TILE), Math.floor(y / TILE))) vx *= -.55; else x = nx;
+      const ny = y + vy * dt / steps;
+      if (opaque(Math.floor(x / TILE), Math.floor(ny / TILE))) vy *= -.55; else y = ny;
+    }
+    t -= dt;
+  }
+  return { x, y };
+}
+// How long a flash popping at p would blind v if v keeps facing the way they face now (same maths as Game.flashBang)
+function blindFor(g, v, p) {
+  const d = Math.hypot(v.x - p.x, v.y - p.y);
+  if (d > 820 || !g.canSee(p.x, p.y, v.x, v.y)) return 0;
+  let dur = .7 + 2.9 * (1 - d / 820);
+  const off = Math.abs(angDiff(Math.atan2(p.y - v.y, p.x - v.x), v.ang));
+  if (off > 2.4 && d > 90) dur *= .12; else if (off > 1.9 && d > 90) dur *= .45;
+  return dur;
+}
+// no teammate (other than the thrower, who turns away) would be blinded for more than a second
+const flashSafe = (g, e, p) => !g.ents.some(o => o !== e && o.alive && o.team === e.team && blindFor(g, o, p) > 1);
+// grenades hurt teammates (bullets don't): a molotov mustn't land on the thrower or a teammate,
+// and a frag mustn't go off near either (frag radius 230, plus room for them to move before it pops)
+const nearMate = (g, e, p, r) => g.ents.some(o => o !== e && o.alive && o.team === e.team && Math.hypot(o.x - p.x, o.y - p.y) < r);
+const mollySafe = (g, e, p) => Math.hypot(p.x - e.x, p.y - e.y) > RULES.fireRadius + 40 && !nearMate(g, e, p, RULES.fireRadius + 50);
+const fragSafe = (g, e, p) => Math.hypot(p.x - e.x, p.y - e.y) > 250 && !nearMate(g, e, p, 290);
 
 export function resetBot(g, e) {
 
@@ -330,6 +366,43 @@ function hunting(g, e) {
   return { x: ai.huntAt.x, y: ai.huntAt.y, mode: 'hunt' };
 }
 
+// Guards' picture of where the attack is going. One raider seen (or heard) at a site is a soft call: the
+// mid player and the floater go to look. Two different raiders there within 12s, the charge carrier, or every
+// raider still alive is a firm call, and the rotators commit. A later firm call at the other site replaces it.
+const STEP_HEAR = RULES.hearing * .6;
+function noteIntel(g, o, siteId) {
+  if (!g.intelSeen || g.intelSeen.round !== g.round) g.intelSeen = { round: g.round };
+  const seen = g.intelSeen[siteId] || (g.intelSeen[siteId] = new Map());
+  seen.set(o.id, g.time);
+  for (const [id, t] of seen) if (g.time - t > 12) seen.delete(id);
+  g.intelSoft = siteId;
+  const raiders = g.ents.filter(r => r.alive && r.team === o.team).length;
+  if (seen.size >= Math.min(2, raiders) || g.bomb.carrier === o) g.intel = siteId;
+}
+
+// The charge will go off before this guard could reach it and finish a defuse (time left in an ongoing defuse counts)
+function cantDefuse(g, e) {
+  const b = g.bomb, run = RULES.speed * (e.slots[e.cur] ? WEAPONS[e.slots[e.cur].id].move : 1);
+  const need = e.acting === 'defuse' ? (e.actNeed || RULES.defuseTime) - e.actT
+    : Math.max(0, Math.hypot(b.x - e.x, b.y - e.y) - 40) * 1.45 / run + RULES.defuseTime / (e.kit ? 2 : 1);
+  return b.t < need + .2;
+}
+// Somewhere outside the blast (it reaches 420): the nearest hiding spot comfortably clear of it,
+// or failing that a point straight out from the charge
+function blastExit(g, e) {
+  const b = g.bomb, ai = e.ai;
+  if (ai.exit && ai.exitFor === b) return ai.exit;
+  let best = null, bd = 1e9;
+  for (const p of hideSpots()) {
+    if (Math.hypot(p.x - b.x, p.y - b.y) < 500) continue;
+    const d = Math.hypot(p.x - e.x, p.y - e.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (!best) { const a = Math.atan2(e.y - b.y, e.x - b.x); best = { x: b.x + Math.cos(a) * 520, y: b.y + Math.sin(a) * 520 }; }
+  ai.exit = { x: best.x, y: best.y }; ai.exitFor = b;
+  return ai.exit;
+}
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
   // standing orders from a teammate (ping wheel)
@@ -376,7 +449,11 @@ function pickGoal(g, e) {
       for (const o of g.ents) if (o.alive && o.team === e.team && !o.isPlayer) { const d = Math.hypot(o.x - b.x, o.y - b.y); if (d < bd) { bd = d; best = o; } }
       if (best === e) return { x: b.x, y: b.y, mode: 'fetch' };
     }
-    if (b.state === 'planted') { const s = holdSpotFor(g, e, 'post', postSpots(g), true); return { x: s.x, y: s.y, mode: 'hold' }; }
+    if (b.state === 'planted') {
+      const stoppable = g.ents.some(o => o.alive && o.team !== e.team && o.acting === 'defuse' && (o.actNeed || RULES.defuseTime) - o.actT < b.t);
+      if (b.t < 3.2 && !stoppable && Math.hypot(e.x - b.x, e.y - b.y) < 470) { const x = blastExit(g, e); return { x: x.x, y: x.y, mode: 'save' }; }
+      const s = holdSpotFor(g, e, 'post', postSpots(g), true); return { x: s.x, y: s.y, mode: 'hold' };
+    }
     // follow a human carrier's call if they commit to the other site
     const c = b.carrier;
     if (c && c.isPlayer && !g.plan.fakeOn) {
@@ -428,9 +505,15 @@ function pickGoal(g, e) {
   }
   // guards: regroup just outside the planted site, then retake together
   if (b.state === 'planted') {
+    if (cantDefuse(g, e)) {
+      if (!ai.saidExit) { ai.saidExit = true; g.say(e, 'save', {}, { delay: .3 }); }
+      const x = blastExit(g, e); return { x: x.x, y: x.y, mode: 'save' };
+    }
     const mates = g.ents.filter(o => o.alive && o.team === e.team && !o.isPlayer);
-    const ready = mates.filter(o => Math.hypot(o.x - b.x, o.y - b.y) < 780).length;
-    if (!g.retake && (ready >= mates.length || b.t < 16)) g.retake = true;
+    const near = o => Math.hypot(o.x - b.x, o.y - b.y) < 780, ready = mates.filter(near).length;
+    // go when every bot is in place, or when a human teammate is already going in and half the bots are ready
+    const human = g.ents.some(o => o.alive && o.isPlayer && o.team === e.team && near(o));
+    if (!g.retake && (ready >= mates.length || (human && ready * 2 >= mates.length) || b.t < 16)) g.retake = true;
     // the sneaky solo defuse: wait for a quiet moment (nobody seen for a few seconds), then creep in;
     // getting spotted on the way in calls it off
     if (ai.ninja && ai.ninjaGo && ai.target) ai.ninja = false;
@@ -438,17 +521,18 @@ function pickGoal(g, e) {
     if (!g.retake && Math.hypot(e.x - b.x, e.y - b.y) < 740) return { x: e.x, y: e.y, mode: 'stage' };
     return { x: b.x, y: b.y, mode: 'defuse' };
   }
-  const elapsed = g.cfg.roundTime - g.timer;
-  if (ai.mid && !g.intel && elapsed < 35) {
+  const elapsed = g.cfg.roundTime - g.timer, call = g.intel, hint = g.intel || g.intelSoft;
+  if (ai.mid && !hint && elapsed < 35) {
     const ms = midSpots();
     if (ms.length) { const s = holdSpotFor(g, e, 'mid', ms); return { x: s.x, y: s.y, mode: 'hold' }; }
   }
-  if (ai.float && !g.intel) {
+  if (ai.float && !hint) {
     const s = holdSpotFor(g, e, 'float', SPAWNS.def.map(t => ({ x: (t.x + .5) * TILE, y: (t.y + .5) * TILE })));
     return { x: s.x, y: s.y, mode: 'hold' };
   }
   let siteId = ai.site || 'A';
-  if ((ai.float || ai.rot || ai.mid) && g.intel) siteId = g.intel;
+  if ((ai.float || ai.mid) && hint) siteId = hint;
+  else if (ai.rot && call) siteId = call;
   else if (ai.mid) siteId = nearestSite(e);
   const s = holdSpotFor(g, e, siteId);
   return { x: s.x, y: s.y, mode: 'hold' };
@@ -539,17 +623,19 @@ function think(g, e, dt) {
       if (g.role(e) === 'def' && g.bomb.state !== 'planted') {
         let near = null, nd = 1300;
         for (const s of Object.values(SITES)) { const sd = Math.hypot(best.x - s.cx, best.y - s.cy); if (sd < nd) { nd = sd; near = s.id; } }
-        if (near) g.intel = near;
+        if (near) noteIntel(g, best, near);
       }
     }
   }
   if (ai.target && !ai.target.alive) ai.target = null;
-  // footsteps: guards hear raiders running near a site and rotate early
-  if (g.role(e) === 'def' && !g.intel && g.bomb.state !== 'planted') {
+  // footsteps: a guard who can hear raiders running near a site passes it on (walls muffle steps;
+  // sneaking raiders can't be heard at all)
+  if (g.role(e) === 'def' && g.bomb.state !== 'planted') {
     for (const o of g.ents) {
-      if (!o.alive || o.team === e.team || Math.hypot(o.vx, o.vy) <= RULES.quietSpeed) continue; // sneaking raiders can't be heard
-      for (const st of Object.values(SITES)) if (Math.hypot(o.x - st.cx, o.y - st.cy) < 620 && los(o.x, o.y, st.cx, st.cy)) { g.intel = st.id; break; }
-      if (g.intel) break;
+      if (!o.alive || o.team === e.team || Math.hypot(o.vx, o.vy) <= RULES.quietSpeed) continue;
+      const hd = Math.hypot(o.x - e.x, o.y - e.y);
+      if (hd > STEP_HEAR || (hd > STEP_HEAR * .6 && !los(e.x, e.y, o.x, o.y))) continue;
+      for (const st of Object.values(SITES)) if (Math.hypot(o.x - st.cx, o.y - st.cy) < 620 && los(o.x, o.y, st.cx, st.cy)) { noteIntel(g, o, st.id); break; }
     }
   }
 
@@ -557,12 +643,13 @@ function think(g, e, dt) {
   if (g.role(e) === 'atk' && g.bomb.state === 'planted' && e.molly > 0 && !ai.mollied) {
     const b = g.bomb, d = Math.hypot(b.x - e.x, b.y - e.y);
     const threat = g.ents.some(o => o.alive && o.team !== e.team && (o.acting === 'defuse' || (Math.hypot(o.x - b.x, o.y - b.y) < 260 && g.canSee(e.x, e.y, o.x, o.y))));
-    if (threat && d > 120 && d < 420 && los(e.x, e.y, b.x, b.y)) {
-      ai.mollied = true; c.throw = 'molly'; c.throwAng = Math.atan2(b.y - e.y, b.x - e.x); c.power = Math.min(1, Math.max(.35, d / 394));
+    const mAng = Math.atan2(b.y - e.y, b.x - e.x), mPow = Math.min(1, Math.max(.35, d / 394));
+    if (threat && d > 120 && d < 420 && los(e.x, e.y, b.x, b.y) && mollySafe(g, e, predictNade(e, 'molly', mPow, mAng))) {
+      ai.mollied = true; c.throw = 'molly'; c.throwAng = mAng; c.power = mPow;
     }
   }
 
-  const goal = pickGoal(g, e);
+  const goal = ai.goal = pickGoal(g, e);
   const busy = e.acting && e.actT > (e.actNeed || 3) * .55;
 
   if (ai.target && !busy) {
@@ -590,11 +677,33 @@ function think(g, e, dt) {
     const knifeOnly = !e.slots[0] && slot.mag === 0 && slot.res === 0;
     if (knifeOnly) { fwd = 1; c.fire = false; } // nothing to shoot: run in with the knife
     c.mx = nx * fwd - ny * ai.strafe * .75; c.my = ny * fwd + nx * ai.strafe * .75;
+    // don't strafe into fire (it burns everyone): try the other way, else stand still
+    // (already standing in it: botThink steps out to the nearest clear tile)
+    if (g.fires.length && !g.fireAt(e.x, e.y) && g.fireAt(e.x + c.mx * 56, e.y + c.my * 56)) {
+      ai.strafe = -ai.strafe; ai.strafeT = rand(.4, 1.1);
+      c.mx = nx * fwd - ny * ai.strafe * .75; c.my = ny * fwd + nx * ai.strafe * .75;
+      if (g.fireAt(e.x + c.mx * 56, e.y + c.my * 56)) c.mx = c.my = 0;
+    }
     if (ai.nadeCd <= 0 && d > 260 && d < 640) {
       ai.nadeCd = rand(5, 9);
-      if (e.flash > 0 && random() < (e.persona === 'support' ? .75 : .35)) { c.throw = 'flash'; c.power = Math.min(1, d / 460); }
-      else if (e.frag > 0 && random() < .3) { c.throw = 'frag'; c.power = Math.min(1, d / 440); }
-      else if (e.molly > 0 && random() < .35) { c.throw = 'molly'; c.power = Math.min(1, d / 394); }
+      const ang = Math.atan2(dy, dx);
+      // flash: only if it pops where the target sees it and no teammate is looking at it; then turn away from it
+      // (the bot faces the target, so without turning away it would blind itself)
+      if (e.flash > 0 && d > 300 && random() < (e.persona === 'support' ? .75 : .35)) {
+        const power = Math.min(1, d / 460), p = predictNade(e, 'flash', power, ang);
+        if (blindFor(g, t, p) > 1 && flashSafe(g, e, p)) {
+          c.throw = 'flash'; c.throwAng = ang; c.power = power;
+          ai.lookAwayT = 1.3; ai.lookAwayAng = ang + Math.PI;
+        }
+      }
+      if (!c.throw && e.frag > 0 && random() < .3) {
+        const power = Math.min(1, d / 440), p = predictNade(e, 'frag', power, ang);
+        if (fragSafe(g, e, p)) { c.throw = 'frag'; c.throwAng = ang; c.power = power; }
+      }
+      if (!c.throw && e.molly > 0 && random() < .35) {
+        const power = Math.min(1, d / 394), p = predictNade(e, 'molly', power, ang);
+        if (mollySafe(g, e, p)) { c.throw = 'molly'; c.throwAng = ang; c.power = power; }
+      }
     }
     if (slot.mag === 0 && e.cur === 0 && d < 380 && e.slots[1].mag > 0) c.swap = true;
     ai.path = null;
@@ -617,14 +726,17 @@ function think(g, e, dt) {
   if (g.role(e) === 'def' && g.bomb.state === 'planted' && g.retake && !ai.retakeUtil) {
     const b = g.bomb, d = Math.hypot(b.x - e.x, b.y - e.y);
     if (d > 280 && d < 640 && los(e.x, e.y, b.x, b.y)) {
-      ai.retakeUtil = true;
       const at = ai.lastSeen && ai.lastSeenT > -6 && Math.hypot(ai.lastSeen.x - b.x, ai.lastSeen.y - b.y) < 320 ? ai.lastSeen : null;
-      if (e.flash > 0) {
-        c.throw = 'flash'; c.throwAng = Math.atan2(b.y - e.y, b.x - e.x); c.power = Math.min(1, Math.max(.35, (d - 40) / 410));
+      const fAng = Math.atan2(b.y - e.y, b.x - e.x), fPow = Math.min(1, Math.max(.35, (d - 40) / 410));
+      // a flash that would blind a teammate isn't thrown yet: this check runs again next tick
+      const hasFlash = e.flash > 0, flashOk = hasFlash && flashSafe(g, e, predictNade(e, 'flash', fPow, fAng));
+      if (flashOk || !hasFlash) ai.retakeUtil = true;
+      if (flashOk) {
+        c.throw = 'flash'; c.throwAng = fAng; c.power = fPow;
         ai.lookAwayT = 1.45; ai.lookAwayAng = c.throwAng + Math.PI;
-      } else if (e.frag > 0 && at) {
-        const fd = Math.hypot(at.x - e.x, at.y - e.y);
-        c.throw = 'frag'; c.throwAng = Math.atan2(at.y - e.y, at.x - e.x); c.power = Math.min(1, Math.max(.35, fd / 445));
+      } else if (!hasFlash && e.frag > 0 && at) {
+        const fd = Math.hypot(at.x - e.x, at.y - e.y), ang = Math.atan2(at.y - e.y, at.x - e.x), pow = Math.min(1, Math.max(.35, fd / 445));
+        if (fragSafe(g, e, predictNade(e, 'frag', pow, ang))) { c.throw = 'frag'; c.throwAng = ang; c.power = pow; }
       }
     }
   }
@@ -632,8 +744,9 @@ function think(g, e, dt) {
   // support: pop a flash over the site for the team on the way in (and look away)
   if (e.persona === 'support' && e.flash > 0 && !ai.preflash && g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode === 'hold' && !g.plan.fakeOn) {
     const s = SITES[g.plan.site], d = Math.hypot(s.cx - e.x, s.cy - e.y);
-    if (d > 360 && d < 640 && los(e.x, e.y, s.cx, s.cy)) {
-      ai.preflash = true; c.throw = 'flash'; c.throwAng = Math.atan2(s.cy - e.y, s.cx - e.x); c.power = Math.min(1, Math.max(.35, (d - 60) / 410));
+    const fAng = Math.atan2(s.cy - e.y, s.cx - e.x), fPow = Math.min(1, Math.max(.35, (d - 60) / 410));
+    if (d > 360 && d < 640 && los(e.x, e.y, s.cx, s.cy) && flashSafe(g, e, predictNade(e, 'flash', fPow, fAng))) {
+      ai.preflash = true; c.throw = 'flash'; c.throwAng = fAng; c.power = fPow;
       ai.lookAwayT = 1.45; ai.lookAwayAng = c.throwAng + Math.PI; g.say(e, 'go');
     }
   }
