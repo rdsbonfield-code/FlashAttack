@@ -285,7 +285,7 @@ export class Game {
         // match stats
         shots: 0, hits: 0, dmg: 0, utilDmg: 0, blinds: 0, clutches: 0, mvps: 0, rk: 0, rdmg: 0,
         plants: 0, defuses: 0, ninjas: 0, fakes: 0, backstabs: 0, crits: 0, wkills: {},
-        ...(() => { const l = isPlayer && opts.look ? opts.look : prof && prof.look ? prof.look : randomLook(); return { char: l.char || 'trooper', skin: l.hat, suit: l.suit, wrap: l.wrap, fx: l.fx, gunSkins: l.guns || {} }; })(),
+        ...(() => { const l = isPlayer && opts.look ? opts.look : prof && prof.look ? prof.look : randomLook(); return { char: l.char || 'trooper', skin: 'none', suit: 'none', wrap: 'none', fx: l.fx, gunSkins: l.guns || {} }; })(), // hats / suits / wraps are retired (old bot profiles still have them)
       };
       this.ents.push(e);
     }

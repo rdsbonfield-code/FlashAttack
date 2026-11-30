@@ -109,7 +109,7 @@ const SURFACE_OF = { dustbowl: 'sand', frostbite: 'snow', ruins: 'grass' };
 function vol(x, y) { const v = viewer || R.cam; return Math.max(0, 1 - Math.hypot(x - v.x, y - v.y) / 1500); }
 const buzz = ms => { if (!S.vibrate) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* unsupported */ } };
 let killcam = null;
-let scopeT = 0; const SCOPE_ZOOM = .74; // Longshot hold-to-scope: how far the camera eases out
+let scopeT = 0, scopeAim = 0; const SCOPE_ZOOM = .74; // Longshot hold-to-scope: how far the camera eases out
 // dead: watch a living teammate, with their fog of war (no free camera, no auto director); cycle with ◀ ▶ / arrow keys
 let watchId = null;
 function watchMate(step) {
@@ -238,7 +238,8 @@ function onEvent(type, d) {
     case 'boom': {
       R.ring(d.x, d.y, d.r, '#ffb020', .5, 30); R.ring(d.x, d.y, d.r * .6, '#fff6a8', .35, 20);
       R.burst(d.x, d.y, d.big ? 60 : 26, '#ff9d2e', d.big ? 900 : 520, 14, .7); R.burst(d.x, d.y, 14, '#39344f', 300, 18, .9);
-      R.decals.push({ x: d.x, y: d.y, r: d.big ? 110 : 60, a: 0, color: '#3b2f5c' });
+      R.decals.push({ x: d.x, y: d.y, r: d.big ? 110 : 60, a: 0, color: '#3b2f5c', scorch: true });
+      R.explosion(d.x, d.y, d.big ? d.r * 1.6 : d.r * 2.2);
       const v = vol(d.x, d.y); R.shake = Math.max(R.shake, (d.big ? 30 : 16) * v); sfx.boom(Math.max(.2, v), d.big);
       break;
     }
@@ -692,11 +693,17 @@ input.minimapTap = (x, y) => {
 };
 
 // ---------- profile ----------
+// portraits: yours is picked on the profile screen; bots get one from their name so it never changes
+function myAvatar() { return (S.avatar ?? 0) | 0; }
+function avatarOf(name) { let h = 7; for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % 5; }
+$('pf-av').addEventListener('click', e => { const b = e.target.closest('button[data-av]'); if (!b) return; sfx.click(); S.avatar = +b.dataset.av; saveSettings(); renderProfile(); refreshHome(); });
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 function showProfileButton() { refreshHome(); }
 function renderProfile() {
   const lv = levelInfo(P.xp), rk = rankFor(lv.level);
-  R.preview($('pf-canvas'), lookOf(), 0);
+  R.portrait($('pf-canvas'), myAvatar(), lookOf());
+  $('pf-av').innerHTML = [0, 1, 2, 3, 4].map(i => `<button class="${i === myAvatar() ? 'on' : ''}" data-av="${i}" aria-label="Portrait ${i + 1}"><canvas width="64" height="64"></canvas></button>`).join('');
+  $('pf-av').querySelectorAll('canvas').forEach((cv, i) => R.portrait(cv, i));
   $('pf-name').value = S.name || '';
   const tr = tierOf(RK.mmr);
   $('pf-rank').innerHTML = `${P.badge ? badgeHTML(achById(P.badge)) + ' ' : ''}<span style="color:${rk.color}">${rk.name.toUpperCase()}</span> · LEVEL ${lv.level}` + (RK.w + RK.l ? ` · <span style="color:${tr.color}">${tr.label.toUpperCase()}</span>` : '');
@@ -741,7 +748,7 @@ function refreshHome() {
   $('open-pass').classList.toggle('dot', Array.from({ length: passTier() }, (_, i) => i + 1).some(t => !PG.pass.claimed.includes(t)));
   $('home-cup').textContent = CUP && CUP.champion == null && !CUP.out ? STAGES[CUP.stage].toLowerCase() : TROPHIES ? `${TROPHIES} trophies` : 'knockout';
   const t = tierOf(RK.mmr); $('home-tier').textContent = RK.w + RK.l ? `${t.label} · ${RK.mmr}` : 'unranked'; 
-  R.preview($('home-mini'), lookOf(), 0);
+  R.portrait($('home-mini'), myAvatar(), lookOf());
   refreshCoins();
 }
 const store = initStore({ R, sfx, unlock, onChange: () => { checkAwards(); refreshHome(); } });
@@ -883,8 +890,8 @@ $('rk-find').addEventListener('click', () => {
   $('lb-a').innerHTML = p({ mmr: RK.mmr }, true) + lobbyMM.team.map(b => p(b)).join('') + `<div class="lb-avg">avg ${lobbyMM.teamAvg}</div>`;
   $('lb-b').innerHTML = lobbyMM.enemy.map(b => p(b)).join('') + `<div class="lb-avg">avg ${lobbyMM.enemyAvg}</div>`;
   const cv = [...document.querySelectorAll('#lobby canvas')];
-  R.preview(cv[0], lookOf(), 0);
-  [...lobbyMM.team, ...lobbyMM.enemy].forEach((b, i) => R.preview(cv[i + 1], b.look, i < 3 ? 0 : 1));
+  R.portrait(cv[0], myAvatar(), lookOf());
+  [...lobbyMM.team, ...lobbyMM.enemy].forEach((b, i) => R.portrait(cv[i + 1], avatarOf(b.name), b.look));
   const wc = Math.round(lobbyMM.winChance * 100), win = Math.round(32 * (1 - lobbyMM.winChance)), loss = Math.round(32 * lobbyMM.winChance);
   $('lb-odds').innerHTML = `Win chance ${wc}% · win about <span style="color:var(--mint)">+${Math.max(6, win)}</span> · lose about <span style="color:#ff9aa8">−${Math.max(6, loss)}</span> · random map and side`;
   $('lobby').classList.remove('hidden');
@@ -952,8 +959,11 @@ function renderPass() {
     return `<div class="pt${got ? ' got' : ready ? ' ready' : t > tier ? ' lock' : ''}${t % 10 === 0 ? ' big' : ''}"><span class="n stroke">${t}</span>${it ? `<canvas width="160" height="160" data-item="${it.id}"></canvas><span>${esc(rw.name || it.name)}</span>` : `<span class="cn stroke">${coinsTxt(rw.coins)}</span>`}${got ? '<small>✓ CLAIMED</small>' : ready ? `<button data-t="${t}">CLAIM</button>` : `<small>${t * PASS_XP} XP</small>`}</div>`;
   }).join('');
   for (const cv of $('ps-track').querySelectorAll('canvas')) store.drawItem(cv, byId(cv.dataset.item));
-  const first = $('ps-track').querySelector('.ready') || $('ps-track').children[Math.max(0, tier - 1)];
-  if (first) first.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+// open the track where you are: the tier you're working toward in the middle (the ones you've reached to its left)
+function scrollPassToTier() {
+  const tr = $('ps-track'), card = tr.children[Math.min(PASS_TIERS - 1, passTier())]; if (!card) return;
+  tr.scrollLeft = Math.max(0, card.offsetLeft - tr.offsetLeft - tr.clientWidth / 2 + card.offsetWidth / 2);
 }
 $('ps-track').addEventListener('click', e => {
   const b = e.target.closest('button[data-t]'); if (!b) return;
@@ -962,7 +972,7 @@ $('ps-track').addEventListener('click', e => {
   else if (rw.item && !grant(rw.item)) addCoins(500); // already owned: coins instead
   sfx.win(); renderPass(); refreshHome(); checkAwards();
 });
-$('open-pass').addEventListener('click', () => { unlock(); sfx.click(); renderPass(); $('pass').classList.remove('hidden'); });
+$('open-pass').addEventListener('click', () => { unlock(); sfx.click(); renderPass(); $('pass').classList.remove('hidden'); requestAnimationFrame(scrollPassToTier); });
 $('ps-back').addEventListener('click', () => { sfx.click(); $('pass').classList.add('hidden'); refreshHome(); });
 
 // daily login bonus and the season change, once when the app opens
@@ -1101,7 +1111,7 @@ function renderCup() {
       const t = tierOf(b.mmr);
       return `<button class="cd${cupPick.includes(b.id) ? ' on' : ''}" data-id="${b.id}"><canvas width="76" height="76"></canvas><span class="t"><b class="stroke">${esc(b.name)}</b><small>${roleTag(b.style)} <span class="tchip" style="--bc:${t.color}">${t.name.slice(0, 4).toUpperCase()} ${t.div}</span> ${b.mmr} · ${b.w}–${b.l}</small></span></button>`;
     }).join('') + '</div>' + (cupPick.length ? `<div class="cup-note">Team rating ${teamRating(cupPick)} · ${cupPick.length}/3 picked</div>` : '');
-    const cvs = body.querySelectorAll('.cd canvas'); pool.forEach((b, i) => R.preview(cvs[i], b.look, 0));
+    const cvs = body.querySelectorAll('.cd canvas'); pool.forEach((b, i) => R.portrait(cvs[i], avatarOf(b.name), b.look));
     act.innerHTML = `<button class="btn stroke" id="cup-start" ${cupPick.length === 3 ? '' : 'disabled'}>START CUP</button>`;
     return;
   }
@@ -1141,7 +1151,6 @@ $('cup-back').addEventListener('click', () => { sfx.click(); $('cup').classList.
 
 // ---------- skin picker ----------
 // carry over the hat picked in older versions
-if (INV.fresh && S.skin && S.skin !== 'none' && byId('hat_' + S.skin)) { INV.owned.push('hat_' + S.skin); INV.equipped.hat = 'hat_' + S.skin; saveInv(); }
 for (const b of document.querySelectorAll('[data-press]')) {
   const fire = e => { e.preventDefault(); input.pressed[b.dataset.press] = true; };
   b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);
@@ -1228,9 +1237,14 @@ function frame(now) {
     const scr = { x: R.W / 2 + (p.x - R.cam.x) * R.scale, y: R.H / 2 + (p.y - R.cam.y) * R.scale, scale: R.scale };
     const c = input.frame(p, scr, dt, near);
     if (buyOpen) { c.fire = false; c.tap = false; c.throw = null; }
-    // Longshot: holding fire (not a tap) eases the camera out so you can see down long sightlines
-    scopeT = c.fire && p.alive ? scopeT + dt : 0;
-    ui.camZoom = p.alive && p.slots[p.cur] && p.slots[p.cur].id === 'longshot' && scopeT > .25 ? SCOPE_ZOOM : null;
+    // Longshot: hold fire to scope (the camera eases out, nothing fires), let go to take the shot along the aim
+    // you were holding; the zoom ends with the shot. A quick tap is just a shot.
+    const scoped = p.alive && p.slots[p.cur] && p.slots[p.cur].id === 'longshot';
+    if (scoped && c.tap && !c.fire) scopeT = 0;                                       // a quick tap: the game fires it as it is
+    else if (scoped && c.fire) { scopeT += dt; scopeAim = c.aimAng; c.fire = false; c.tap = false; }
+    else if (scoped && scopeT > 0) { c.fire = true; c.tap = false; c.aimAng = scopeAim; scopeT = 0; }
+    else scopeT = 0;
+    ui.camZoom = scoped && scopeT > .25 ? SCOPE_ZOOM : null;
     // (the command is submitted per tick below)
     // aim + throw previews for touch play
     ui.touch = input.touchMode || coarse;
