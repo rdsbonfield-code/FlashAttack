@@ -189,6 +189,64 @@ function postSpots(g) {
   return (b.postSpots = out.length ? out : [{ x: b.x, y: b.y }]);
 }
 
+// Last one standing: decide once whether the round is still winnable (clutch: play the objective)
+// or not (save: sneak off to a hidden corner away from the enemy and keep the gun for next round).
+function lastStand(g, e) {
+  const ai = e.ai, b = g.bomb, role = g.role(e);
+  if (g.ents.some(o => o !== e && o.alive && o.team === e.team)) { ai.stand = null; return null; }
+  const foes = g.ents.filter(o => o.alive && o.team !== e.team);
+  if (!foes.length) return null;
+  if (!ai.stand) {
+    const run = RULES.speed * (e.slots[e.cur] ? WEAPONS[e.slots[e.cur].id].move : 1), eta = (x, y) => Math.hypot(x - e.x, y - e.y) * 1.45 / run;
+    let hopeless = false;
+    if (role === 'atk' && b.state !== 'planted') {
+      const sp = SITES[g.plan.site] || SITES[nearestSite(e)];
+      const need = (b.carrier === e || b.state !== 'dropped' ? eta(sp.cx, sp.cy) : eta(b.x, b.y) + Math.hypot(b.x - sp.cx, b.y - sp.cy) * 1.45 / run) + RULES.plantTime + 2;
+      const odds = foes.length >= 4 ? .85 : foes.length === 3 ? .55 : foes.length === 2 ? .2 : 0;
+      hopeless = g.timer < need || random() < odds * (e.persona === 'entry' ? .5 : 1) * (e.hp < 50 ? 1.3 : 1);
+    } else if (role === 'def' && b.state === 'planted') {
+      const need = eta(b.x, b.y) + RULES.defuseTime / (e.kit ? 2 : 1) + 1;
+      hopeless = b.t < need || (foes.length >= 3 && b.t < need + 6 && random() < .5);
+    }
+    ai.stand = hopeless ? 'save' : 'clutch';
+    if (hopeless) { g.say(e, 'save', {}, { delay: .4 }); ai.path = null; ai.hide = null; }
+  }
+  if (ai.stand !== 'save') return null;
+  // re-pick the hiding place if it's been found or an enemy is heading that way
+  const h = ai.hide;
+  if (!h || foes.some(o => Math.hypot(o.x - h.x, o.y - h.y) < 420 || (los(o.x, o.y, h.x, h.y) && Math.hypot(o.x - h.x, o.y - h.y) < 900))) ai.hide = hideSpot(g, e, foes);
+  const d = Math.hypot(ai.hide.x - e.x, ai.hide.y - e.y);
+  return { x: ai.hide.x, y: ai.hide.y, mode: 'save', ninja: d < 500 || foes.some(o => Math.hypot(o.x - e.x, o.y - e.y) < 700) };
+}
+// Hiding places: corners and nooks (two or more walls / crates around) and vents, cached per map
+const hideCache = new Map();
+function hideSpots() {
+  const k = currentMap.id;
+  if (hideCache.has(k)) return hideCache.get(k);
+  const out = [];
+  for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) {
+    if (solid(x, y) || tileAt(x, y) === 'w' || tileAt(x, y) === 'n' || tileAt(x, y) === 's') continue;
+    let cover = 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (solid(x + dx, y + dy)) cover++;
+    if (tileAt(x, y) === 'v' || cover >= 2) out.push({ x: (x + .5) * TILE, y: (y + .5) * TILE, vent: tileAt(x, y) === 'v' });
+  }
+  hideCache.set(k, out);
+  return out;
+}
+function hideSpot(g, e, foes) {
+  const b = g.bomb, blast = b.state === 'planted' ? 500 : 0; // the charge hurts out to 420
+  let best = null, bs = -1e9;
+  for (const p of hideSpots()) {
+    const me = Math.hypot(p.x - e.x, p.y - e.y);
+    if (me > 2200) continue;
+    if (blast && Math.hypot(p.x - b.x, p.y - b.y) < blast) continue;
+    let near = 1e9, seen = 0;
+    for (const o of foes) { const d = Math.hypot(p.x - o.x, p.y - o.y); near = Math.min(near, d); if (d < 1100 && los(o.x, o.y, p.x, p.y)) seen++; }
+    const sc = Math.min(near, 1500) - me * .45 - seen * 900 + (p.vent ? 250 : 0) + random() * 120;
+    if (sc > bs) { bs = sc; best = p; }
+  }
+  return best || { x: e.x, y: e.y };
+}
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
   // standing orders from a teammate (ping wheel)
@@ -208,6 +266,7 @@ function pickGoal(g, e) {
       return { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE, mode: 'save' };
     }
   }
+  if (g.cfg.bomb) { const ls = lastStand(g, e); if (ls) return ls; }
   // modes without the charge: hunt. Go where an enemy was last seen, otherwise roam (often towards
   // where you'd hear someone)
   if (!g.cfg.bomb) {
@@ -264,7 +323,9 @@ function pickGoal(g, e) {
       } else P.fakeOn = false;
     }
     // lurker: wait quietly a few tiles short of the other site, catch rotations, then flank in after the plant or at 40s
-    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && SITES[P.site === 'A' ? 'B' : 'A'] && g.cfg.roundTime - g.timer < 40) {
+    // (not when the team called PUSH A / B together, and not once the lurker is the only one left)
+    const pushCall = (P.tac === 'pushA' || P.tac === 'pushB') && g.ents.some(o => o.isPlayer && o.team === e.team);
+    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && !pushCall && g.ents.some(o => o !== e && o.alive && o.team === e.team) && SITES[P.site === 'A' ? 'B' : 'A'] && g.cfg.roundTime - g.timer < 40) {
       const other = P.site === 'A' ? 'B' : 'A', st = stageSpots(other);
       if (st.length) { const s = holdSpotFor(g, e, 'lurk' + other, st); return { x: s.x, y: s.y, mode: 'lurk' }; }
     }
@@ -515,7 +576,7 @@ function think(g, e, dt) {
   // where to look
   let want = e.ang;
   const holding = (goal.mode === 'hold' || goal.mode === 'lurk') && dist < 30 && ai.watch && !(ai.lastSeenT > 0);
-  ai.anchor = holding || goal.mode === 'stage' || (goal.mode === 'wait' && dist < 30);
+  ai.anchor = holding || goal.mode === 'stage' || ((goal.mode === 'wait' || goal.mode === 'save') && dist < 30);
   if (goal.mode === 'stage' && ai.alert == null) want = Math.atan2(g.bomb.y - e.y, g.bomb.x - e.x);
   else if (holding && ai.alert == null) { ai.sweep += dt; want = Math.atan2(ai.watch.y - e.y, ai.watch.x - e.x) + Math.sin(ai.sweep * .9 + e.id) * .35; }
   else if (ai.alert != null) { want = ai.alert; ai.alertT = (ai.alertT || 0) + dt; if (ai.alertT > 1) { ai.alert = null; ai.alertT = 0; } }
