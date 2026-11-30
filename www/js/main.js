@@ -1113,7 +1113,6 @@ $('cup-back').addEventListener('click', () => { sfx.click(); $('cup').classList.
 
 // ---------- skin picker ----------
 // carry over the hat picked in older versions
-if (INV.fresh && S.skin && S.skin !== 'none' && byId('hat_' + S.skin)) { INV.owned.push('hat_' + S.skin); INV.equipped.hat = 'hat_' + S.skin; saveInv(); }
 for (const b of document.querySelectorAll('[data-press]')) {
   const fire = e => { e.preventDefault(); input.pressed[b.dataset.press] = true; };
   b.addEventListener('touchstart', fire, { passive: false }); b.addEventListener('mousedown', fire);

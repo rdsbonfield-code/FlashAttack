@@ -383,12 +383,10 @@ export class Renderer {
     const away = fr.dir >= 5 && fr.dir <= 7;
     if (af) {} else if (away) gun();
     c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
-    if (e.suit && e.suit !== 'none' && fr.mask) this.suitOver(fr, e, size, oy, alpha);
     if (af || (sf0 && fr.gun)) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha, af ? e.recoil || 0 : 0); // crouch / throw keep their gun skin too
     if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white || this.whiteOf(fr), fr.white ? fr.sx : 0, fr.white ? fr.sy : 0, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
     if (!af && !away) gun();
-    // hats sit on the helmet
-    if (e.skin && e.skin !== 'none') { const hx = (fr.head[0] - fr.s / 2) * S, hy = (fr.head[1] - fr.s / 2) * S + oy + 9; c.save(); c.translate(hx, hy); c.rotate(e.ang); c.scale(.72, .72); this.skin(e.skin, alpha); c.restore(); }
+    // (hats and suits are retired until they're remade for this art)
     // the charge on your back
     if (g.bomb.state === 'carried' && g.bomb.carrier === e) {
       c.save(); c.translate(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 6); item(c, 'charge', 24); c.restore();
