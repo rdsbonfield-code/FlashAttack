@@ -4,8 +4,9 @@
   streaks and 'bullets' go
 - every other clip: detached specks under 25 px, and any detached bit with team-key magenta in it, go
   (they'd show up as red / blue blobs in game)
-- firing clips again: pixels that stick out more than 3 px past the clip's first frame (trails, hooks, ejected
-  shells still touching the body) go, except right at the muzzle where the shot itself is
+- firing clips again: pixels that stick out more than 3 px past the clip's first frame (trails, hooks, flung-out hands,
+  ejected shells still touching the body) go, and so do PixelLab's own muzzle flashes and smoke (white / yellow pixels
+  that weren't in the first frame) - the game draws its own flash at the muzzle, pointing the right way
 Runs on <work>/<skin>/finished and clears the same pixels from the gun masks."""
 import os, sys
 from PIL import Image
@@ -66,7 +67,11 @@ def main():
             mp_path = fp.replace(os.sep + 'hand' + os.sep, os.sep + 'hand_mask' + os.sep, 1); m = Image.open(mp_path).convert('RGBA'); mp = m.load(); ch = False
             for y in range(H):
                 for x in range(W):
-                    if px[x, y][3] >= 128 and (x, y) not in near0 and not (muz and (x - muz[0]) ** 2 + (y - muz[1]) ** 2 <= 144):
+                    if px[x, y][3] < 128: continue
+                    r, g_, b_ = px[x, y][:3]; mx, mn = max(r, g_, b_), min(r, g_, b_)
+                    flash = mx > 200 and (mx - mn < 70 or (r > 200 and g_ > 170 and b_ < 140))  # white / yellow muzzle flash or smoke
+                    new = a0[x, y][3] < 128
+                    if (x, y) not in near0 or (flash and new):
                         px[x, y] = (0, 0, 0, 0); mp[x, y] = (0, 0, 0, 0); ch = True
             if ch: im.save(fp); m.save(mp_path); m2 += 1
     print(f'cleaned {n} of {frames} frames, trimmed {m2} firing frames')
