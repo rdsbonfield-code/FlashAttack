@@ -13,8 +13,9 @@ export const TEAM = [
 ];
 const FONT = '"Titan One","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif';
 const GRAD_WRAPS = new Set(['gold', 'rainbow', 'aurora', 'master', 'chrome', 'sunset']);
-const WALL_H = 18;   // how far a block's top is lifted above its tile (= how much it hides behind it)
-const WALL_FACE = 40; // pixel mode: the wall's front face height; the extra over WALL_H comes out of the wall's own tile, so it looks taller without hiding more
+const WALL_H = 18;   // classic look: how far a wall top is lifted   // how far a block's top is lifted above its tile (= how much it hides behind it)
+const WALL_LIFT = 44;  // pixel mode: how far a wall top is lifted (= how much it hides of whoever stands just behind)
+const WALL_FACE = 96; // pixel mode: the wall's front face height; the extra over WALL_H comes out of the wall's own tile, so it looks taller without hiding more
 const KICK = w => w === 'hammer' || w === 'thumper' || w === 'longshot' ? 6 : w === 'pip' || w === 'whisper' ? 2.5 : 3.5;
 const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumper: '#c07a3a', triad: '#9b5de5', lancer: '#3aa8ff', hammer: '#ff7a1a', longshot: '#5cf08a' };
 
@@ -58,7 +59,7 @@ export class Renderer {
     const w = MW * TILE, h = MH * TILE, th = currentMap.theme;
     // reuse the two big canvases between maps to keep mobile memory flat
     const fl = this.floor || (this.floor = document.createElement('canvas')); fl.width = w; fl.height = h;
-    const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + WALL_H;
+    const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + Math.max(WALL_H, WALL_LIFT);
     const c = fl.getContext('2d'), rnd = seeded(7);
     c.clearRect(0, 0, w, h);
     const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false);
@@ -138,7 +139,7 @@ export class Renderer {
     if (pix) {
       // Brawl Stars style blocks: the wall texture as a lit top lifted by WALL_H, a darker front face below it,
       // and ink outlines on the open edges. Drawn a row at a time later so troopers stand in front of / behind them.
-      const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_H);
+      const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_LIFT); this.wallLift = WALL_LIFT;
       k.imageSmoothingEnabled = false; k.lineJoin = 'round'; k.lineCap = 'round';
       const tx = wallTex(currentMap.id), isW = (x, y) => tileAt(x, y) === '#', wr = seeded(97), jit = () => (wr() - .5) * .08;
       // distance (in tiles, up to 4) from each wall tile to the nearest non-wall tile
@@ -148,13 +149,15 @@ export class Renderer {
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
         const t = tileAt(x, y), px = x * TILE, py = y * TILE;
         if (t === '#') {
-          const T0 = py - WALL_H, B = py + TILE;
-          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_H, topH = TILE + WALL_H - F; // the front edge's top is shorter: its face is taller
+          const T0 = py - WALL_LIFT, B = py + TILE;
+          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_LIFT, topH = TILE + WALL_LIFT - F; // the front edge's top is shorter: its face is taller
           { const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1; // mirror by position so the brick repeat doesn't line up
             k.save(); k.translate(px + TILE / 2, 0); k.scale(fx, 1); k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, -TILE / 2, T0, TILE, edge ? topH : TILE); k.restore(); }
           if (edge) {
-            k.drawImage(tx.img, tx.x, tx.y + tx.s * (1 - F / TILE), tx.s, tx.s * F / TILE, px, B - F, TILE, F);
-            k.fillStyle = 'rgba(26,14,48,.5)'; k.fillRect(px, B - F, TILE, F);
+            // the face is taller than one texture tile: stack it from the ground up
+            for (let yy = B; yy > B - F; yy -= TILE) { const hh = Math.min(TILE, yy - (B - F)); k.drawImage(tx.img, tx.x, tx.y + tx.s * (1 - hh / TILE), tx.s, tx.s * hh / TILE, px, yy - hh, TILE, hh); }
+            // light from above: the face fades darker toward the ground
+            { const gr = k.createLinearGradient(0, B - F, 0, B); gr.addColorStop(0, 'rgba(26,14,48,.25)'); gr.addColorStop(1, 'rgba(26,14,48,.55)'); k.fillStyle = gr; k.fillRect(px, B - F, TILE, F); }
             k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
           }
           // depth: tops darken the further they are from an open edge, each tile a touch lighter or darker, and a
@@ -168,14 +171,14 @@ export class Renderer {
           k.strokeStyle = INK; k.lineWidth = 4; k.beginPath();
           if (!isW(x, y - 1)) { k.moveTo(px, T0); k.lineTo(px + TILE, T0); }
           if (!isW(x, y + 1)) { k.moveTo(px, B - WALL_FACE); k.lineTo(px + TILE, B - WALL_FACE); k.moveTo(px, B); k.lineTo(px + TILE, B); }
-          if (!isW(x - 1, y)) { k.moveTo(px, T0); k.lineTo(px, isW(x, y + 1) ? B - WALL_H : B); }
-          if (!isW(x + 1, y)) { k.moveTo(px + TILE, T0); k.lineTo(px + TILE, isW(x, y + 1) ? B - WALL_H : B); }
+          if (!isW(x - 1, y)) { k.moveTo(px, T0); k.lineTo(px, isW(x, y + 1) ? B - WALL_LIFT : B); }
+          if (!isW(x + 1, y)) { k.moveTo(px + TILE, T0); k.lineTo(px + TILE, isW(x, y + 1) ? B - WALL_LIFT : B); }
           k.stroke();
         } else if (t === 'c') this.pxBlock(k, 'crate_' + currentMap.id, px, py, 4, 14, 'rgba(26,14,48,.45)', 0, (TILE - 8 + 14) / 2); // a cube: front as tall as the top
       }
       this.wallsEmpty = true; return;
     }
-    this.wallsEmpty = false;
+    this.wallsEmpty = false; this.wallLift = WALL_H;
 
     // walls + crates (drawn above characters for a little depth)
     const k = wl.getContext('2d'); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_H); k.lineJoin = 'round'; k.lineCap = 'round';
@@ -980,7 +983,7 @@ export class Renderer {
       this.ohq = [];
       for (let r = r0; r <= r1; r++) {
         c.imageSmoothingEnabled = false;
-        if (vx1 > vx0) c.drawImage(this.walls, vx0, r * TILE, vx1 - vx0, TILE + WALL_H, vx0, r * TILE - WALL_H, vx1 - vx0, TILE + WALL_H);
+        const L = this.wallLift || WALL_H; if (vx1 > vx0) c.drawImage(this.walls, vx0, r * TILE, vx1 - vx0, TILE + L, vx0, r * TILE - L, vx1 - vx0, TILE + L);
         if (this.dyn && this.dyn.length) this.drawDynamic(g, r);
         const list = rows.get(r); if (list) { list.sort((p, q) => p[0].y - q[0].y); for (const [e, a] of list) this.trooper(e, g, a, e === g.player); }
         if (this.dyn && this.dyn.length) this.drawDynamic(g, r, true); // vent grates over anyone crawling inside
@@ -1022,7 +1025,7 @@ export class Renderer {
 
     // planks, doors and vent grates: they change during a round, so they're drawn live
     if (!this.pxOn && this.dyn && this.dyn.length) this.drawDynamic(g);
-    if (!this.wallsEmpty) c.drawImage(this.walls, 0, -WALL_H);
+    if (!this.wallsEmpty) c.drawImage(this.walls, 0, -(this.wallLift || WALL_H));
 
     // smoke clouds sit on top of the world: lumpy overlapping puffs that drift a little
     for (const s of g.smokes) {
