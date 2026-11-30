@@ -41,7 +41,7 @@ function announce(text, opts = {}) {
 const canvas = $('game');
 const R = new Renderer(canvas);
 const input = new Input(canvas);
-if (location.hostname === 'localhost') window.__fa = { get game() { return game; } }; // local testing only
+if (location.hostname === 'localhost') window.__fa = { get game() { return game; }, get R() { return R; } }; // local testing only
 let game = null, viewer = null, buyOpen = false, sideSwapped = false, tickAcc = 0, carry = null;
 const TICK = 1 / 60;
 const ui = { viewer: null, sticks: [input.move, input.aim], fire: input.aim, safeTop: 0, safeLeft: 0, safeRight: 0, safeBottom: 0, fireHome: null, aimLine: null, nadeAim: null, nadeStick: null, touch: false };

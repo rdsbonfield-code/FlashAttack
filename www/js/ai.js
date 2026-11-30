@@ -277,9 +277,11 @@ function hitGo(g, team) {
     : bots.length && bots.every(o => o.ai.staged || o.ai.target) ? 'ready' : null;
   // a human raider on their way in on another route: wait for them too (up to 15s), and tell them
   const human = raiders.find(o => o.isPlayer);
-  if (why === 'ready' && human && !nearSite(human.x, human.y, 10 * TILE)) {
+  // (you're in position if you're close to the site, or standing with a teammate who's in position)
+  const humanSet = human && (nearSite(human.x, human.y, 13 * TILE) || bots.some(o => o.ai.staged && Math.hypot(o.x - human.x, o.y - human.y) < 5 * TILE));
+  if (why === 'ready' && human && !humanSet) {
     if (P.readyT == null) { P.readyT = g.time; g.say(bots[0], 'ready', { site: P.site }, { force: true }); }
-    if (g.time - P.readyT < 15) return false;
+    if (g.time - P.readyT < 10) return false;
   }
   if (!why) return false;
   P.go = true; P.goWhy = why;

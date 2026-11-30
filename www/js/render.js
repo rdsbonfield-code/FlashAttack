@@ -12,7 +12,8 @@ export const TEAM = [
   { main: '#ff4d6a', dark: '#c4264a', light: '#ffa3b1', shot: '#ffd0c2', name: 'RED' },
 ];
 const FONT = '"Titan One","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif';
-const WALL_H = 18;
+const WALL_H = 18;   // how far a block's top is lifted above its tile (= how much it hides behind it)
+const WALL_FACE = 40; // pixel mode: the wall's front face height; the extra over WALL_H comes out of the wall's own tile, so it looks taller without hiding more
 const KICK = w => w === 'hammer' || w === 'thumper' || w === 'longshot' ? 6 : w === 'pip' || w === 'whisper' ? 2.5 : 3.5;
 const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumper: '#c07a3a', triad: '#9b5de5', lancer: '#3aa8ff', hammer: '#ff7a1a', longshot: '#5cf08a' };
 
@@ -139,19 +140,21 @@ export class Renderer {
         const t = tileAt(x, y), px = x * TILE, py = y * TILE;
         if (t === '#') {
           const T0 = py - WALL_H, B = py + TILE;
-          k.drawImage(tx.img, tx.x, tx.y, tx.s, tx.s, px, T0, TILE, TILE);
-          if (!isW(x, y + 1)) {
-            k.drawImage(tx.img, tx.x, tx.y + tx.s / 2, tx.s, tx.s / 2, px, B - WALL_H, TILE, WALL_H);
-            k.fillStyle = 'rgba(26,14,48,.5)'; k.fillRect(px, B - WALL_H, TILE, WALL_H);
+          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_H, topH = TILE + WALL_H - F; // the front edge's top is shorter: its face is taller
+          k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, px, T0, TILE, edge ? topH : TILE);
+          if (edge) {
+            k.drawImage(tx.img, tx.x, tx.y + tx.s * (1 - F / TILE), tx.s, tx.s * F / TILE, px, B - F, TILE, F);
+            k.fillStyle = 'rgba(26,14,48,.5)'; k.fillRect(px, B - F, TILE, F);
+            k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
           }
           if (!isW(x, y - 1)) { k.fillStyle = 'rgba(255,255,255,.22)'; k.fillRect(px, T0, TILE, 5); }
           k.strokeStyle = INK; k.lineWidth = 4; k.beginPath();
           if (!isW(x, y - 1)) { k.moveTo(px, T0); k.lineTo(px + TILE, T0); }
-          if (!isW(x, y + 1)) { k.moveTo(px, B - WALL_H); k.lineTo(px + TILE, B - WALL_H); k.moveTo(px, B); k.lineTo(px + TILE, B); }
+          if (!isW(x, y + 1)) { k.moveTo(px, B - WALL_FACE); k.lineTo(px + TILE, B - WALL_FACE); k.moveTo(px, B); k.lineTo(px + TILE, B); }
           if (!isW(x - 1, y)) { k.moveTo(px, T0); k.lineTo(px, isW(x, y + 1) ? B - WALL_H : B); }
           if (!isW(x + 1, y)) { k.moveTo(px + TILE, T0); k.lineTo(px + TILE, isW(x, y + 1) ? B - WALL_H : B); }
           k.stroke();
-        } else if (t === 'c') this.pxBlock(k, 'crate_' + currentMap.id, px, py, 4, 14, 'rgba(26,14,48,.45)');
+        } else if (t === 'c') this.pxBlock(k, 'crate_' + currentMap.id, px, py, 4, 14, 'rgba(26,14,48,.45)', 0, (TILE - 8 + 14) / 2); // a cube: front as tall as the top
       }
       this.wallsEmpty = true; return;
     }
@@ -189,14 +192,18 @@ export class Renderer {
   }
 
   // a raised pixel prop: its sprite as the top, lifted by h, and a darkened slice of it as the front face
-  pxBlock(k, key, px, py, i, h, shade, rot = 0) {
+  // face (optional): a taller front face than the lift, taken out of the block's own tile (the top is squashed to fit),
+  // so it looks taller without covering any more of what's behind it
+  pxBlock(k, key, px, py, i, h, shade, rot = 0, face = h) {
     const s = TILE - i * 2, r = PX.pack.items[key]; if (!r) return;
+    const F = face, topH = s + h - F;
     k.save(); k.imageSmoothingEnabled = false;
-    k.drawImage(PX.img['items.png'], r[0], r[1] + r[3] * .7, r[2], r[3] * .3, px + i, py + i + s - h, s, h);
-    k.fillStyle = shade; k.fillRect(px + i, py + i + s - h, s, h);
-    k.translate(px + TILE / 2, py + TILE / 2 - h); if (rot) k.rotate(rot); k.drawImage(PX.img['items.png'], r[0], r[1], r[2], r[3], -s / 2, -s / 2, s, s);
+    k.drawImage(PX.img['items.png'], r[0], r[1] + r[3] * (1 - Math.min(.6, F / s)), r[2], r[3] * Math.min(.6, F / s), px + i, py + i + s - F, s, F);
+    k.fillStyle = shade; k.fillRect(px + i, py + i + s - F, s, F);
+    if (F === h) { k.translate(px + TILE / 2, py + TILE / 2 - h); if (rot) k.rotate(rot); k.drawImage(PX.img['items.png'], r[0], r[1], r[2], r[3], -s / 2, -s / 2, s, s); }
+    else k.drawImage(PX.img['items.png'], r[0], r[1], r[2], r[3], px + i, py + i - h, s, topH);
     k.restore();
-    k.strokeStyle = INK; k.lineWidth = 4; k.strokeRect(px + i, py + i - h, s, s + h); k.beginPath(); k.moveTo(px + i, py + i + s - h); k.lineTo(px + i + s, py + i + s - h); k.stroke();
+    k.strokeStyle = INK; k.lineWidth = 4; k.strokeRect(px + i, py + i - h, s, s + h); k.beginPath(); k.moveTo(px + i, py + i + s - F); k.lineTo(px + i + s, py + i + s - F); k.stroke();
   }
   drawDynamic(g, row = null, vents = false) {
     const c = this.c, th = currentMap.theme;
