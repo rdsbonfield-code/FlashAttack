@@ -77,6 +77,52 @@ export function predictNade(e, type, power, ang) {
   unstickNade(n);
   return { x: n.x, y: n.y };
 }
+// Find a throw that lands a grenade within `tol` of a target, line of sight or not: banked off walls or lobbed
+// over crates. Searches throw angles (out to ~50 degrees either side of straight at it) and strengths through the
+// exact predictor: a coarse pass, then a finer one around the closest landing; the straightest throw that lands
+// close enough wins. Cached per thrower tile, target tile and grenade type (a miss is cached too, so a bot doesn't
+// search the same impossible throw every tick); a cached throw is re-checked from the thrower's exact spot.
+// Fresh searches are rationed to one per game tick across all bots (the others retry next tick), so no frame
+// ever does several.
+const throwCache = new Map(), searchBudget = { tick: -1 };
+export function findThrow(g, e, type, tx, ty, tol = 70) {
+  const k = currentMap.id + type + (e.x / TILE | 0) + ',' + (e.y / TILE | 0) + '>' + (tx / TILE | 0) + ',' + (ty / TILE | 0);
+  const land = (ang, power) => { const p = predictNade(e, type, power, ang); return { ang, power, x: p.x, y: p.y, d: Math.hypot(p.x - tx, p.y - ty) }; };
+  if (throwCache.has(k)) { const t = throwCache.get(k); if (!t) return null; const r = land(t.ang, t.power); if (r.d <= tol) return r; }
+  if (searchBudget.tick === g.tick) return null;
+  searchBudget.tick = g.tick;
+  if (throwCache.size > 4000) throwCache.clear();
+  const base = Math.atan2(ty - e.y, tx - e.x);
+  let best = null;
+  for (let i = 0; i <= 12; i++) {                       // coarse: angles .14 apart, straightest first; strengths .1 apart
+    const ang = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * .14;
+    for (let power = .35; power <= 1.001; power += .1) { const r = land(ang, Math.min(1, power)); if (!best || r.d < best.d - 1) best = r; }
+    if (best.d <= tol * .5) break;                      // a straight-ish throw that's already close: stop widening
+  }
+  if (best.d > tol) for (const da of [-.07, 0, .07]) for (const dp of [-.05, 0, .05]) { // fine: around the closest
+    const r = land(best.ang + da, Math.max(.35, Math.min(1, best.power + dp))); if (r.d < best.d) best = r;
+  }
+  const hit = best.d <= tol ? best : null;
+  throwCache.set(k, hit && { ang: hit.ang, power: hit.power });
+  return hit;
+}
+// The attack's execute (see the call in think): runs for a raider bot that's still waiting its turn after GO
+function execute(g, e, c) {
+  const P = g.plan, ai = e.ai, b = g.bomb;
+  if (!P || !P.go || P.rush || P.goT == null || b.state === 'planted' || P.fakeOn || b.carrier === e || !SITES[P.site]) return;
+  if (g.time > P.goT + Math.max(1.5, ai.goWait || 0) || ai.executed) return;
+  const used = P.utilUsed || (P.utilUsed = new Set()), site = SITES[P.site];
+  const spots = coverSpots(P.site, 'def').filter(p => !used.has(p.x + ',' + p.y));
+  // my way in: a point a couple of tiles from me toward the site
+  const a = Math.atan2(site.cy - e.y, site.cx - e.x), way = { x: e.x + Math.cos(a) * 140, y: e.y + Math.sin(a) * 140 };
+  let choice = null;
+  if (e.smoke > 0) { const sp = spots.find(p => los(p.x, p.y, way.x, way.y) && Math.hypot(p.x - e.x, p.y - e.y) < 700); const t = sp && findThrow(g, e, 'smoke', sp.x, sp.y, 90); if (t) choice = { type: 'smoke', sp, t }; }
+  if (!choice && e.molly > 0) { const sp = spots.find(p => Math.hypot(p.x - e.x, p.y - e.y) < 600); const t = sp && findThrow(g, e, 'molly', sp.x, sp.y, 80); if (t && mollySafe(g, e, t)) choice = { type: 'molly', sp, t }; }
+  if (!choice) return;
+  ai.executed = true; used.add(choice.sp.x + ',' + choice.sp.y);
+  c.throw = choice.type; c.throwAng = choice.t.ang; c.power = choice.t.power;
+  if (choice.type === 'smoke') ai.smoked = true;
+}
 // How long a flash popping at p would blind v if v keeps facing the way they face now (same maths as Game.flashBang)
 function blindFor(g, v, p) {
   const d = Math.hypot(v.x - p.x, v.y - p.y);
@@ -865,6 +911,20 @@ function think(g, e, dt) {
     // (its own peek delay) so it isn't re-peeking the same angle the enemy is now aiming at
     const settle = goal.mode === 'hold' && Math.hypot(goal.x - e.x, goal.y - e.y) < 60 && g.time - (ai.lostT ?? -99) < ai.peekDelay;
     if (ok && !settle) { gx = ai.lastSeen.x; gy = ai.lastSeen.y; } else if (!ok) ai.lastSeenT = 0;
+    // pushing someone who's out of sight round a corner: pop a flash on them first (banked or lobbed so it goes
+    // off where they can see it), wait for it to go off, then go
+    if (ok && !settle && e.flash > 0 && !ai.noLineups && g.time > (ai.popFlashT || -99) + 6) {
+      const L = ai.lastSeen, dd = Math.hypot(L.x - e.x, L.y - e.y);
+      if (dd > 220 && dd < 700 && !los(e.x, e.y, L.x, L.y)) {
+        const t = findThrow(g, e, 'flash', L.x, L.y, 110);
+        if (t && flashSafe(g, e, t)) {
+          ai.popFlashT = g.time; ai.popWait = g.time + 1.1;
+          c.throw = 'flash'; c.throwAng = t.ang; c.power = t.power;
+          if (blindFor(g, { x: e.x, y: e.y, ang: t.ang }, t) > .4) { ai.lookAwayT = 1.25; ai.lookAwayAng = t.ang + Math.PI; }
+        }
+      }
+    }
+    if (ai.popWait && g.time < ai.popWait) { gx = e.x; gy = e.y; } // let the flash go off before swinging
   }
   // retakes: once the guards push, flash the charge (and turn away) or frag where a raider was last seen
   if (g.role(e) === 'def' && g.bomb.state === 'planted' && g.retake && !ai.retakeUtil) {
@@ -885,6 +945,16 @@ function think(g, e, dt) {
     }
   }
 
+  // retakes: once the guards push, molotov the spot raiders most likely play the charge from (the same post-plant
+  // spots they pick from), preferring one a raider is known to be near
+  if (g.role(e) === 'def' && g.bomb.state === 'planted' && g.retake && e.molly > 0 && !ai.retakeMolly && !c.throw && !ai.noLineups) {
+    const b = g.bomb, spots = postSpots(g), known = sp => g.ents.some(o => o.alive && o.team !== e.team && (() => { const t = track(g, e.team, o); return t && g.time - t.t < 8 && Math.hypot(t.x - sp.x, t.y - sp.y) < 200; })());
+    const tgt = spots.find(known) || spots[0];
+    if (tgt && Math.hypot(tgt.x - e.x, tgt.y - e.y) < 650 && Math.hypot(b.x - e.x, b.y - e.y) < 900) {
+      const t = findThrow(g, e, 'molly', tgt.x, tgt.y, 90);
+      if (t && mollySafe(g, e, predictNade(e, 'molly', t.power, t.ang))) { ai.retakeMolly = true; c.throw = 'molly'; c.throwAng = t.ang; c.power = t.power; }
+    }
+  }
   // support: pop a flash over the site for the team on the way in (and look away)
   if (e.persona === 'support' && e.flash > 0 && !ai.preflash && g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode === 'hold' && !g.plan.fakeOn) {
     const s = SITES[g.plan.site], d = Math.hypot(s.cx - e.x, s.cy - e.y);
@@ -899,23 +969,27 @@ function think(g, e, dt) {
   if (g.role(e) === 'def' && g.bomb.state !== 'planted' && e.molly > 0 && !ai.delayed && g.intel && ai.holdSite === g.intel && ai.watch && Math.hypot(goal.x - e.x, goal.y - e.y) < 40) {
     const w = ai.watch, d = Math.hypot(w.x - e.x, w.y - e.y);
     const coming = g.ents.some(o => o.alive && o.team !== e.team && (() => { const t = track(g, e.team, o); return t && g.time - t.t < 5 && Math.hypot(t.x - w.x, t.y - w.y) < 450; })());
-    if (coming && d > 200 && d < 400 && los(e.x, e.y, w.x, w.y)) {
-      const ang = Math.atan2(w.y - e.y, w.x - e.x), pow = Math.min(1, Math.max(.35, d / 394));
-      if (mollySafe(g, e, predictNade(e, 'molly', pow, ang))) { ai.delayed = true; c.throw = 'molly'; c.throwAng = ang; c.power = pow; }
+    if (coming && d > 200 && d < 520) {
+      const t = ai.noLineups ? (d < 400 && los(e.x, e.y, w.x, w.y) ? { ang: Math.atan2(w.y - e.y, w.x - e.x), power: Math.min(1, Math.max(.35, d / 394)) } : null) : findThrow(g, e, 'molly', w.x, w.y, 80);
+      if (t && mollySafe(g, e, predictNade(e, 'molly', t.power, t.ang))) { ai.delayed = true; c.throw = 'molly'; c.throwAng = t.ang; c.power = t.power; }
     }
   }
-  // utility: raiders smoke the site they're hitting (or faking) on the way in;
+  // the execute: in the beat after GO while it waits its turn to go in, a raider smokes the guard spot that
+  // covers its way onto the site, or molotovs the deepest guard spot (each spot used once per hit; thrown
+  // from where it stands, banked or lobbed if need be)
+  if (g.cfg.bomb && g.role(e) === 'atk' && !c.throw && !ai.noLineups) execute(g, e, c);
+  // utility: raiders smoke the site they're hitting (or faking) on the way in (without a lineup);
   // guards smoke the doorway they're watching once the attack is called on their site
-  if (e.smoke > 0 && !ai.smoked) {
+  if (e.smoke > 0 && !ai.smoked && !c.throw) {
     let at = null;
-    if (g.cfg.bomb && g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode !== 'fetch') {
+    if (g.cfg.bomb && g.role(e) === 'atk' && g.bomb.state !== 'planted' && goal.mode !== 'fetch' && (ai.noLineups || !g.plan.go)) {
       const s = SITES[g.plan.fakeOn ? g.plan.fake : g.plan.site], d = Math.hypot(s.cx - e.x, s.cy - e.y);
-      if (d > 300 && d < 620 && los(e.x, e.y, s.cx, s.cy)) at = { x: s.cx, y: s.cy, d: d - 60 };
+      if (d > 300 && d < 620 && los(e.x, e.y, s.cx, s.cy)) at = { ang: Math.atan2(s.cy - e.y, s.cx - e.x), power: Math.min(1, Math.max(.35, (d - 60) / 408)) };
     } else if (g.role(e) === 'def' && g.intel && ai.holdSite === g.intel && ai.watch && Math.hypot(goal.x - e.x, goal.y - e.y) < 40) {
       const w = ai.watch, d = Math.hypot(w.x - e.x, w.y - e.y);
-      if (d > 150 && d < 450 && los(e.x, e.y, w.x, w.y)) at = { x: w.x, y: w.y, d };
+      if (d > 150 && d < 560) at = ai.noLineups ? (los(e.x, e.y, w.x, w.y) && d < 450 ? { ang: Math.atan2(w.y - e.y, w.x - e.x), power: Math.min(1, Math.max(.35, d / 408)) } : null) : findThrow(g, e, 'smoke', w.x, w.y, 90);
     }
-    if (at) { ai.smoked = true; c.throw = 'smoke'; c.throwAng = Math.atan2(at.y - e.y, at.x - e.x); c.power = Math.min(1, Math.max(.35, at.d / 408)); }
+    if (at) { ai.smoked = true; c.throw = 'smoke'; c.throwAng = at.ang; c.power = at.power; }
   }
 
   // don't walk into fire to reach a spot: wait at the edge until it burns out
