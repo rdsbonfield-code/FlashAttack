@@ -37,10 +37,12 @@ animations of one skin, plus retries). Get the user's go-ahead with the cost bef
    v3 mode only (redraws the actual character each frame, so the gun stays in his hands). Directions east, south-east,
    south, north-east, north; the left side is mirrored at pack time. Resumable: re-run to continue.
 
-4. **Finish** - `python3 tools/pixellab/skin_finish.py <skin>`
+4. **Finish** - `python3 tools/pixellab/skin_finish.py <skin> && python3 tools/pixellab/skin_clean.py <skin>`
    Character -> the game palette (team parts become the magenta team key the game paints red / blue); lime -> the gun's
    body ramp, magenta -> its accent ramp (`guns.json`), so every gun matches its icon from every angle; gun masks written
    alongside for gun skins and the firing flash.
+   `skin_clean.py` then strips the stray bits PixelLab leaves around frames (smoke trails, shells, 'bullets', hooks off
+   the back in the firing clips; magenta specks that would show as red / blue blobs). The game draws its own muzzle flash.
 
 5. **QA** - `python3 tools/pixellab/skin_preview.py <skin>` and
    `python3 tools/pixellab/skin_lint_build.py <skin> && node tools/pixellab/skin_lint.mjs <skin>`
