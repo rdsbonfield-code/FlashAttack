@@ -15,7 +15,8 @@ export const CATS = [
   { id: 'fx',   name: 'KILL FX' },
 ];
 
-const STYLE = { tiger: 'Tiger', bubble: 'Bubblegum', royal: 'Royal', gold: 'Gilded', carbon: 'Carbon', digital: 'Digital', neon: 'Toxic', rainbow: 'Prism', camo: 'Woodland', candy: 'Candy', lava: 'Magma', ice: 'Glacier' };
+const STYLE = { tiger: 'Tiger', bubble: 'Bubblegum', royal: 'Royal', gold: 'Gilded', carbon: 'Carbon', digital: 'Digital', neon: 'Toxic', rainbow: 'Prism', camo: 'Woodland', candy: 'Candy', lava: 'Magma', ice: 'Glacier',
+  sakura: 'Sakura', zebra: 'Zebra', hazard: 'Hazard', dragon: 'Dragonscale', galaxy: 'Galaxy', circuit: 'Circuit', chrome: 'Chrome', sunset: 'Sunset', arctic: 'Arctic', ocean: 'Ocean' };
 const GUN = { pip: 'Pip', whisper: 'Whisper', buzzer: 'Buzzer', thumper: 'Thumper', triad: 'Triad', lancer: 'Lancer', hammer: 'Hammer', longshot: 'Longshot' };
 // key = what the renderer draws for this item
 const I = (cat, key, name, rarity, price) => ({ id: `${cat}_${key}`, cat, key, name, rarity, price });
@@ -33,6 +34,10 @@ export const CATALOG = [
     ['lancer', 'camo', 'common', 300], ['lancer', 'tiger', 'rare', 600], ['lancer', 'neon', 'epic', 1200], ['lancer', 'rainbow', 'legendary', 2400],
     ['hammer', 'carbon', 'common', 300], ['hammer', 'royal', 'rare', 600], ['hammer', 'lava', 'epic', 1200], ['hammer', 'gold', 'legendary', 2400],
     ['longshot', 'ice', 'common', 300], ['longshot', 'digital', 'rare', 650], ['longshot', 'royal', 'epic', 1300], ['longshot', 'rainbow', 'legendary', 2600],
+    // second wave
+    ['pip', 'sakura', 'rare', 500], ['whisper', 'zebra', 'common', 250], ['buzzer', 'hazard', 'common', 250], ['thumper', 'dragon', 'epic', 1100],
+    ['triad', 'galaxy', 'legendary', 2300], ['lancer', 'circuit', 'epic', 1200], ['lancer', 'chrome', 'legendary', 2500], ['hammer', 'sunset', 'epic', 1200],
+    ['longshot', 'arctic', 'rare', 650], ['longshot', 'ocean', 'rare', 650],
   ].map(([w, k, r, p]) => ({ id: `gun_${w}_${k}`, cat: 'gun', key: k, weapon: w, name: `${STYLE[k]} ${GUN[w]}`, rarity: r, price: p })),
 
   I('fx', 'pop', 'Pop', 'common', 0),
@@ -41,6 +46,12 @@ export const CATALOG = [
   I('fx', 'hearts', 'Heartbreaker', 'rare', 600),
   I('fx', 'pixels', 'Glitch', 'epic', 1200),
   I('fx', 'fireworks', 'Fireworks', 'legendary', 2400),
+  I('fx', 'coins', 'Cash Out', 'rare', 700),
+  I('fx', 'frost', 'Deep Freeze', 'rare', 700),
+  I('fx', 'nova', 'Shockwave', 'epic', 1200),
+  I('fx', 'ghost', 'Ghosted', 'epic', 1300),
+  I('fx', 'skull', 'Skull Pop', 'epic', 1300),
+  I('fx', 'vortex', 'Black Hole', 'legendary', 2600),
 
   // earned, not bought: reward track and weapon mastery
   { ...I('fx', 'lightning', 'Lightning', 'legendary', 0), unlock: 'Reward track tier 20' },
