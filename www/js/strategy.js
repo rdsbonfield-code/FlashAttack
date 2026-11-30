@@ -51,8 +51,9 @@ export const DEF_SLOTS = {
 // with a plan that already sends people mid (MID LURK, RUSH MID, MID → A/B) or a rush.
 export const MID_TOGGLE = { id: 'mid', name: 'MID PLAYER', desc: 'One player takes mid' };
 export const midApplies = (role, tac) => role === 'atk' ? ['pushA', 'pushB', 'split', 'fake'].includes(tac) : !['mid', 'rushMid'].includes(tac);
-// a bot-only team turns it on now and then
-export const autoMid = (role, tac) => midApplies(role, tac) && random() < (role === 'atk' ? .3 : .25);;
+// a bot-only team turns it on now and then (rarely on defence: in bot matches a guard in mid left a site thin,
+// raising attacker wins 5-15 points, so it's mostly a human's call)
+export const autoMid = (role, tac) => midApplies(role, tac) && random() < (role === 'atk' ? .3 : .1);;
 
 export function teamCash(g, team) {
   const es = g.ents.filter(e => e.team === team);
