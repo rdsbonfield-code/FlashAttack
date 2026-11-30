@@ -2,7 +2,8 @@
 // Headless bot-vs-bot match runner. Plays full matches with every player driven by the bot brain and prints
 // balance / behaviour metrics (see docs/AI_PLAN.md 3.4). Does not touch www/.
 //   node tools/sim.mjs --matches 20 --seed 1 --map all [--mode classic] [--maxRounds N] [--json] [--oddsK x] [--calOnly]
-import { Game } from '../www/js/game.js';
+import { Game, CRATE_H, tileAt, los } from '../www/js/game.js';
+import { TILE } from '../www/js/config.js';
 import { MAPS } from '../www/js/maps.js';
 import { MODES } from '../www/js/modes.js';
 import { resetBot } from '../www/js/ai.js';
@@ -30,6 +31,7 @@ const merge = (a, b) => { for (const k in b) a[k] = (a[k] || 0) + b[k]; return a
 // Play one match, adding to bag c. Returns { ticks, wallMs, rounds, over }.
 function playMatch(c, seed, mapDef, atkFirst) {
   let g = null, goT = 0, rounds = 0, planted = false, recent = [];
+  let curWb = false; // true while hurt() runs for a bullet that had already punched through wood
   // per-round tactic / intel tracking, filled by sampleRound() (polls g.intel / g.intelSoft; no hooks into the game)
   let rs = null;
   let calBuf = null; // winChance samples for the live round, resolved at roundend
@@ -85,7 +87,9 @@ function playMatch(c, seed, mapDef, atkFirst) {
           break;
         }
         if (by === e || by.team === e.team) break; // suicide / team kill
-        inc(c, 'kills'); inc(c, 'kw.' + wid); inc(c, 'kp.' + (by.persona || '?'));
+        inc(c, 'kills'); inc(c, 'kw.' + wid);
+        if (wid === 'frag') inc(c, 'u.frag.kills'); else if (wid === 'molly') inc(c, 'u.molly.kills');
+        if (curWb) inc(c, 'u.wbKills'); // killing bullet had passed through wood (see the hurt wrapper) inc(c, 'kp.' + (by.persona || '?'));
         // trade: if the victim had just killed someone, that earlier kill got traded
         const prev = recent.find(r => r.by === e && g.time - r.t <= 3 && !r.traded);
         if (prev) { prev.traded = true; inc(c, 'trades'); }
@@ -119,8 +123,64 @@ function playMatch(c, seed, mapDef, atkFirst) {
   };
   g = new Game(emit, { seed });
   // Flash accounting: wrap flashBang to learn the thrower and the real blind durations (the event has neither)
+  // Utility accounting (read-only wrappers on the instance; none of them calls random() or changes state):
+  //  - throwNade: tag the freshly pushed grenade with its throw point and the thrower's side
+  //  - per-tick scan (main loop): mark grenades that were airborne (z >= CRATE_H) inside a crate tile
+  //  - flashBang/ignite/popSmoke/fragBoom: at the pop, count it, and test los(throw point -> pop point)
+  //  - hurt: real damage = hp lost, split by wid (frag / molly) into enemy / teammate; bullet kills are linked to
+  //    wallbangs by finding, inside hurt, the bullet that is hitting (same owner + wid, within the hit radius);
+  //    bullets are only removed after hurt returns so it is still in g.bullets; its b.wb flag is set when it
+  //    went through wood. curWb carries that to the 'kill' event, which is emitted from inside hurt.
+  const origThrow = g.throwNade.bind(g);
+  g.throwNade = (e, type, power, ang) => {
+    origThrow(e, type, power, ang);
+    const n = g.nades[g.nades.length - 1];
+    if (n && n.owner === e) { n._m = { sx: e.x, sy: e.y, over: false }; inc(c, 'u.' + type + '.thrown.' + g.role(e)); }
+  };
+  const onPop = n => { // counted at the pop so every denominator below is "grenades that went off"
+    const m = n._m; if (!m) return;
+    inc(c, 'u.' + n.type + '.pop'); inc(c, 'u.popAll');
+    if (!los(m.sx, m.sy, n.x, n.y)) { inc(c, 'u.blind'); inc(c, 'u.' + n.type + '.blind'); }
+    if (m.over) { inc(c, 'u.over'); inc(c, 'u.' + n.type + '.over'); }
+  };
+  const origHurt = g.hurt.bind(g);
+  g.hurt = (e, dmg, by, wid, kx, ky, crit) => {
+    const hp0 = e.alive ? Math.max(0, e.hp) : 0;
+    let b = null;
+    if (by) for (const o of g.bullets) if (o.owner === by && o.wid === wid && Math.hypot(o.x - e.x, o.y - e.y) < e.r + 5) { b = o; break; }
+    curWb = !!(b && b.wb);
+    origHurt(e, dmg, by, wid, kx, ky, crit);
+    curWb = false;
+    if (by && by !== e && (wid === 'frag' || wid === 'molly')) inc(c, 'u.' + wid + (by.team === e.team ? '.teamDmg' : '.enemyDmg'), hp0 - Math.max(0, e.hp));
+  };
+  const origFrag = g.fragBoom.bind(g);
+  g.fragBoom = n => { onPop(n); origFrag(n); };
+  const origIgnite = g.ignite.bind(g);
+  g.ignite = n => { onPop(n); const k = g.fires.length; origIgnite(n); if (g.fires.length === k) inc(c, 'u.molly.fizzled'); };
+  const origSmoke = g.popSmoke.bind(g);
+  g.popSmoke = n => { onPop(n); origSmoke(n); const s = g.smokes[g.smokes.length - 1]; if (s) s._m = { blocked: false }; };
+  const sampleSmokes = () => { // every 0.5 s: which smokes cut a plain-los attacker<->guard sightline within 1000 units
+    if (!g.smokes.length) return;
+    const atk = g.ents.filter(e => e.alive && g.role(e) === 'atk'), def = g.ents.filter(e => e.alive && g.role(e) === 'def');
+    for (const s of g.smokes) {
+      if (!s._m) continue;
+      const r = g.smokeR(s) * .85;
+      for (const a of atk) for (const d of def) {
+        const dx = d.x - a.x, dy = d.y - a.y, L = Math.hypot(dx, dy);
+        if (L > 1000 || L <= 70 || !los(a.x, a.y, d.x, d.y) || g.canSee(a.x, a.y, d.x, d.y)) continue;
+        const t = Math.max(0, Math.min(1, ((s.x - a.x) * dx + (s.y - a.y) * dy) / (L * L)));
+        if (Math.hypot(a.x + dx * t - s.x, a.y + dy * t - s.y) >= r) continue; // blocked by another smoke / a vent, not this one
+        inc(c, 'u.smoke.pairSecs', .5);
+        if (!s._m.blocked) { s._m.blocked = true; inc(c, 'u.smoke.blocked'); }
+      }
+    }
+  };
+  const scanOverCrates = () => {
+    for (const n of g.nades) if (n._m && !n._m.over && n.z >= CRATE_H && tileAt(Math.floor(n.x / TILE), Math.floor(n.y / TILE)) === 'c') n._m.over = true;
+  };
   const origFlash = g.flashBang.bind(g);
   g.flashBang = n => {
+    onPop(n);
     const before = new Map(g.ents.map(e => [e, e.blindT]));
     origFlash(n);
     for (const e of g.ents) {
@@ -138,6 +198,8 @@ function playMatch(c, seed, mapDef, atkFirst) {
   const t0 = process.hrtime.bigint();
   while (!g.over && g.tick < MAXTICKS && !(MAXR && rounds >= MAXR)) {
     g.update(TICK);
+    scanOverCrates();
+    if (g.tick % 30 === 0) sampleSmokes();
     if (rs && g.tick % 15 === 0) sampleRound(); // every 0.25 s of game time
     if (calBuf && g.phase === 'live' && g.tick % 60 === 0) calBuf.push({ p: winChance(g, g.atkTeam), post: planted }); // every 1 s; read-only
   }
@@ -164,6 +226,20 @@ const total = Object.values(perMap).reduce(merge, newBag());
 const pct = (a, b) => b ? +(100 * (a || 0) / b).toFixed(1) : null;
 const per = (a, b) => b ? +((a || 0) / b).toFixed(2) : null;
 const sub = (c, pre) => Object.fromEntries(Object.keys(c).filter(k => k.startsWith(pre)).map(k => [k.slice(pre.length), c[k]]).sort((a, b) => b[1] - a[1]));
+function utilReport(c) {
+  const R = c.rounds || 0, u = k => c['u.' + k] || 0, out = { thrownPerRound: {}, blindThrowPct: pct(u('blind'), u('popAll')), overCrates: u('over'), overCratesPctOfPopped: pct(u('over'), u('popAll')), wallbangKills: u('wbKills'), wallbangKillPct: pct(u('wbKills'), c.kills) };
+  for (const t of ['flash', 'frag', 'molly', 'smoke']) {
+    const a = u(t + '.thrown.atk'), d = u(t + '.thrown.def');
+    out.thrownPerRound[t] = { atk: per(a, R), def: per(d, R), total: per(a + d, R), n: a + d };
+    out[t + 'BlindThrowPct'] = pct(u(t + '.blind'), u(t + '.pop'));
+    out[t + 'OverCrates'] = u(t + '.over');
+  }
+  out.frag = { popped: u('frag.pop'), enemyDmgAvg: per(u('frag.enemyDmg'), u('frag.pop')), teamDmgAvg: per(u('frag.teamDmg'), u('frag.pop')), kills: u('frag.kills'), killsPerFrag: per(u('frag.kills'), u('frag.pop')) };
+  out.molly = { popped: u('molly.pop'), fizzled: u('molly.fizzled'), enemyDmgAvg: per(u('molly.enemyDmg'), u('molly.pop')), teamDmgAvg: per(u('molly.teamDmg'), u('molly.pop')), kills: u('molly.kills') };
+  out.flash = { popped: u('flash.pop'), enemyBlindsPerFlash: per(c['flash.enemy'], u('flash.pop')), teamBlindsPerFlash: per(c['flash.team'], u('flash.pop')), selfBlindsPerFlash: per(c['flash.self'], u('flash.pop')) };
+  out.smoke = { popped: u('smoke.pop'), blockedPct: pct(u('smoke.blocked'), u('smoke.pop')), avgBlockedPairSecs: per(u('smoke.pairSecs'), u('smoke.pop')) };
+  return out;
+}
 function report(c) {
   const win = sub(c, 'win.'), R = c.rounds || 0;
   return {
@@ -187,6 +263,7 @@ function report(c) {
     fake: { rounds: c.fakeRounds || 0, bitPct: pct(c.fakeBit, c.fakeRounds), atkWinPctBit: pct(c.fakeBitW, c.fakeBit), atkWinPctNoBit: pct(c.fakeNoBitW, c.fakeNoBit), atkWinPct: pct(c.fakeW, c.fakeRounds) },
     guardsAtPlant: { nearSite900: per(c.plantGuardsNear, c.plantN), alive: per(c.plantGuardsAlive, c.plantN) },
     intelFlipsPerRound: per(c.flips, R),
+    utility: utilReport(c),
     killsByWeapon: sub(c, 'kw.'), killsByPersona: sub(c, 'kp.'),
   };
 }
@@ -241,6 +318,16 @@ row('go->1st firm call (s)', r => r.secsGoToFirstFirm); row('go->1st soft call (
 row('fake rounds', r => r.fake.rounds); row('  fake bit %', r => r.fake.bitPct); row('  atk win % | bit', r => r.fake.atkWinPctBit); row('  atk win % | no bit', r => r.fake.atkWinPctNoBit);
 row('guards near site @plant', r => r.guardsAtPlant.nearSite900); row('guards alive @plant', r => r.guardsAtPlant.alive);
 row('intel flips /rnd', r => r.intelFlipsPerRound);
+console.log('\nutility');
+for (const t of ['flash', 'frag', 'molly', 'smoke']) for (const s of ['atk', 'def']) row('  ' + t + ' thrown/rnd ' + s, r => r.utility.thrownPerRound[t][s]);
+row('  frag dmg enemy /frag', r => r.utility.frag.enemyDmgAvg); row('  frag dmg team /frag', r => r.utility.frag.teamDmgAvg); row('  frag kills (total)', r => r.utility.frag.kills);
+row('  molly dmg enemy /molly', r => r.utility.molly.enemyDmgAvg); row('  molly dmg team /molly', r => r.utility.molly.teamDmgAvg); row('  molly kills (total)', r => r.utility.molly.kills);
+row('  flash enemy >1s /flash', r => r.utility.flash.enemyBlindsPerFlash); row('  flash team >1s /flash', r => r.utility.flash.teamBlindsPerFlash); row('  flash self >1s /flash', r => r.utility.flash.selfBlindsPerFlash);
+row('  smoke blocked a sight %', r => r.utility.smoke.blockedPct); row('  smoke pair-secs /smoke', r => r.utility.smoke.avgBlockedPairSecs);
+row('  thrown blind (no los) %', r => r.utility.blindThrowPct);
+for (const t of ['flash', 'frag', 'molly', 'smoke']) row('    blind % ' + t, r => r.utility[t + 'BlindThrowPct']);
+row('  over crates (count)', r => r.utility.overCrates); row('  over crates % popped', r => r.utility.overCratesPctOfPopped);
+row('  wallbang kills', r => r.utility.wallbangKills); row('  wallbang kills % kills', r => r.utility.wallbangKillPct);
 console.log('\nflash blinds >1s (totals)   ' + names.map((n, i) => `${n}: ${kv(reps[i].flashBlinds)}`).join(' | '));
 console.log('eco calls (team-rounds)     ' + kv(out.overall.eco));
 console.log('kills by weapon             ' + kv(out.overall.killsByWeapon));
