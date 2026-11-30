@@ -114,13 +114,14 @@ for sk in sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []:
     if 'base' in parts: pack['skins'][sk] = {'parts': parts}
 
 # ---- items: trimmed single sprites
-ITEMS = {'gun_pip': 'gun_pip_1', 'gun_whisper': 'gun_whisper_0', 'gun_buzzer': 'gun_buzzer_1', 'gun_thumper': 'gun_thumper_1',
-         'gun_triad': 'gun_triad_1', 'gun_lancer': 'gun_lancer_1', 'gun_hammer': 'gun_hammer_1', 'gun_longshot': 'gun_longshot_1',
+# guns: the hand-drawn workbench icons (side view, pointing right, one shared pixel size)
+ITEMS = {'gun_pip': 'icon_pip', 'gun_whisper': 'icon_whisper', 'gun_buzzer': 'icon_buzzer', 'gun_thumper': 'icon_thumper',
+         'gun_triad': 'icon_triad', 'gun_lancer': 'icon_lancer', 'gun_hammer': 'icon_hammer', 'gun_longshot': 'icon_longshot',
          'nade_frag': 'nade_frag_0', 'nade_flash': 'nade_flash_0', 'nade_molly': 'nade_molly_0', 'nade_smoke': 'nade_smoke_0',
          'charge': 'charge_0', 'planks': 'planks_0', 'vent': 'vent_0', 'door': 'door_soft0',
          'crate_dustbowl': 'crate_dustbowl_soft0', 'crate_frostbite': 'crate_frostbite_soft0', 'crate_ruins': 'crate_ruins_soft0',
          'crate_docks': 'crate_docks_soft0', 'crate_foundry': 'crate_foundry_soft1'}
-FLIP = {'gun_triad', 'gun_lancer'}
+FLIP = set()  # every icon is drawn pointing right
 sheet = []; x = 0
 for k, f in ITEMS.items():
     im = trim(Image.open(os.path.join(SRC, 'img', f + '.png')).convert('RGBA'))
