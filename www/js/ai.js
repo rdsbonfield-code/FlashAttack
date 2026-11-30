@@ -372,7 +372,7 @@ function pickGoal(g, e) {
     }
   }
   // grab a better gun first, unless carrying the charge or racing a planted one
-  if (!ai.target && b.carrier !== e && !(b.state === 'planted' && (role === 'def' || b.t < 15))) {
+  if (!ai.target && b.carrier !== e && !(role === 'atk' && g.plan && g.plan.rush) && !(b.state === 'planted' && (role === 'def' || b.t < 15))) { // (no detours on a GO)
     const loot = lootFor(g, e);
     if (loot) return { x: loot.x, y: loot.y, mode: 'loot' };
   }
@@ -411,6 +411,12 @@ function pickGoal(g, e) {
     if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && !pushCall && g.ents.some(o => o !== e && o.alive && o.team === e.team) && SITES[P.site === 'A' ? 'B' : 'A'] && g.cfg.roundTime - g.timer < 40) {
       const other = P.site === 'A' ? 'B' : 'A', st = stageSpots(other);
       if (st.length) { const s = holdSpotFor(g, e, 'lurk' + other, st); return { x: s.x, y: s.y, mode: 'lurk' }; }
+    }
+    // GO GO GO: everyone runs straight onto the site (a spot each), no waiting, no lurking
+    if (P.rush && c !== e && SITES[P.site]) {
+      const site = SITES[P.site];
+      if (!ai.rushSpot || ai.rushSite !== site.id) { const t = pick(site.tiles); ai.rushSpot = { x: (t.x + .5) * TILE, y: (t.y + .5) * TILE }; ai.rushSite = site.id; }
+      return { x: ai.rushSpot.x, y: ai.rushSpot.y, mode: 'rush' };
     }
     const splitSite = P.tac === 'split' && ai.group && ai.group !== P.site && c !== e && SITES[ai.group] ? ai.group : null;
     const site = SITES[splitSite || g.plan.site];
@@ -603,7 +609,7 @@ function think(g, e, dt) {
 
   // no target: chase a fresh sighting unless the objective comes first
   let gx = goal.x, gy = goal.y;
-  const objective = goal.mode === 'plant' || goal.mode === 'defuse' || goal.mode === 'fetch' || goal.mode === 'save' || goal.mode === 'follow';
+  const objective = goal.mode === 'plant' || goal.mode === 'defuse' || goal.mode === 'fetch' || goal.mode === 'save' || goal.mode === 'follow' || goal.mode === 'rush';
   if (!objective && ai.lastSeenT > 0 && ai.lastSeen) {
     // only chase a sighting that doesn't drag the bot away from its job
     const fromGoal = Math.hypot(ai.lastSeen.x - goal.x, ai.lastSeen.y - goal.y);

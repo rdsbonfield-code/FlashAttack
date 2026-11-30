@@ -1079,7 +1079,7 @@ export class Game {
 
   // quick commands from the ping wheel: 'go', 'wait', 'onme', 'save'
   order(e, type) {
-    if (!e.alive || this.phase === 'vote' || this.phase === 'buy') return false;
+    if (!e.alive || this.phase === 'vote') return false; // (calls made while buying count too)
     const team = e.team, atk = this.role(e) === 'atk', bots = this.ents.filter(o => o.alive && o.ai && o.team === team);
     this.orderFx = { e, type, t: 2.2 };
     this.orders[team] = null;
@@ -1087,10 +1087,11 @@ export class Game {
     if (type === 'wait') {
       this.orders[team] = { type, until: this.time + 15, by: e };
       for (const o of bots) o.ai.waitAt = { x: o.x, y: o.y };
+      if (this.plan) this.plan.rush = false; // WAIT calls off a rush too
     } else if (type === 'onme') this.orders[team] = { type, until: this.time + 18, by: e };
     else if (type === 'save') this.orders[team] = { type, until: this.time + 999, by: e };
     else if (type === 'go') {
-      if (atk && this.plan) { this.plan.fakeOn = false; this.plan.go = true; } // stop faking / splitting: everyone hits the site now
+      if (atk && this.plan) { this.plan.fakeOn = false; this.plan.go = true; this.plan.rush = true; for (const o of bots) o.ai.group = null; } // GO GO GO: drop the fake / split / waiting and rush the site now
       if (!atk && this.bomb.state === 'planted') this.retake = true;
     }
     const ack = this.mate(e); if (ack && e.isPlayer) this.say(ack, type, {}, { force: true });
