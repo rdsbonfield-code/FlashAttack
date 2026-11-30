@@ -81,18 +81,21 @@ export class Input {
       e.preventDefault(); if (this.nade) return;
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ }
       const r = el.getBoundingClientRect();
-      this.nade = { type, id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dx: 0, dy: 0, t0: performance.now(), moved: 0 };
+      this.nade = { type, el, id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dx: 0, dy: 0, t0: performance.now(), moved: 0, over: false };
     });
     el.addEventListener('pointermove', e => {
       const n = this.nade; if (!n || n.id !== e.pointerId) return;
       let dx = (e.clientX - n.sx) / R(), dy = (e.clientY - n.sy) / R(); const l = Math.hypot(dx, dy);
       if (l > 1) { dx /= l; dy /= l; }
       n.dx = dx; n.dy = dy; n.moved = Math.max(n.moved, l);
+      // dragged out to aim and then back over the button: the throw is cancelled if you let go here
+      const r = el.getBoundingClientRect(), m = 12, over = e.clientX > r.left - m && e.clientX < r.right + m && e.clientY > r.top - m && e.clientY < r.bottom + m;
+      n.over = n.moved >= DEAD * 1.5 && over; el.classList.toggle('cancel', n.over);
     });
     const release = e => {
       const n = this.nade; if (!n || n.id !== e.pointerId) return;
-      this.nade = null;
-      if (e.type === 'pointercancel') return;
+      this.nade = null; el.classList.remove('cancel');
+      if (e.type === 'pointercancel' || n.over) return; // let go back on the button: cancelled
       const l = Math.hypot(n.dx, n.dy);
       if (n.moved < DEAD) this.nadeThrow = { type, ang: null, power: TAP_POWER, t: .6 };
       else if (l >= DEAD) this.nadeThrow = { type, ang: Math.atan2(n.dy, n.dx), power: dragPower(l), t: .6 };
@@ -104,7 +107,7 @@ export class Input {
 
   // What the held grenade button would do right now (for the aim preview)
   nadePreview(player) {
-    const n = this.nade; if (!n) return null;
+    const n = this.nade; if (!n || n.over) return null;
     const l = Math.hypot(n.dx, n.dy);
     if (n.moved < DEAD) return { type: n.type, ang: player.ang, power: TAP_POWER };
     if (l < DEAD) return null;

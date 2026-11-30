@@ -35,7 +35,7 @@ export const TUTORIAL = [
     on: (type, e, g, d) => { if (type === 'shot' && e.e === g.player && g.input.tap) d.taps++; },
     done: (g, d) => d.taps >= 2 },
 
-  { title: 'GRENADES', text: 'Tap FRAG to throw it ahead of you, or press, drag and release to aim it. Hit the target.', keys: 'Keyboard: G', hint: 'b-frag',
+  { title: 'GRENADES', text: 'Tap FRAG to throw it ahead of you, or press, drag and release to aim it (drag back onto the button and let go to cancel). Hit the target.', keys: 'Keyboard: G', hint: 'b-frag',
     setup: (g, d) => { const p = g.player; p.frag = Math.max(p.frag, 1); const s = freeSpot(g, 200, 330); d.t = g.spawnDummy(s.x, s.y); },
     on: (type, e, g, d) => { if (type === 'throw' && e.e === g.player) d.thrown = true; },
     done: (g, d) => d.thrown && g.nades.length === 0 },

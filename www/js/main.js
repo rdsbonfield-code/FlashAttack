@@ -107,7 +107,7 @@ const SURFACE_OF = { dustbowl: 'sand', frostbite: 'snow', ruins: 'grass' };
 function vol(x, y) { const v = viewer || R.cam; return Math.max(0, 1 - Math.hypot(x - v.x, y - v.y) / 1500); }
 const buzz = ms => { if (!S.vibrate) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* unsupported */ } };
 let killcam = null;
-let scopeT = 0; const SCOPE_ZOOM = .74; // Longshot hold-to-scope: how far the camera eases out
+let scopeT = 0, scopeAim = 0; const SCOPE_ZOOM = .74; // Longshot hold-to-scope: how far the camera eases out
 // dead: watch a living teammate, with their fog of war (no free camera, no auto director); cycle with ◀ ▶ / arrow keys
 let watchId = null;
 function watchMate(step) {
@@ -1200,9 +1200,14 @@ function frame(now) {
     const scr = { x: R.W / 2 + (p.x - R.cam.x) * R.scale, y: R.H / 2 + (p.y - R.cam.y) * R.scale, scale: R.scale };
     const c = input.frame(p, scr, dt, near);
     if (buyOpen) { c.fire = false; c.tap = false; c.throw = null; }
-    // Longshot: holding fire (not a tap) eases the camera out so you can see down long sightlines
-    scopeT = c.fire && p.alive ? scopeT + dt : 0;
-    ui.camZoom = p.alive && p.slots[p.cur] && p.slots[p.cur].id === 'longshot' && scopeT > .25 ? SCOPE_ZOOM : null;
+    // Longshot: hold fire to scope (the camera eases out, nothing fires), let go to take the shot along the aim
+    // you were holding; the zoom ends with the shot. A quick tap is just a shot.
+    const scoped = p.alive && p.slots[p.cur] && p.slots[p.cur].id === 'longshot';
+    if (scoped && c.tap && !c.fire) scopeT = 0;                                       // a quick tap: the game fires it as it is
+    else if (scoped && c.fire) { scopeT += dt; scopeAim = c.aimAng; c.fire = false; c.tap = false; }
+    else if (scoped && scopeT > 0) { c.fire = true; c.tap = false; c.aimAng = scopeAim; scopeT = 0; }
+    else scopeT = 0;
+    ui.camZoom = scoped && scopeT > .25 ? SCOPE_ZOOM : null;
     // (the command is submitted per tick below)
     // aim + throw previews for touch play
     ui.touch = input.touchMode || coarse;
