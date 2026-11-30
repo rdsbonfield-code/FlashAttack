@@ -27,7 +27,8 @@ export const TACTICS = {
   ],
 };
 
-// Guard positions per tactic. First slot is the human's suggested spot.
+// Guard positions per tactic. Each round they're handed out by distance (Game.applyDefense): whoever is
+// nearest a site gets that site's spots, humans included.
 // 'A'/'B' anchor a site, a trailing '*' rotates when the attack is called elsewhere,
 // 'M' lurks forward in mid, 'F' roams near spawn and rotates on the first call.
 export const DEF_SLOTS = {
@@ -141,7 +142,7 @@ export function playerHint(g, e) {
   if (g.role(e) === 'atk') {
     const P = g.plan;
     if (p.tac === 'fake') return `Everyone shows at ${P.fake} first, then hits ${P.site}`;
-    if (p.tac === 'split') return `Half the team hits each site · charge goes to ${P.site}`;
+    if (p.tac === 'split') { const mine = g.playerGroup; return mine ? `Split: your half hits ${mine}` + (mine === P.site ? ' with the charge' : ` · charge goes to ${P.site}`) : `Half the team hits each site · charge goes to ${P.site}`; }
     return `Whole team pushes ${P.site}`;
   }
   const s = g.playerSpot || 'A';

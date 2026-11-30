@@ -2,7 +2,7 @@
 import { random, getRng, setRng, newSeed } from './rng.js';
 import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
 import { MAPS } from './maps.js';
-import { botThink, resetBot, hear, onArrive } from './ai.js';
+import { botThink, resetBot, hear, onArrive, findPath } from './ai.js';
 import { resetKnow, stepKnow, share, forget, track, STEP_HEAR } from './knowledge.js';
 import { winChance } from './odds.js';
 import { DEF_SLOTS, recommendEco, enemyEco, autoTactic, tally } from './strategy.js';
@@ -349,7 +349,7 @@ export class Game {
     const carrier = pick(atk);
     this.bomb = { state: 'carried', x: 0, y: 0, t: 0, carrier, site: null };
     this.plan = { site: SITES.A ? 'A' : 'B', tac: null };
-    this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null;
+    this.teamPlan = [null, null]; this.votes = [new Map(), new Map()]; this.playerSpot = null; this.playerGroup = null;
     for (const e of this.ents) if (!e.isPlayer || e.selfDrive) resetBot(this, e);
     this.phase = 'vote'; this.timer = RULES.voteTime;
     this.modeRound();
@@ -409,22 +409,62 @@ export class Game {
     if (tac === 'pushA' || tac === 'pushB') P.site = tac.slice(-1);
     if (tac === 'fake') { P.fake = P.site === 'A' ? 'B' : 'A'; P.fakeOn = true; }
     if (tac === 'split') {
-      // alternate bots between the sites; a human counts as part of the charge group
-      const other = P.site === 'A' ? 'B' : 'A', human = this.ents.some(o => o.isPlayer && o.team === team) ? 1 : 0;
-      shuffle(this.ents.filter(e => e.team === team && !e.isPlayer)).forEach((e, i) => { e.ai.group = (i + human) % 2 ? other : P.site; });
+      // half the team to each site (the charge site gets the odd one): whoever is nearer to a site goes to it,
+      // humans included, and the charge carrier always goes with the charge
+      const other = P.site === 'A' ? 'B' : 'A', es = this.ents.filter(e => e.team === team && e.alive);
+      const jobs = es.map((_, i) => i % 2 ? other : P.site);
+      const carrier = this.bomb.carrier;
+      const pick = this.assignJobs(es, jobs, (e, site) => this.siteDist(e, site) + (e === carrier && site !== P.site ? 1e4 : 0));
+      for (const [e, site] of pick) if (e.ai && !e.isPlayer) e.ai.group = site;
+      const me = es.find(e => e.isPlayer); this.playerGroup = me ? pick.get(me) : null;
     }
   }
+  // Walking distance in tiles from where a player stands now to a site (a straight-line guess if there's no path)
+  siteDist(e, siteId) {
+    const s = SITES[siteId]; if (!s) return 1e3;
+    const path = findPath(Math.floor(e.x / TILE), Math.floor(e.y / TILE), Math.floor(s.cx / TILE), Math.floor(s.cy / TILE));
+    return path.length || Math.hypot(s.cx - e.x, s.cy - e.y) / TILE * 1.45;
+  }
+  // Hand out jobs (one each) to players so the total cost is as low as possible. cost(e, job) is mostly walking
+  // distance, so whoever is nearest a site gets sent there. Teams are at most 4, so every assignment is tried.
+  assignJobs(players, jobs, cost) {
+    const n = players.length, used = new Array(jobs.length).fill(false), cur = [];
+    const c = players.map(e => jobs.map(j => cost(e, j)));
+    let best = null, bc = Infinity;
+    const go = (i, sum) => {
+      if (sum >= bc) return;
+      if (i === n) { bc = sum; best = cur.slice(); return; }
+      for (let k = 0; k < jobs.length; k++) {
+        if (used[k]) continue;
+        used[k] = true; cur[i] = k; go(i + 1, sum + c[i][k]); used[k] = false;
+      }
+    };
+    go(0, 0);
+    const out = new Map();
+    if (best) players.forEach((e, i) => out.set(e, jobs[best[i]]));
+    return out;
+  }
+  // Guards' spots for the chosen setup (DEF_SLOTS): the players nearest each site get that site's spots, humans
+  // included (a 2-2 split sends the two nearest A to A and the other two to B; a 3-1 stack sends whoever is
+  // relatively nearest the lone site there). The mid and roaming spots go to whoever's left. Play styles only break
+  // near-ties: anchors and snipers would rather hold than rotate, and so would a human.
   applyDefense(team, tac) {
-    const slots = DEF_SLOTS[tac].slice();
-    if (this.ents.some(o => o.isPlayer && o.team === team)) this.playerSpot = slots.shift();
-    const order = { anchor: 0, sniper: 1, support: 2, entry: 3, lurker: 4 };
+    const slots = DEF_SLOTS[tac].slice(), es = this.ents.filter(e => e.team === team && e.alive);
     const fixed = s => !s.endsWith('*') && s !== 'M' && s !== 'F';
-    slots.sort((a, b) => fixed(b) - fixed(a));
-    shuffle(this.ents.filter(e => e.team === team && !e.isPlayer)).sort((a, b) => (order[a.persona] ?? 2) - (order[b.persona] ?? 2)).forEach((e, i) => {
-      const s = slots[i % slots.length], ai = e.ai;
+    const dist = new Map(es.map(e => [e, { A: this.siteDist(e, 'A'), B: this.siteDist(e, 'B') }]));
+    const cost = (e, s) => {
+      const walk = s[0] === 'A' || s[0] === 'B' ? dist.get(e)[s[0]] : 0;
+      const holder = e.isPlayer || e.persona === 'anchor' || e.persona === 'sniper';
+      return walk + (holder && !fixed(s) ? .02 : 0) + (e.persona === 'lurker' && fixed(s) ? .01 : 0);
+    };
+    const pick = this.assignJobs(es, slots, cost);
+    for (const [e, s] of pick) {
+      e.defSpot = s;
+      if (e.isPlayer) { if (e === this.player || this.playerSpot == null) this.playerSpot = s; continue; }
+      const ai = e.ai;
       ai.site = s[0] === 'A' || s[0] === 'B' ? s[0] : null;
       ai.rot = s.endsWith('*'); ai.float = s === 'F'; ai.mid = s === 'M';
-    });
+    }
   }
 
   // round start: the charge carrier, lurkers and anchors say what they're up to
