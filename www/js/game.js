@@ -455,7 +455,7 @@ export class Game {
     const dist = new Map(es.map(e => [e, { A: this.siteDist(e, 'A'), B: this.siteDist(e, 'B') }]));
     const cost = (e, s) => {
       const walk = s[0] === 'A' || s[0] === 'B' ? dist.get(e)[s[0]] : 0;
-      if (e.persona === 'anchor' && !e.isPlayer && !fixed(s) && slots.some(fixed)) return 1e4 + walk; // anchors anchor
+      if (e.persona === 'anchor' && !e.isPlayer && !e.ai.noAnchorLock && !fixed(s) && slots.some(fixed)) return 1e4 + walk; // anchors anchor (noAnchorLock: A/B switch)
       const holder = e.isPlayer || e.persona === 'sniper';
       return walk + (holder && !fixed(s) ? .02 : 0) + (e.persona === 'lurker' && fixed(s) ? .01 : 0);
     };
