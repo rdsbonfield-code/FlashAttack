@@ -2,7 +2,8 @@
 import { random, getRng, setRng, newSeed } from './rng.js';
 import { TILE, WEAPONS, ITEMS, RULES, BOT_NAMES } from './config.js';
 import { MAPS } from './maps.js';
-import { botThink, resetBot } from './ai.js';
+import { botThink, resetBot, hear, onArrive } from './ai.js';
+import { resetKnow, stepKnow, share, forget, STEP_HEAR } from './knowledge.js';
 import { DEF_SLOTS, recommendEco, autoTactic, tally } from './strategy.js';
 import { randomLook } from './cosmetics.js';
 import { PERSONA_IDS, where, line } from './bots.js';
@@ -259,7 +260,7 @@ export class Game {
     this.round++;
     this.bullets.length = 0; this.nades.length = 0; this.fires = []; this.smokes = []; this.drops = []; this.pings = []; this.botPingT = [0, 0]; this.orders = [null, null]; this.orderFx = null;
     resetTiles(); this.tileHp = new Map(); this.doors = new Map();
-    this.intel = null; this.intelSoft = null; this.intelSeen = null; this.defFocus = null; this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
+    resetKnow(this); this.defFocus = null; // (clears the guards' calls too) this.retake = false; this.claimed = new Set(); this.read.site = null; this.read.hold = null; this.radioQ = [];
     for (const e of this.ents) { e.saidLow = false; e.needsGun = false; }
     this.clutch = [null, null]; this.planter = null; this.defuser = null;
     for (const e of this.ents) { e.rk = 0; e.rdmg = 0; }
@@ -539,6 +540,7 @@ export class Game {
     }
 
     if (this.cfg.respawn) for (const e of this.ents) if (!e.alive && e.respawnAt != null && this.time >= e.respawnAt) this.respawn(e);
+    stepKnow(this, onArrive); // radio messages land, the guards' calls update
     for (const e of this.ents) {
       if (!e.alive) continue;
       const c = e.ai && !e.isPlayer ? botThink(this, e, dt) : e.dummy ? { mx: 0, my: 0, aimAng: e.ang } : e.selfDrive ? ((e.ai && e.ai.ctrl) || resetBot(this, e), botThink(this, e, dt)) : this.cmdFor(e);
@@ -623,7 +625,7 @@ export class Game {
     // footsteps: only when running; creeping is silent
     if (spd > RULES.quietSpeed) {
       e.stride = (e.stride || 0) + spd * dt;
-      if (e.stride > RULES.stride) { e.stride -= RULES.stride; e.foot = !e.foot; this.emit('step', { e, foot: e.foot }); }
+      if (e.stride > RULES.stride) { e.stride -= RULES.stride; e.foot = !e.foot; this.emit('step', { e, foot: e.foot }); this.hearStep(e); }
     } else e.stride = RULES.stride * .6; // the first step after sneaking comes quickly
 
     if (acting) return;
@@ -703,10 +705,10 @@ export class Game {
       this.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * s, vy: Math.sin(a) * s, team: e.team, owner: e, dmg: w.dmg, life: w.range / s, wid: slot.id });
     }
     this.emit('shot', { e, wid: slot.id, x: mx, y: my, silent: !!w.silent });
-    // enemy bots hear loud gunfire and turn toward it (silenced guns don't give you away)
+    // enemy bots hear loud gunfire, turn toward it and tell their team (silenced guns don't give you away)
     if (!w.silent) for (const o of this.ents) {
-      if (!o.alive || !o.ai || o.team === e.team || o.ai.target) continue;
-      if (Math.hypot(o.x - e.x, o.y - e.y) < RULES.hearing) { o.ai.alert = Math.atan2(e.y - o.y, e.x - o.x); o.ai.alertT = 0; }
+      if (!o.alive || !o.ai || o.team === e.team) continue;
+      if (Math.hypot(o.x - e.x, o.y - e.y) < RULES.hearing) hear(this, o, e, 'shot');
     }
     if (slot.mag <= 0) { e.burstQ = 0; this.startReload(e); }
   }
@@ -874,6 +876,9 @@ export class Game {
     for (const t of [0, 1]) { const cl = this.clutch[t]; if (cl && cl.e.ai && !cl.said && cl.vs >= 2) { cl.said = true; this.say(cl.e, 'clutch', {}, { delay: .8 }); } }
     this.feed.push({ a: by ? by.name : '', at: by ? by.team : -1, b: e.name, bt: e.team, wid, t: 6 });
     if (this.feed.length > 5) this.feed.shift();
+    forget(this, e);
+    // a bot going down calls out where its killer is and how hurt they are (the same as its radio line)
+    if (e.ai && by && by !== e && by.team !== e.team && by.alive) share(this, e, by, 'death', by.x, by.y, { hp: Math.ceil(by.hp), react: true });
     this.emit('kill', { e, by, wid });
     if (this.mode !== 'classic' && this.cfg.bomb !== true) this.modeKill(e, by, wid);
   }
@@ -896,7 +901,7 @@ export class Game {
         if (opaque(Math.floor(n.x / TILE), Math.floor(ny / TILE))) { n.vy *= -.55; this.emit('bounce', n); } else n.y = ny;
       }
       n.t -= dt;
-      if (n.t <= 0) { this.nades.splice(i, 1); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : n.type === 'smoke' ? this.popSmoke(n) : this.fragBoom(n); }
+      if (n.t <= 0) { this.nades.splice(i, 1); n.type === 'flash' ? this.flashBang(n) : n.type === 'molly' ? this.ignite(n) : n.type === 'smoke' ? this.popSmoke(n) : this.fragBoom(n); this.hearNade(n); }
     }
   }
   flashBang(n) {
@@ -1145,9 +1150,25 @@ export class Game {
   botCallout(e, target) {
     if (this.time < this.botPingT[e.team]) return;
     this.botPingT[e.team] = this.time + 1.5;
-    this.ping(e, target.x, target.y);
+    this.ping(e, target.x, target.y, true);                                     // the marker shows straight away...
+    share(this, e, target, 'callout', target.x, target.y, { react: true });   // ...teammate bots act on it after the radio delay
     const n = this.ents.filter(o => o.alive && o.team !== e.team && Math.hypot(o.x - target.x, o.y - target.y) < 420 && this.canSee(e.x, e.y, o.x, o.y)).length;
     this.say(e, n > 1 ? 'spotN' : 'spot1', { n, at: where(this, e.team, target.x, target.y) });
+  }
+
+  // enemy bots near a running player hear the footsteps (walls muffle them; walking or crawling is silent)
+  hearStep(e) {
+    for (const o of this.ents) {
+      if (!o.alive || !o.ai || o.team === e.team) continue;
+      const d = Math.hypot(o.x - e.x, o.y - e.y);
+      if (d > STEP_HEAR || (d > STEP_HEAR * .6 && !los(o.x, o.y, e.x, e.y))) continue;
+      hear(this, o, e, 'step');
+    }
+  }
+  // a grenade going off is loud: enemy bots in earshot learn roughly where its thrower's team is playing
+  hearNade(n) {
+    if (!n.owner) return;
+    for (const o of this.ents) if (o.alive && o.ai && o.team !== n.owner.team && Math.hypot(o.x - n.x, o.y - n.y) < RULES.hearing) hear(this, o, n.owner, 'nade', n.x, n.y);
   }
 
   // ---------- smoke ----------

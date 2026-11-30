@@ -357,6 +357,41 @@ Same seeds, 100 matches, before → after:
 | Retake success | 27.8% | 29.9% |
 | Attacker round win % | 48.4 | 51.1 |
 
+## Phase 1 status (done)
+
+`www/js/knowledge.js` gives each team a board of enemy tracks, with source, confidence that fades over
+time, HP from death callouts, and whether that enemy carries the charge.
+- **Radio delay:** the bot that sees or hears something reacts at once. Teammates learn it over the radio
+  0.3–0.8s later (sightings, callouts, death calls).
+- **Hearing:** every bot hears running footsteps (288 units through walls, 480 in the open), gunfire and
+  grenades. It turns to the sound, keeps an eye on it while holding, and passes on a rough position.
+- **Rotation calls from the board:**
+  - Soft call (the mid player and the floater go and look): any raider within 1100 of a site, counted
+    toward the nearer site only.
+  - Firm call (rotators commit): 2 raiders within 800, or the charge carrier, or every raider still alive.
+  - A firm call only switches site when the other site's evidence is stronger, so stale info can't flip it.
+- **Target choice:** whoever is aiming at the bot, planting or defusing, closest or known to be hurt. Bots
+  stick with their current target and lean toward a target a teammate is already shooting.
+- **Debug overlay:** draws each team's tracks (`?` marks a heard one).
+
+Same seeds, 100 matches, Phase 0 → Phase 1:
+
+| Metric | Phase 0 | Phase 1 |
+|---|---|---|
+| Guards' firm call flips per round | 0.69 | 0.35 |
+| Fakes that worked on the guards | 88.9% | 85.0% |
+| Firm call = plant site | 80.0% | 78.2% |
+| Plants with no firm call | 12.0% | 17.8% |
+| Average round length | 48.3s | 41.9s |
+| Attacker round win % | 51.1 | 53.9 |
+
+Guards call a little later and slightly less often. That's expected: they no longer get instant
+footsteps they couldn't hear, and calls wait for the radio.
+
+A tried variant used one 1100 radius for both calls. It gave 81.8% accuracy but raised attackers to
+58.6%, because rotators left their sites for raiders seen in mid, so it was dropped. Wingman (50
+matches) runs clean.
+
 ## 14. Roadmap
 
 | Phase | Contents | Measure with |

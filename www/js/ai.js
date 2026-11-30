@@ -1,6 +1,7 @@
 // Flash Attack — bot brains: A* navigation, objective play, gunfights
 import { random } from './rng.js';
 import { TILE, WEAPONS, RULES, DIFFICULTY } from './config.js';
+import { share, track } from './knowledge.js';
 import { MW, MH, currentMap, solid, opaque, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -100,6 +101,39 @@ const flashSafe = (g, e, p) => !g.ents.some(o => o !== e && o.alive && o.team ==
 const nearMate = (g, e, p, r) => g.ents.some(o => o !== e && o.alive && o.team === e.team && Math.hypot(o.x - p.x, o.y - p.y) < r);
 const mollySafe = (g, e, p) => Math.hypot(p.x - e.x, p.y - e.y) > RULES.fireRadius + 40 && !nearMate(g, e, p, RULES.fireRadius + 50);
 const fragSafe = (g, e, p) => Math.hypot(p.x - e.x, p.y - e.y) > 250 && !nearMate(g, e, p, 290);
+
+// A bot hears an enemy (running footsteps, gunfire, a grenade going off). It turns toward the sound if it isn't
+// already fighting, keeps looking that way for a few seconds while it holds, and tells the team roughly where
+// (the further away, the rougher). Each sound source is passed on at most once a second per listener.
+export function hear(g, o, s, kind, x = s.x, y = s.y) {
+  const ai = o.ai; if (!ai || !o.alive) return;
+  const j = Math.hypot(x - o.x, y - o.y) * .1, hx = x + rand(-j, j), hy = y + rand(-j, j);
+  if (!ai.target) { ai.alert = Math.atan2(hy - o.y, hx - o.x); ai.alertT = 0; }
+  ai.heard = { x: hx, y: hy, t: g.time };
+  const sent = ai.heardShare || (ai.heardShare = {});
+  if (sent[s.id] == null || g.time - sent[s.id] > 1) { sent[s.id] = g.time; share(g, o, s, kind === 'nade' ? 'nade' : 'heard', hx, hy); }
+}
+// A callout reaches the rest of the team: bots nearby that aren't fighting look there and go to check it
+// (the same thing a human's enemy ping does, just after the radio delay)
+export function onArrive(g, team, m) {
+  for (const o of g.ents) {
+    if (!o.alive || !o.ai || o.team !== team || o === m.from || o.ai.target || Math.hypot(o.x - m.x, o.y - m.y) > 1100) continue;
+    o.ai.lastSeen = { x: m.x, y: m.y }; o.ai.lastSeenT = 3; o.ai.alert = Math.atan2(m.y - o.y, m.x - o.x); o.ai.alertT = 0;
+  }
+}
+// How much a bot wants to shoot this enemy rather than another one it can see: whoever is aiming at it,
+// whoever is planting or defusing, whoever is closest, someone known to be hurt; it sticks with its current
+// target (switching costs a fresh reaction) and slightly prefers one a teammate is already shooting
+function threatScore(g, e, o, d) {
+  let s = -d / 500;
+  if (Math.abs(angDiff(Math.atan2(e.y - o.y, e.x - o.x), o.ang)) < .3) s += 1.2;
+  if (o.acting) s += 2;
+  if (g.bomb.carrier === o) s += .5;
+  const tr = track(g, e.team, o); if (tr && tr.hp != null) s += (1 - tr.hp / 100) * .8;
+  if (o === e.ai.target) s += .8;
+  if (g.ents.some(m => m !== e && m.alive && m.team === e.team && m.ai && m.ai.target === o)) s += .3;
+  return s;
+}
 
 export function resetBot(g, e) {
 
@@ -366,20 +400,6 @@ function hunting(g, e) {
   return { x: ai.huntAt.x, y: ai.huntAt.y, mode: 'hunt' };
 }
 
-// Guards' picture of where the attack is going. One raider seen (or heard) at a site is a soft call: the
-// mid player and the floater go to look. Two different raiders there within 12s, the charge carrier, or every
-// raider still alive is a firm call, and the rotators commit. A later firm call at the other site replaces it.
-const STEP_HEAR = RULES.hearing * .6;
-function noteIntel(g, o, siteId) {
-  if (!g.intelSeen || g.intelSeen.round !== g.round) g.intelSeen = { round: g.round };
-  const seen = g.intelSeen[siteId] || (g.intelSeen[siteId] = new Map());
-  seen.set(o.id, g.time);
-  for (const [id, t] of seen) if (g.time - t > 12) seen.delete(id);
-  g.intelSoft = siteId;
-  const raiders = g.ents.filter(r => r.alive && r.team === o.team).length;
-  if (seen.size >= Math.min(2, raiders) || g.bomb.carrier === o) g.intel = siteId;
-}
-
 // The charge will go off before this guard could reach it and finish a defuse (time left in an ongoing defuse counts)
 function cantDefuse(g, e) {
   const b = g.bomb, run = RULES.speed * (e.slots[e.cur] ? WEAPONS[e.slots[e.cur].id].move : 1);
@@ -606,38 +626,27 @@ function think(g, e, dt) {
   ai.scanT -= dt;
   if (ai.scanT <= 0) {
     ai.scanT = .1;
-    let best = null, bd = 1e9;
+    let best = null, bs = -1e9;
     for (const o of g.ents) {
       if (!o.alive || o.team === e.team) continue;
       const d = Math.hypot(o.x - e.x, o.y - e.y);
-      if (d > Math.min(1050, (currentMap.theme.vision || 1500) - 120) || d >= bd) continue; // bots see less far at night
+      if (d > Math.min(1050, (currentMap.theme.vision || 1500) - 120)) continue; // bots see less far at night
       const off = Math.abs(angDiff(Math.atan2(o.y - e.y, o.x - e.x), e.ang));
       if (off > 1.8 && d > 240) continue;
       if (!g.canSee(e.x, e.y, o.x, o.y)) continue;
-      bd = d; best = o;
+      const sc = threatScore(g, e, o, d);
+      if (sc > bs) { bs = sc; best = o; }
     }
     if (best && best !== ai.target && !ai.target) g.botCallout(e, best);
     if (best !== ai.target) { if (best) ai.react = (rand(.22, .5) + (w.rate > 1 ? .15 : 0)) / ai.skill * (Math.hypot(e.vx, e.vy) < 60 ? .55 : 1.15) * (e.persona === 'entry' ? .85 : 1); ai.target = best; } // holding an angle beats running into it
     if (best) {
       ai.lastSeen = { x: best.x, y: best.y }; ai.lastSeenT = 3.5;
-      if (g.role(e) === 'def' && g.bomb.state !== 'planted') {
-        let near = null, nd = 1300;
-        for (const s of Object.values(SITES)) { const sd = Math.hypot(best.x - s.cx, best.y - s.cy); if (sd < nd) { nd = sd; near = s.id; } }
-        if (near) noteIntel(g, best, near);
-      }
+      // tell the team (at most twice a second per enemy); the callout line and ping are separate (botCallout)
+      const sent = ai.seenShare || (ai.seenShare = {});
+      if (sent[best.id] == null || g.time - sent[best.id] > .5) { sent[best.id] = g.time; share(g, e, best, 'seen'); }
     }
   }
   if (ai.target && !ai.target.alive) ai.target = null;
-  // footsteps: a guard who can hear raiders running near a site passes it on (walls muffle steps;
-  // sneaking raiders can't be heard at all)
-  if (g.role(e) === 'def' && g.bomb.state !== 'planted') {
-    for (const o of g.ents) {
-      if (!o.alive || o.team === e.team || Math.hypot(o.vx, o.vy) <= RULES.quietSpeed) continue;
-      const hd = Math.hypot(o.x - e.x, o.y - e.y);
-      if (hd > STEP_HEAR || (hd > STEP_HEAR * .6 && !los(e.x, e.y, o.x, o.y))) continue;
-      for (const st of Object.values(SITES)) if (Math.hypot(o.x - st.cx, o.y - st.cy) < 620 && los(o.x, o.y, st.cx, st.cy)) { noteIntel(g, o, st.id); break; }
-    }
-  }
 
   // post-plant: molotov the charge when a guard goes for it (you can hear a defuse start)
   if (g.role(e) === 'atk' && g.bomb.state === 'planted' && e.molly > 0 && !ai.mollied) {
@@ -777,7 +786,9 @@ function think(g, e, dt) {
   let want = e.ang;
   const holding = (goal.mode === 'hold' || goal.mode === 'lurk') && dist < 30 && ai.watch && !(ai.lastSeenT > 0);
   ai.anchor = holding || goal.mode === 'stage' || ((goal.mode === 'wait' || goal.mode === 'save') && dist < 30);
-  if (goal.mode === 'stage' && ai.alert == null) { const l = goal.look || g.bomb; want = Math.atan2(l.y - e.y, l.x - e.x); }
+  const heard = ai.heard && g.time - ai.heard.t < 3 ? ai.heard : null; // keep an eye on a sound until it goes quiet
+  if ((goal.mode === 'stage' || holding) && ai.alert == null && heard) want = Math.atan2(heard.y - e.y, heard.x - e.x);
+  else if (goal.mode === 'stage' && ai.alert == null) { const l = goal.look || g.bomb; want = Math.atan2(l.y - e.y, l.x - e.x); }
   else if (holding && ai.alert == null) { ai.sweep += dt; want = Math.atan2(ai.watch.y - e.y, ai.watch.x - e.x) + Math.sin(ai.sweep * .9 + e.id) * .35; }
   else if (ai.alert != null) { want = ai.alert; ai.alertT = (ai.alertT || 0) + dt; if (ai.alertT > 1) { ai.alert = null; ai.alertT = 0; } }
   else if (Math.hypot(c.mx, c.my) > .2) want = Math.atan2(c.my, c.mx);

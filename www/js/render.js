@@ -1010,6 +1010,14 @@ export class Renderer {
       const tx = e.x, ty = e.y - 46;
       c.lineWidth = px(3); c.strokeStyle = 'rgba(0,0,0,.85)'; c.lineJoin = 'round'; c.strokeText(txt, tx, ty); c.fillStyle = '#fff'; c.fillText(txt, tx, ty);
     }
+    // each team's knowledge board: what it thinks it knows about each enemy (faded by confidence, ? = heard)
+    if (g.know) for (const team of [0, 1]) for (const tr of g.know[team].tracks.values()) {
+      if (!tr.e.alive) continue;
+      const a = Math.max(.15, Math.min(1, Math.exp(-(g.time - tr.t) / 7))), r = px(6), col = (TEAM[team] || TEAM[0]).main;
+      c.globalAlpha = a; c.strokeStyle = col; c.lineWidth = px(2);
+      c.beginPath(); c.moveTo(tr.x, tr.y - r); c.lineTo(tr.x + r, tr.y); c.lineTo(tr.x, tr.y + r); c.lineTo(tr.x - r, tr.y); c.closePath(); c.stroke();
+      if (tr.src !== 'seen' && tr.src !== 'callout') { c.fillStyle = col; c.font = 'bold ' + px(10) + 'px monospace'; c.textBaseline = 'middle'; c.fillText('?', tr.x, tr.y); }
+    }
     c.restore();
   }
 
