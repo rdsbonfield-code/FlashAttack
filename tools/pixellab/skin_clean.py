@@ -7,6 +7,7 @@
 - firing clips again: pixels that stick out more than 3 px past the clip's first frame (trails, hooks, flung-out hands,
   ejected shells still touching the body) go, and so do PixelLab's own muzzle flashes and smoke (white / yellow pixels
   that weren't in the first frame) - the game draws its own flash at the muzzle, pointing the right way
+- death clips: the gun is removed (the dead drop it as a pickup), so bodies never look like they're aiming
 - holds.json in the skin's work folder: clips that hold one good frame for the rest of the clip
 Runs on <work>/<skin>/finished and clears the same pixels from the gun masks."""
 import os, sys
@@ -77,6 +78,35 @@ def main():
                     if (x, y) not in near0 or (flash and new):
                         px[x, y] = (0, 0, 0, 0); mp[x, y] = (0, 0, 0, 0); ch = True
             if ch: im.save(fp); m.save(mp_path); m2 += 1
+    # deaths: the dead drop their gun as a pickup on the floor, so the body never holds one (it read as lying prone, aiming)
+    dg = 0
+    for dp, _, fs in os.walk(root):
+        if os.path.basename(os.path.dirname(dp)) != 'death': continue
+        for f in fs:
+            if not f.endswith('.png'): continue
+            fp = os.path.join(dp, f); mpth = fp.replace(os.sep + 'hand' + os.sep, os.sep + 'hand_mask' + os.sep, 1)
+            if not os.path.exists(mpth): continue
+            im = Image.open(fp).convert('RGBA'); px = im.load(); m = Image.open(mpth).convert('RGBA'); mp = m.load()
+            gun = {(x, y) for y in range(im.height) for x in range(im.width) if mp[x, y][3] >= 128}
+            # the gun's own dark outline isn't in the mask: take dark pixels touching it too (twice, for 2px outlines)
+            for _ in range(2):
+                edge = set()
+                for (x, y) in gun:
+                    for dx in (-1, 0, 1):
+                        for dy in (-1, 0, 1):
+                            q = (x + dx, y + dy)
+                            if q in gun or not (0 <= q[0] < im.width and 0 <= q[1] < im.height): continue
+                            r_, g_, b_, a_ = px[q]
+                            if a_ >= 128 and r_ + g_ + b_ < 150: edge.add(q)
+                gun |= edge
+            for q in gun: px[q] = (0, 0, 0, 0); mp[q] = (0, 0, 0, 0)
+            # then anything left floating where the gun was
+            cs = comps(im)
+            for c in cs[1:]:
+                if len(c) < 40:
+                    for q in c: px[q] = (0, 0, 0, 0)
+            im.save(fp); m.save(mpth); dg += 1
+    print(f'deaths: gun removed from {dg} frames')
     # holds: clips whose later frames went wrong (a second gun, a prop) keep frame N for the rest of the clip.
     # <work>/<skin>/holds.json: {"whisper/throw/north": 2, ...}
     hp = os.path.join(WORK, skin, 'holds.json'); held = 0

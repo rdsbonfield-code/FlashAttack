@@ -65,6 +65,10 @@ animations of one skin, plus retries). Get the user's go-ahead with the cost bef
 
 ## Mistakes we already made (don't repeat them)
 
+- **Deaths holding the gun** ended face-down with the gun out front, which looked like lying prone and aiming. Make one
+  death per skin (the gun flies out of his hands, he ends lying still, empty-handed), use it for every gun, and let
+  `skin_clean.py` strip any gun pixels - the dead drop their gun as a pickup anyway.
+
 - **Template animations** (`walking-8-frames`, `breathing-idle`, ...) animate a generic mannequin: the gun vanishes,
   jumps hands, a pistol becomes two pistols, key colours leak onto the armour. Only v3 for armed characters.
 - **48px canvas**: long guns (sniper, LMG) get cut off. Always 64.
