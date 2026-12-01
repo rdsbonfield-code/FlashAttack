@@ -3,7 +3,7 @@
 export const MAPS = [
   {
     id: "dustbowl", name: "Dustbowl",
-    theme: {"floor": ["#f6d993", "#f1cf82"], "speck": "rgba(160,110,40,.22)", "site": "#ffb347", "wallTop": "#7257f5", "wallFace": "#4a32b8", "wallHi": "#8f78ff", "crate": "#f0a44b", "crateDark": "#a8612a", "crateMark": "#c47a2e", "water": "#38c6f4"},
+    theme: {"floor": ["#f6d993", "#f1cf82"], "speck": "rgba(160,110,40,.22)", "site": "#ffb347", "wallTop": "#7a4558", "wallFace": "#4d2836", "wallHi": "#9a6274", "crate": "#f0a44b", "crateDark": "#a8612a", "crateMark": "#c47a2e", "water": "#38c6f4"},
     rows: [
       '################################################################',
       '################################################################',

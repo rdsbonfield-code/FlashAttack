@@ -3,8 +3,8 @@ import { TILE, WEAPONS, RULES } from './config.js';
 import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
-import { MW, MH, currentMap, tileAt, raycast, los, SITES, rand, newNade, stepNade, unstickNade } from './game.js';
-import { PX, loadPx, item, itemSize, gunCanvas, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
+import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand, newNade, stepNade, unstickNade } from './game.js';
+import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -13,8 +13,9 @@ export const TEAM = [
 ];
 const FONT = '"Titan One","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif';
 const GRAD_WRAPS = new Set(['gold', 'rainbow', 'aurora', 'master', 'chrome', 'sunset']);
-const WALL_H = 18;   // how far a block's top is lifted above its tile (= how much it hides behind it)
-const WALL_FACE = 40; // pixel mode: the wall's front face height; the extra over WALL_H comes out of the wall's own tile, so it looks taller without hiding more
+const WALL_H = 18;   // classic look: how far a wall top is lifted   // how far a block's top is lifted above its tile (= how much it hides behind it)
+const WALL_LIFT = 44;  // pixel mode: how far a wall top is lifted (= how much it hides of whoever stands just behind)
+const WALL_FACE = 96; // pixel mode: the wall's front face height; the extra over WALL_H comes out of the wall's own tile, so it looks taller without hiding more
 const KICK = w => w === 'hammer' || w === 'thumper' || w === 'longshot' ? 6 : w === 'pip' || w === 'whisper' ? 2.5 : 3.5;
 const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumper: '#c07a3a', triad: '#9b5de5', lancer: '#3aa8ff', hammer: '#ff7a1a', longshot: '#5cf08a' };
 
@@ -58,7 +59,7 @@ export class Renderer {
     const w = MW * TILE, h = MH * TILE, th = currentMap.theme;
     // reuse the two big canvases between maps to keep mobile memory flat
     const fl = this.floor || (this.floor = document.createElement('canvas')); fl.width = w; fl.height = h;
-    const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + WALL_H;
+    const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + Math.max(WALL_H, WALL_LIFT);
     const c = fl.getContext('2d'), rnd = seeded(7);
     c.clearRect(0, 0, w, h);
     const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false);
@@ -75,7 +76,9 @@ export class Renderer {
     // vent floors and one-way drops
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), px = x * TILE, py = y * TILE;
-      if (t === 'v') { c.fillStyle = '#2b2740'; c.fillRect(px, py, TILE, TILE); if (pix) { c.save(); c.translate(px + TILE / 2, py + TILE / 2); c.imageSmoothingEnabled = false; item(c, 'vent', TILE); c.restore(); } }
+      if (t === 'v' && pix) { this.ductBase(c, x, y); continue; }
+      if (t === 'v') { c.fillStyle = '#2b2740'; c.fillRect(px, py, TILE, TILE); }
+      if ((t === 'n' || t === 's') && pix) { this.stairs(c, x, y, t === 'n'); continue; }
       if (t === 'n' || t === 's') {
         const up = t === 'n';
         c.fillStyle = 'rgba(26,19,51,.22)'; c.fillRect(px, up ? py : py + TILE - 12, TILE, 12); // the lip of the drop
@@ -83,9 +86,11 @@ export class Renderer {
         for (const off of [-10, 10]) { const cy = py + TILE / 2 + off; c.beginPath(); c.moveTo(px + 18, cy + (up ? 7 : -7)); c.lineTo(px + TILE / 2, cy + (up ? -7 : 7)); c.lineTo(px + TILE - 18, cy + (up ? 7 : -7)); c.stroke(); }
       }
     }
+    if (pix) this.floorDetail(c, th);
     // sites
     for (const s of Object.values(SITES)) {
       const x = s.x0 * TILE, y = s.y0 * TILE, sw = (s.x1 - s.x0 + 1) * TILE, sh = (s.y1 - s.y0 + 1) * TILE;
+      if (pix) { this.siteDecal(c, s, x, y, sw, sh, th); continue; }
       c.save(); rr(c, x + 6, y + 6, sw - 12, sh - 12, 22); c.clip();
       if (pix) c.globalAlpha = .38;
       c.fillStyle = th.site; c.fillRect(x, y, sw, sh); c.globalAlpha = 1;
@@ -134,32 +139,46 @@ export class Renderer {
     if (pix) {
       // Brawl Stars style blocks: the wall texture as a lit top lifted by WALL_H, a darker front face below it,
       // and ink outlines on the open edges. Drawn a row at a time later so troopers stand in front of / behind them.
-      const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_H);
+      const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_LIFT); this.wallLift = WALL_LIFT;
       k.imageSmoothingEnabled = false; k.lineJoin = 'round'; k.lineCap = 'round';
-      const tx = wallTex(currentMap.id), isW = (x, y) => tileAt(x, y) === '#';
+      const tx = wallTex(currentMap.id), isW = (x, y) => tileAt(x, y) === '#', wr = seeded(97), jit = () => (wr() - .5) * .08;
+      // distance (in tiles, up to 4) from each wall tile to the nearest non-wall tile
+      const dmap = new Map(), depth = (x, y) => { const key = x + ',' + y; if (dmap.has(key)) return dmap.get(key); let d = 4;
+        for (let r = 1; r < 4 && d === 4; r++) for (let yy = y - r; yy <= y + r && d === 4; yy++) for (let xx = x - r; xx <= x + r; xx++) if (xx >= 0 && yy >= 0 && xx < MW && yy < MH && !isW(xx, yy)) { d = r; break; }
+        dmap.set(key, d); return d; };
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
         const t = tileAt(x, y), px = x * TILE, py = y * TILE;
         if (t === '#') {
-          const T0 = py - WALL_H, B = py + TILE;
-          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_H, topH = TILE + WALL_H - F; // the front edge's top is shorter: its face is taller
-          k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, px, T0, TILE, edge ? topH : TILE);
+          const T0 = py - WALL_LIFT, B = py + TILE;
+          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_LIFT, topH = TILE + WALL_LIFT - F; // the front edge's top is shorter: its face is taller
+          { const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1; // mirror by position so the brick repeat doesn't line up
+            k.save(); k.translate(px + TILE / 2, 0); k.scale(fx, 1); k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, -TILE / 2, T0, TILE, edge ? topH : TILE); k.restore(); }
           if (edge) {
-            k.drawImage(tx.img, tx.x, tx.y + tx.s * (1 - F / TILE), tx.s, tx.s * F / TILE, px, B - F, TILE, F);
-            k.fillStyle = 'rgba(26,14,48,.5)'; k.fillRect(px, B - F, TILE, F);
+            // the face is taller than one texture tile: stack it from the ground up
+            for (let yy = B; yy > B - F; yy -= TILE) { const hh = Math.min(TILE, yy - (B - F)); k.drawImage(tx.img, tx.x, tx.y + tx.s * (1 - hh / TILE), tx.s, tx.s * hh / TILE, px, yy - hh, TILE, hh); }
+            // light from above: the face fades darker toward the ground
+            { const gr = k.createLinearGradient(0, B - F, 0, B); gr.addColorStop(0, 'rgba(26,14,48,.25)'); gr.addColorStop(1, 'rgba(26,14,48,.55)'); k.fillStyle = gr; k.fillRect(px, B - F, TILE, F); }
             k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
           }
-          if (!isW(x, y - 1)) { k.fillStyle = 'rgba(255,255,255,.22)'; k.fillRect(px, T0, TILE, 5); }
+          // depth: tops darken the further they are from an open edge, each tile a touch lighter or darker, and a
+          // lit rim on every exposed edge
+          const dist = depth(x, y); if (dist > 1) { k.fillStyle = `rgba(14,8,30,${Math.min(.42, .1 + dist * .08)})`; k.fillRect(px, T0, TILE, edge ? topH : TILE); }
+          const j = jit(); k.fillStyle = j > 0 ? `rgba(255,255,255,${j})` : `rgba(10,5,25,${-j})`; k.fillRect(px, T0, TILE, edge ? topH : TILE);
+          k.fillStyle = 'rgba(255,255,255,.2)';
+          if (!isW(x, y - 1)) k.fillRect(px, T0, TILE, 5);
+          if (!isW(x - 1, y)) k.fillRect(px, T0, 4, edge ? topH : TILE);
+          if (!isW(x + 1, y)) { k.fillStyle = 'rgba(14,8,30,.25)'; k.fillRect(px + TILE - 4, T0, 4, edge ? topH : TILE); }
           k.strokeStyle = INK; k.lineWidth = 4; k.beginPath();
           if (!isW(x, y - 1)) { k.moveTo(px, T0); k.lineTo(px + TILE, T0); }
           if (!isW(x, y + 1)) { k.moveTo(px, B - WALL_FACE); k.lineTo(px + TILE, B - WALL_FACE); k.moveTo(px, B); k.lineTo(px + TILE, B); }
-          if (!isW(x - 1, y)) { k.moveTo(px, T0); k.lineTo(px, isW(x, y + 1) ? B - WALL_H : B); }
-          if (!isW(x + 1, y)) { k.moveTo(px + TILE, T0); k.lineTo(px + TILE, isW(x, y + 1) ? B - WALL_H : B); }
+          if (!isW(x - 1, y)) { k.moveTo(px, T0); k.lineTo(px, isW(x, y + 1) ? B - WALL_LIFT : B); }
+          if (!isW(x + 1, y)) { k.moveTo(px + TILE, T0); k.lineTo(px + TILE, isW(x, y + 1) ? B - WALL_LIFT : B); }
           k.stroke();
         } else if (t === 'c') this.pxBlock(k, 'crate_' + currentMap.id, px, py, 4, 14, 'rgba(26,14,48,.45)', 0, (TILE - 8 + 14) / 2); // a cube: front as tall as the top
       }
       this.wallsEmpty = true; return;
     }
-    this.wallsEmpty = false;
+    this.wallsEmpty = false; this.wallLift = WALL_H;
 
     // walls + crates (drawn above characters for a little depth)
     const k = wl.getContext('2d'); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_H); k.lineJoin = 'round'; k.lineCap = 'round';
@@ -190,6 +209,162 @@ export class Renderer {
         k.lineTo(px + i + s - 8, py + i + s); k.arcTo(px + i + s, py + i + s, px + i + s, py + i + s - 8, 8); k.lineTo(px + i + s, py + i - ch + s - 8); k.stroke();
       }
     }
+  }
+
+
+
+
+  // pixel layer: effects drawn onto a small canvas where 1 pixel = 1 art pixel (2.3 world units), locked to the world
+  // grid, then scaled up with hard edges - so smoke, fire, sparks and kill FX come out in the same chunky pixels as the art
+  pxBegin(ox, oy, sc) {
+    const A = 2.3, P = A * sc, cv = this.fxl || (this.fxl = document.createElement('canvas'));
+    const wx0 = Math.floor(-ox / sc / A) * A - A, wy0 = Math.floor(-oy / sc / A) * A - A;
+    const lw = Math.ceil(this.W / P) + 4, lh = Math.ceil(this.H / P) + 4;
+    if (cv.width < lw || cv.height < lh) { cv.width = lw; cv.height = lh; }
+    const k = cv.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, cv.width, cv.height);
+    k.setTransform(1 / A, 0, 0, 1 / A, -wx0 / A, -wy0 / A); k.imageSmoothingEnabled = false;
+    this.fxState = { old: this.c, wx0, wy0, lw, lh, A }; this.c = k;
+    return k;
+  }
+  pxEnd(alpha = 1) {
+    const st = this.fxState, c = st.old; this.c = c;
+    c.save(); c.imageSmoothingEnabled = false; c.globalAlpha = alpha; c.drawImage(this.fxl, 0, 0, st.lw, st.lh, st.wx0, st.wy0, st.lw * st.A, st.lh * st.A); c.restore();
+  }
+
+  // ---------- vents and one-way drops (pixel mode) ----------
+  // a vent: one continuous metal duct through the wall - riveted side rails, a dark inside, a lip where it opens
+  ductBase(c, x, y) {
+    const px = x * TILE, py = y * TILE, V = (dx, dy) => tileAt(x + dx, y + dy) === 'v', along = V(-1, 0) || V(1, 0) || !(V(0, -1) || V(0, 1));
+    const R = 12, steel = '#7d8799', hi = '#b6c0d2', lo = '#3c4352', inside = '#15141e';
+    c.fillStyle = inside; c.fillRect(px, py, TILE, TILE);
+    // ribs inside, so it reads as a tube
+    c.fillStyle = 'rgba(120,130,160,.18)';
+    for (let i = 6; i < TILE; i += 16) along ? c.fillRect(px + i, py + R, 3, TILE - R * 2) : c.fillRect(px + R, py + i, TILE - R * 2, 3);
+    const rail = (rx, ry, rw, rh) => { c.fillStyle = steel; c.fillRect(rx, ry, rw, rh); c.fillStyle = hi; along ? c.fillRect(rx, ry, rw, 2) : c.fillRect(rx, ry, 2, rh); c.fillStyle = lo; along ? c.fillRect(rx, ry + rh - 2, rw, 2) : c.fillRect(rx + rw - 2, ry, 2, rh); };
+    if (along) { rail(px, py, TILE, R); rail(px, py + TILE - R, TILE, R); } else { rail(px, py, R, TILE); rail(px + TILE - R, py, R, TILE); }
+    c.fillStyle = '#2a2f3a';
+    for (const o of [10, TILE - 10]) along ? (c.fillRect(px + o - 2, py + R / 2 - 2, 4, 4), c.fillRect(px + o - 2, py + TILE - R / 2 - 2, 4, 4)) : (c.fillRect(px + R / 2 - 2, py + o - 2, 4, 4), c.fillRect(px + TILE - R / 2 - 2, py + o - 2, 4, 4));
+    // the open ends get a thick lip
+    c.fillStyle = steel;
+    if (along) { if (!V(-1, 0)) { c.fillRect(px, py, 8, TILE); c.fillStyle = hi; c.fillRect(px, py, 2, TILE); c.fillStyle = steel; } if (!V(1, 0)) { c.fillRect(px + TILE - 8, py, 8, TILE); c.fillStyle = lo; c.fillRect(px + TILE - 2, py, 2, TILE); } }
+    else { if (!V(0, -1)) { c.fillRect(px, py, TILE, 8); c.fillStyle = hi; c.fillRect(px, py, TILE, 2); c.fillStyle = steel; } if (!V(0, 1)) { c.fillRect(px, py + TILE - 8, TILE, 8); c.fillStyle = lo; c.fillRect(px, py + TILE - 2, TILE, 2); } }
+    c.strokeStyle = INK; c.lineWidth = 3; c.strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
+  }
+  // the grate across the duct, drawn over anyone crawling inside
+  ductGrate(c, x, y) {
+    const px = x * TILE, py = y * TILE, V = (dx, dy) => tileAt(x + dx, y + dy) === 'v', along = V(-1, 0) || V(1, 0) || !(V(0, -1) || V(0, 1)), R = 12;
+    for (let i = 5; i < TILE; i += 9) {
+      c.fillStyle = 'rgba(150,160,182,.85)'; along ? c.fillRect(px + i, py + R, 4, TILE - R * 2) : c.fillRect(px + R, py + i, TILE - R * 2, 4);
+      c.fillStyle = 'rgba(30,34,46,.7)'; along ? c.fillRect(px + i + 3, py + R, 1, TILE - R * 2) : c.fillRect(px + R, py + i + 3, TILE - R * 2, 1);
+    }
+  }
+  // a one-way drop as a short flight of stone steps going down the way you can cross, with a faint arrow
+  stairs(c, x, y, north) {
+    const px = x * TILE, py = y * TILE, N = 4, h = TILE / N;
+    for (let i = 0; i < N; i++) {
+      const k = north ? N - 1 - i : i, sy = py + i * h;   // k = how far down this step is
+      c.fillStyle = `rgba(20,10,35,${.06 + k * .11})`; c.fillRect(px, sy, TILE, h);
+      // tread edge (lit) and riser (shadow), the riser on the low side of each step
+      c.fillStyle = 'rgba(255,255,255,.4)'; c.fillRect(px, north ? sy + h - 3 : sy, TILE, 3);
+      c.fillStyle = 'rgba(20,10,35,.32)'; c.fillRect(px, north ? sy : sy + h - 4, TILE, 4);
+    }
+    // side walls only at the ends of the flight
+    const st = (dx) => { const q = tileAt(x + dx, y); return q === 'n' || q === 's'; };
+    c.fillStyle = 'rgba(20,10,35,.32)'; if (!st(-1)) c.fillRect(px, py, 6, TILE); if (!st(1)) c.fillRect(px + TILE - 6, py, 6, TILE);
+    // faint arrow so the one-way rule still reads
+    c.save(); c.globalAlpha = .38; c.strokeStyle = '#fff'; c.lineWidth = 5; c.lineCap = 'round'; c.lineJoin = 'round';
+    const cy = py + TILE / 2, d = north ? -1 : 1; c.beginPath(); c.moveTo(px + TILE / 2 - 10, cy - d * 5); c.lineTo(px + TILE / 2, cy + d * 5); c.lineTo(px + TILE / 2 + 10, cy - d * 5); c.stroke(); c.restore();
+  }
+
+  // ---------- pixel map dressing (drawn over the PixelLab tiles) ----------
+  // soft light / dark patches so the repeating tile stops showing, contact shadow where floor meets a wall or
+  // crate, and a scatter of small pixel-art details in the map's own style
+  floorDetail(c, th) {
+    const id = currentMap.id, rnd = seeded(41 + id.length * 7), floor = (x, y) => { const t = tileAt(x, y); return t !== '#' && t !== 'c' && t !== 'w' && t !== 'v'; };
+    const W = MW * TILE, H = MH * TILE;
+    // 1. large patches
+    c.save();
+    for (let i = 0; i < MW * MH / 10; i++) {
+      const x = rnd() * W, y = rnd() * H, r = 60 + rnd() * 150, dark = rnd() < .55, g = c.createRadialGradient(x, y, 0, x, y, r);
+      const col = dark ? (id === 'frostbite' ? '70,110,170' : id === 'ruins' ? '20,60,30' : '30,15,40') : '255,250,225';
+      const a = dark ? (id === 'frostbite' ? .06 : .09) : (id === 'docks' || id === 'foundry' ? .035 : .07);
+      g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`); c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    c.restore();
+    // 2. contact shadow along the base of walls and crates (soft, all round)
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!floor(x, y)) continue;
+      const px = x * TILE, py = y * TILE;
+      for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) {
+        if (floor(x + dx, y + dy)) continue;
+        const ax = dx > 0 ? px + TILE : px, ay = dy > 0 ? py + TILE : py, L = dy < 0 ? 22 : 12;
+        const g = dx ? c.createLinearGradient(ax, 0, ax - dx * L, 0) : c.createLinearGradient(0, ay, 0, ay - dy * L);
+        g.addColorStop(0, 'rgba(20,10,35,.30)'); g.addColorStop(1, 'rgba(20,10,35,0)'); c.fillStyle = g;
+        if (dx) c.fillRect(Math.min(ax, ax - dx * L), py, L, TILE); else c.fillRect(px, Math.min(ay, ay - dy * L), TILE, L);
+      }
+    }
+    // 3. details, on a 3px pixel grid so they match the art
+    const P = 3, dot = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(Math.round(x / P) * P, Math.round(y / P) * P, w * P, h * P); };
+    const D = {
+      dustbowl: [
+        (x, y) => { dot(x, y, 2, 1, '#b98a4c'); dot(x + 6, y + 3, 1, 1, '#b98a4c'); dot(x + 3, y - 4, 1, 1, '#c99a5a'); },                         // pebbles
+        (x, y) => { for (let i = 0; i < 6; i++) dot(x + i * P, y + Math.round(Math.sin(i * 1.7) * 2) * P, 1, 1, 'rgba(120,80,40,.55)'); },        // crack
+        (x, y) => { dot(x, y, 1, 2, '#9c8a3a'); dot(x + P, y - P, 1, 3, '#b8a24a'); dot(x + 2 * P, y, 1, 2, '#9c8a3a'); },                       // dry tuft
+        (x, y) => { dot(x, y, 4, 3, 'rgba(255,240,200,.35)'); dot(x + P, y + P, 2, 1, 'rgba(255,240,200,.4)'); },                                 // sun-bleached patch
+      ],
+      frostbite: [
+        (x, y) => { dot(x, y, 5, 2, 'rgba(255,255,255,.85)'); dot(x + P, y - P, 3, 1, 'rgba(255,255,255,.85)'); dot(x, y + 2 * P, 5, 1, 'rgba(150,180,220,.5)'); }, // drift
+        (x, y) => { for (let i = 0; i < 5; i++) dot(x + i * P, y + (i % 2) * P, 1, 1, 'rgba(120,170,230,.6)'); dot(x + 2 * P, y + 2 * P, 1, 1, 'rgba(120,170,230,.6)'); }, // ice crack
+        (x, y) => { dot(x, y, 1, 1, 'rgba(110,140,190,.5)'); dot(x + 2 * P, y + 3 * P, 1, 1, 'rgba(110,140,190,.5)'); dot(x, y + 6 * P, 1, 1, 'rgba(110,140,190,.5)'); }, // footprints
+        (x, y) => { dot(x, y, 2, 1, '#8b97ad'); dot(x + P, y - P, 1, 1, '#aab4c6'); },                                                             // stone
+      ],
+      ruins: [
+        (x, y) => { dot(x, y, 1, 1, '#ff6b9a'); dot(x + P, y + P, 1, 1, '#ffd23f'); dot(x + 2 * P, y, 1, 1, '#ff6b9a'); dot(x + P, y - P, 1, 1, '#ff6b9a'); }, // flowers
+        (x, y) => { dot(x, y, 3, 2, '#8a8a7a'); dot(x + P, y - P, 2, 1, '#a6a690'); dot(x, y + 2 * P, 3, 1, '#5e5e50'); },                       // stone
+        (x, y) => { dot(x, y, 4, 3, 'rgba(10,50,20,.22)'); dot(x - P, y + P, 6, 1, 'rgba(10,50,20,.18)'); },                                       // dark grass
+        (x, y) => { dot(x, y, 2, 1, '#c9a24a'); dot(x + 4 * P, y + 2 * P, 2, 1, '#b5862e'); },                                                     // fallen leaves
+      ],
+      docks: [
+        (x, y) => { dot(x, y, 5, 3, 'rgba(10,8,20,.35)'); dot(x + P, y + P, 3, 1, 'rgba(60,90,140,.35)'); },                                       // oil / puddle
+        (x, y) => { dot(x, y, 1, 1, '#9aa3b5'); dot(x + 8 * P, y, 1, 1, '#9aa3b5'); },                                                             // nails
+        (x, y) => { for (let i = 0; i < 4; i++) dot(x + i * P, y + (i % 2) * P, 1, 1, 'rgba(10,8,20,.45)'); },                                       // plank crack
+        (x, y) => { dot(x, y, 3, 3, 'rgba(200,170,110,.35)'); dot(x + P, y + P, 1, 1, 'rgba(10,8,20,.4)'); },                                       // rope / coil
+      ],
+      foundry: [
+        (x, y) => { dot(x, y, 5, 3, 'rgba(5,5,10,.45)'); dot(x + P, y + P, 2, 1, 'rgba(120,120,160,.25)'); },                                       // oil
+        (x, y) => { dot(x, y, 3, 2, 'rgba(170,80,30,.45)'); dot(x + P, y + 2 * P, 2, 1, 'rgba(170,80,30,.35)'); },                                  // rust
+        (x, y) => { dot(x, y, 4, 1, 'rgba(255,200,40,.35)'); dot(x, y + 2 * P, 4, 1, 'rgba(255,200,40,.35)'); },                                    // worn hazard paint
+        (x, y) => { dot(x, y, 1, 1, 'rgba(255,140,40,.6)'); dot(x + 2 * P, y + P, 1, 1, 'rgba(255,90,30,.5)'); },                                     // embers
+      ],
+    }[id];
+    if (!D) return;
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!floor(x, y) || siteAt((x + .5) * TILE, (y + .5) * TILE) || tileAt(x, y) === 'n' || tileAt(x, y) === 's') continue;
+      const n = rnd() < .5 ? 0 : rnd() < .7 ? 1 : 2;
+      for (let k = 0; k < n; k++) D[(rnd() * D.length) | 0](x * TILE + 8 + rnd() * 40, y * TILE + 10 + rnd() * 40);
+    }
+  }
+  // a site, painted on the ground: a light tint, a dashed painted border with corner brackets, and the letter
+  // stencilled faintly on the floor (was: loud stripes and a giant outlined letter)
+  siteDecal(c, s, x, y, sw, sh, th) {
+    const m = 10, x0 = x + m, y0 = y + m, w = sw - m * 2, h = sh - m * 2;
+    c.save();
+    c.globalAlpha = .16; c.fillStyle = th.site; c.fillRect(x0, y0, w, h); c.globalAlpha = 1;
+    // dashed border
+    c.strokeStyle = th.site; c.lineWidth = 6; c.setLineDash([18, 14]); c.globalAlpha = .75; c.strokeRect(x0, y0, w, h); c.setLineDash([]);
+    // corner brackets
+    c.globalAlpha = .95; c.lineWidth = 8; c.lineCap = 'square'; const L = 34;
+    for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x0 + w, y0, -1, 1], [x0, y0 + h, 1, -1], [x0 + w, y0 + h, -1, -1]]) { c.beginPath(); c.moveTo(cx + sx * L, cy); c.lineTo(cx, cy); c.lineTo(cx, cy + sy * L); c.stroke(); }
+    // the letter painted on the ground in chunky pixels (5x7 glyph), with a darker drop under it
+    const G = { A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'] }[s.id];
+    if (G) {
+      const u = Math.max(10, Math.min(18, Math.floor(h * .5 / 7))), gx = s.cx - 2.5 * u, gy = s.cy - 3.5 * u;
+      for (const [off, col, al] of [[4, '#1a1333', .22], [0, th.site, .55]]) {
+        c.globalAlpha = al; c.fillStyle = col;
+        G.forEach((row, yy) => [...row].forEach((v, xx) => { if (v === '1') c.fillRect(gx + xx * u + off, gy + yy * u + off, u, u); }));
+      }
+    }
+    c.restore();
   }
 
   // a raised pixel prop: its sprite as the top, lifted by h, and a darkened slice of it as the front face
@@ -254,7 +429,7 @@ export class Renderer {
           else { c.fillRect(px + 4, py + 2, TILE - 8, 10); c.strokeRect(px + 4, py + 2, TILE - 8, 10); }
         }
       } else if (t === 'v' && this.pxOn) {
-        c.globalAlpha = .55; c.save(); c.translate(px + TILE / 2, py + TILE / 2); c.imageSmoothingEnabled = false; item(c, 'vent', TILE); c.restore(); c.globalAlpha = 1;
+        this.ductGrate(c, d.x, d.y);
       } else if (t === 'v') {
         // vent grate over anyone crawling inside
         c.fillStyle = 'rgba(60,58,82,.62)'; c.fillRect(px, py, TILE, TILE);
@@ -346,7 +521,9 @@ export class Renderer {
     const sk = hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null, held = anim === 'idle' || anim === 'walk' || anim === 'sneak';
     if (sk) {
       // character skin: the same character in every pose; falls back to the older art while its sprites load
-      if (since < .5 && held) { const t0 = skinFrame(sk, wid, e.team, e.ang, 'shoot', 0); if (t0) af = skinFrame(sk, wid, e.team, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (t0.n - 1) : 1); }
+      // firing on the move: the walk-and-fire clip, legs in step with the walk; standing still: the firing clip
+      if (since < .5 && held && (anim === 'walk' || anim === 'sneak')) af = skinFrame(sk, wid, e.team, e.ang, 'walkshoot', e.walk * (anim === 'sneak' ? .6 : .9));
+      if (!af && since < .5 && held) { const t0 = skinFrame(sk, wid, e.team, e.ang, 'shoot', 0); if (t0) af = skinFrame(sk, wid, e.team, e.ang, 'shoot', since < .16 ? 1 + since / .16 * (t0.n - 1) : 1); }
       if (!af && held) af = skinFrame(sk, wid, e.team, e.ang, anim === 'sneak' ? 'walk' : anim, anim === 'idle' ? f : e.walk * (anim === 'sneak' ? .6 : .9));
       if (!held) sf0 = skinFrame(sk, wid, e.team, e.ang, anim, f) || skinFrame(sk, 'base', e.team, e.ang, anim, f);   // crouch / throw with the gun he's holding
     }
@@ -382,18 +559,16 @@ export class Renderer {
     };
     const away = fr.dir >= 5 && fr.dir <= 7;
     if (af) {} else if (away) gun();
+    // the charge strapped to his back: behind the sprite when he faces the camera (his back is turned away), on top otherwise
+    const carrying = g.bomb.state === 'carried' && g.bomb.carrier === e, backAway = Math.sin(e.ang) > .25;
+    if (carrying && backAway) this.backCharge(e, oy, true);
     c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size);
-    if (e.suit && e.suit !== 'none' && fr.mask) this.suitOver(fr, e, size, oy, alpha);
     if (af || (sf0 && fr.gun)) this.gunOver(fr, wid, (e.gunSkins && e.gunSkins[wid]) || e.wrap, size, oy, alpha, af ? e.recoil || 0 : 0); // crouch / throw keep their gun skin too
     if (e.hitT > 0) { c.globalAlpha = alpha * .75; c.drawImage(fr.white || this.whiteOf(fr), fr.white ? fr.sx : 0, fr.white ? fr.sy : 0, fr.s, fr.s, -size / 2, -size / 2 + oy, size, size); c.globalAlpha = alpha; }
     if (!af && !away) gun();
-    // hats sit on the helmet
-    if (e.skin && e.skin !== 'none') { const hx = (fr.head[0] - fr.s / 2) * S, hy = (fr.head[1] - fr.s / 2) * S + oy + 9; c.save(); c.translate(hx, hy); c.rotate(e.ang); c.scale(.72, .72); this.skin(e.skin, alpha); c.restore(); }
+    // (hats and suits are retired until they're remade for this art)
     // the charge on your back
-    if (g.bomb.state === 'carried' && g.bomb.carrier === e) {
-      c.save(); c.translate(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 6); item(c, 'charge', 24); c.restore();
-      c.fillStyle = Math.sin(this.t * 10) > 0 ? '#ff3b3b' : '#7a1d1d'; c.beginPath(); c.arc(-Math.cos(e.ang) * 16, -Math.sin(e.ang) * 16 + oy + 4, 3.5, 0, 7); c.fill();
-    }
+    if (carrying && !backAway) this.backCharge(e, oy, false);
     if (bare) { c.restore(); return; }
     if (this.ohq) this.ohq.push([e, alpha, mine]); else this.overhead(e, g, alpha, mine, -58);
     c.restore();
@@ -624,6 +799,13 @@ export class Renderer {
     }
     c.fillStyle = pat[id];
   }
+  // a player portrait (the PixelLab avatars), fitted to the canvas; falls back to the trooper if the art isn't there
+  portrait(canvas, idx, look) {
+    const k = canvas.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, canvas.width, canvas.height); k.imageSmoothingEnabled = false;
+    if (!fxSprite(k, 'portrait_' + ((idx % 5) + 5) % 5, canvas.width / 2, canvas.height / 2, canvas.width * .96)) this.preview(canvas, look || {}, 0);
+  }
+  // a PixelLab explosion played once at x,y (falls back to nothing: the rings and bursts still play)
+  explosion(x, y, size) { const n = fxFrames('explosion'); if (n) this.add({ kind: 'sprite', key: 'explosion', n, x, y, size, life: .7, drag: 0 }); }
   // kill effects: extra flourish when this player gets a kill
   killFx(id, x, y) {
     const rnd = (a, b) => a + Math.random() * (b - a);
@@ -708,12 +890,20 @@ export class Renderer {
     for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rad = i % 2 ? r * .45 : r; c.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
     c.closePath(); c.fillStyle = color; c.strokeStyle = INK; c.lineWidth = 2.5; c.fill(); c.stroke();
   }
+  // the charge worn on the back: a small brick at torso height, shifted away from where he's facing
+  backCharge(e, oy, behind) {
+    const c = this.c, bx = -Math.cos(e.ang) * 13, by = oy - 4 - (behind ? 16 : 0) - Math.sin(e.ang) * 6;
+    c.save(); c.imageSmoothingEnabled = false;
+    if (!fxSprite(c, 'charge', bx, by, 30)) { c.translate(bx, by); item(c, 'charge', 24); c.translate(-bx, -by); }
+    if (Math.sin(this.t * 9) > .2) { c.fillStyle = '#ff3b3b'; c.fillRect(bx + 7, by - 11, 4, 4); }
+    c.restore();
+  }
   charge(x, y, pulse, armed) {
     const c = this.c; c.save(); c.translate(x, y);
     if (armed) { c.globalAlpha = Math.max(0, pulse) * .5; c.fillStyle = '#ff3b3b'; c.beginPath(); c.arc(0, 0, 26 + (1 - pulse) * 40, 0, 7); c.fill(); c.globalAlpha = 1; }
     c.fillStyle = 'rgba(40,20,70,.28)'; c.beginPath(); c.ellipse(3, 8, 17, 10, 0, 0, 7); c.fill();
     if (this.pxOn) {
-      c.imageSmoothingEnabled = false; item(c, 'charge', 40);
+      c.imageSmoothingEnabled = false; if (!fxSprite(c, 'charge', 0, 0, 48)) item(c, 'charge', 40);
       if (armed && pulse > .4) { c.fillStyle = '#ff3b3b'; c.beginPath(); c.arc(0, -4, 4, 0, 7); c.fill(); }
       c.restore(); return;
     }
@@ -747,33 +937,62 @@ export class Renderer {
     c.imageSmoothingEnabled = !this.pxOn; // crisp pixels for the pixel art
     c.drawImage(this.floor, 0, 0);
 
-    for (const d of this.decals) { c.globalAlpha = .5; c.fillStyle = d.color; c.beginPath(); c.ellipse(d.x, d.y, d.r, d.r * .8, d.a, 0, 7); c.fill(); }
-    c.globalAlpha = 1;
+    { // ground effects (scorch marks, molotov fire): pixelated on the art grid in pixel mode
+      const k = this.pxOn ? this.pxBegin(ox, oy, sc) : c;
+    for (const d of this.decals) {
+      if (!this.pxOn) { k.globalAlpha = .5; k.fillStyle = d.color; k.beginPath(); k.ellipse(d.x, d.y, d.r, d.r * .8, d.a, 0, 7); k.fill(); continue; }
+      if (d.scorch && fxFrames('scorch')) { k.globalAlpha = .85; fxSprite(k, 'scorch', d.x, d.y, d.r * 2.2); continue; }
+      // pixel mode: a ragged blotch with a darker middle and a few flecks
+      const sd = seeded(Math.floor(d.x * 7 + d.y * 13) + 1);
+      k.globalAlpha = .42; k.fillStyle = d.color; k.beginPath();
+      for (let n = 0; n < 7; n++) { const a = sd() * 6.28, rr0 = d.r * .45 * sd(), r = d.r * (.45 + sd() * .4); k.moveTo(d.x + Math.cos(a) * rr0 + r, d.y + Math.sin(a) * rr0 * .8); k.arc(d.x + Math.cos(a) * rr0, d.y + Math.sin(a) * rr0 * .8, r, 0, 7); }
+      k.fill(); k.globalAlpha = .35; k.beginPath(); k.arc(d.x, d.y, d.r * .38, 0, 7); k.fill();
+      k.globalAlpha = .5; for (let n = 0; n < 6; n++) { const a = sd() * 6.28, r = d.r * (1 + sd() * .5); k.fillRect(d.x + Math.cos(a) * r, d.y + Math.sin(a) * r * .8, 4.6, 4.6); }
+    }
+    k.globalAlpha = 1;
 
     // molotov fire: one continuous glowing patch, then teardrop flames that flicker on every burning tile
     for (const f of g.fires) {
       const life = Math.max(0, Math.min(1, f.t / .7, (f.max - f.t) / .2));
-      c.globalAlpha = .42 * life; c.fillStyle = '#ff6a1a';
-      for (const cell of f.list) { rr(c, cell.x * TILE - 4, cell.y * TILE - 4, TILE + 8, TILE + 8, 22); c.fill(); }
-      c.globalAlpha = .3 * life; c.fillStyle = '#ffb020';
-      for (const cell of f.list) { rr(c, cell.x * TILE + 10, cell.y * TILE + 10, TILE - 20, TILE - 20, 14); c.fill(); }
+      if (this.pxOn && fxFrames('fire')) {
+        // a soft glow under PixelLab flames on every burning tile
+        k.globalAlpha = .35 * life; k.fillStyle = '#ff6a1a'; k.beginPath();
+        for (const cell of f.list) { const cx = (cell.x + .5) * TILE, cy = (cell.y + .5) * TILE; k.moveTo(cx + TILE * .62, cy); k.arc(cx, cy, TILE * .62, 0, 7); } k.fill();
+        k.globalAlpha = life;
+        for (const cell of f.list) { const h = (cell.x * 31 + cell.y * 17 + f.seed) % 7; fxSprite(k, 'fire', (cell.x + .5) * TILE + (h - 3) * 3, (cell.y + .5) * TILE - 6, TILE * 1.25, this.t * 10 + h); }
+        k.globalAlpha = 1; continue;
+      } else if (this.pxOn) {
+        // one ragged burning patch: dark red edge, orange body, yellow hot spots (bands, not soft blur)
+        const blob = (m, col, al) => { k.globalAlpha = al * life; k.fillStyle = col; k.beginPath();
+          for (const cell of f.list) { const h = (cell.x * 31 + cell.y * 17 + f.seed) % 7, cx = (cell.x + .5) * TILE + (h - 3) * 3, cy = (cell.y + .5) * TILE + ((h * 5) % 7 - 3) * 3, r = TILE * m * (1 + .06 * Math.sin(this.t * 5 + h)); k.moveTo(cx + r, cy); k.arc(cx, cy, r, 0, 7); }
+          k.fill(); };
+        blob(.66, '#8a2a10', .55); blob(.52, '#ff6a1a', .55); blob(.26, '#ffb020', .5);
+      } else {
+        k.globalAlpha = .42 * life; k.fillStyle = '#ff6a1a';
+        for (const cell of f.list) { rr(k, cell.x * TILE - 4, cell.y * TILE - 4, TILE + 8, TILE + 8, 22); k.fill(); }
+        k.globalAlpha = .3 * life; k.fillStyle = '#ffb020';
+        for (const cell of f.list) { rr(k, cell.x * TILE + 10, cell.y * TILE + 10, TILE - 20, TILE - 20, 14); k.fill(); }
+      }
       const flame = (x, y, w, h, col) => {
-        c.fillStyle = col; c.beginPath(); c.moveTo(x, y - h);
-        c.bezierCurveTo(x + w * .9, y - h * .45, x + w, y, x, y);
-        c.bezierCurveTo(x - w, y, x - w * .9, y - h * .45, x, y - h); c.fill();
+        k.fillStyle = col; k.beginPath(); k.moveTo(x, y - h);
+        k.bezierCurveTo(x + w * .9, y - h * .45, x + w, y, x, y);
+        k.bezierCurveTo(x - w, y, x - w * .9, y - h * .45, x, y - h); k.fill();
       };
       for (const cell of f.list) {
         const px = cell.x * TILE, py = cell.y * TILE, h0 = (cell.x * 7 + cell.y * 13 + f.seed) % 10;
-        for (let k = 0; k < 2; k++) {
-          const s = (h0 + k * 4.7) % 10, fl = .7 + .3 * Math.sin(this.t * 11 + s * 2.3 + k * 1.7);
-          const fx = px + 16 + (s * 37 + k * 17) % 32, fy = py + 34 + (s * 23) % 22;
-          c.globalAlpha = .95 * life; c.lineWidth = 3; c.strokeStyle = 'rgba(122,29,10,.55)';
-          flame(fx, fy, 10 * fl + 3, 30 * fl + 6, '#ff4d1a'); c.stroke();
+        for (let n = 0; n < 2; n++) {
+          const s = (h0 + n * 4.7) % 10, fl = .7 + .3 * Math.sin(this.t * 11 + s * 2.3 + n * 1.7);
+          const fx = px + 16 + (s * 37 + n * 17) % 32, fy = py + 34 + (s * 23) % 22;
+          k.globalAlpha = .95 * life; k.lineWidth = 3; k.strokeStyle = 'rgba(122,29,10,.55)';
+          flame(fx, fy, 10 * fl + 3, 30 * fl + 6, '#ff4d1a'); k.stroke();
           flame(fx, fy - 1, 6 * fl + 2, 19 * fl + 4, '#ffb020');
           flame(fx, fy - 2, 3 * fl + 1, 9 * fl + 2, '#fff6a8');
         }
       }
-      c.globalAlpha = 1;
+      k.globalAlpha = 1;
+    }
+
+      if (this.pxOn) this.pxEnd();
     }
 
     // guns lying on the floor, gently pulsing so they're easy to spot
@@ -831,7 +1050,7 @@ export class Renderer {
       this.ohq = [];
       for (let r = r0; r <= r1; r++) {
         c.imageSmoothingEnabled = false;
-        if (vx1 > vx0) c.drawImage(this.walls, vx0, r * TILE, vx1 - vx0, TILE + WALL_H, vx0, r * TILE - WALL_H, vx1 - vx0, TILE + WALL_H);
+        const L = this.wallLift || WALL_H; if (vx1 > vx0) c.drawImage(this.walls, vx0, r * TILE, vx1 - vx0, TILE + L, vx0, r * TILE - L, vx1 - vx0, TILE + L);
         if (this.dyn && this.dyn.length) this.drawDynamic(g, r);
         const list = rows.get(r); if (list) { list.sort((p, q) => p[0].y - q[0].y); for (const [e, a] of list) this.trooper(e, g, a, e === g.player); }
         if (this.dyn && this.dyn.length) this.drawDynamic(g, r, true); // vent grates over anyone crawling inside
@@ -883,23 +1102,48 @@ export class Renderer {
 
     // planks, doors and vent grates: they change during a round, so they're drawn live
     if (!this.pxOn && this.dyn && this.dyn.length) this.drawDynamic(g);
-    if (!this.wallsEmpty) c.drawImage(this.walls, 0, -WALL_H);
+    if (!this.wallsEmpty) c.drawImage(this.walls, 0, -(this.wallLift || WALL_H));
 
-    // smoke clouds sit on top of the world: lumpy overlapping puffs that drift a little
-    for (const s of g.smokes) {
+    const texts = [];
+    // smoke clouds sit on top of the world: solid pixel-art puffs (dark rim, light body, bright tops), faded as a
+    // whole so the bands stay crisp
+    if (this.pxOn && g.smokes.length && fxFrames('smoke')) {
+      // PixelLab smoke puffs, each billowing on its own beat, filling the cloud
+      for (const s of g.smokes) {
+        const R = g.smokeR(s), fade = Math.min(1, s.t / 1.5); c.save(); c.imageSmoothingEnabled = false; c.globalAlpha = .96 * fade;
+        const puffs = [];
+        // big overlapping puffs so they read as one dense cloud filling the smoke's radius
+        for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + s.seed, rr0 = (i % 3 === 0 ? .3 : .6) * R; puffs.push([s.x + Math.cos(a + this.t * .07) * rr0, s.y + Math.sin(a + this.t * .07) * rr0 * .9, R * (i % 3 === 0 ? 1.25 : 1.05), i]); }
+        puffs.push([s.x, s.y - R * .1, R * 1.5, 12]); puffs.sort((p, q) => p[1] - q[1]);
+        for (const [px, py, w, i] of puffs) fxSprite(c, 'smoke', px, py, w, this.t * 6 + i * 1.7);
+        c.restore();
+      }
+    } else if (this.pxOn && g.smokes.length) {
+      for (const s of g.smokes) {
+        const R = g.smokeR(s), fade = Math.min(1, s.t / 1.5), sk = this.pxBegin(ox, oy, sc), puffs = [];
+        for (let i = 0; i < 14; i++) {
+          const a = i / 14 * Math.PI * 2 + s.seed, rr0 = (i % 3 === 0 ? .25 : .62) * R;
+          puffs.push([s.x + Math.cos(a + this.t * .07) * rr0, s.y + Math.sin(a + this.t * .07) * rr0 * .9, R * (i % 3 === 0 ? .62 : .48) * (1 + .05 * Math.sin(this.t * 1.3 + i))]);
+        }
+        puffs.push([s.x, s.y - 4, R * .55]);
+        for (const [col, dx, dy, m] of [['#5e5780', 0, 6, 1.06], ['#bdb6d6', 0, 0, 1], ['#e2deef', -4, -6, .78], ['#f6f4fb', -7, -10, .45]]) {
+          sk.fillStyle = col; sk.beginPath(); for (const [px, py, pr] of puffs) { sk.moveTo(px + dx + pr * m, py + dy); sk.arc(px + dx, py + dy, pr * m, 0, 7); } sk.fill();
+        }
+        this.pxEnd(.94 * fade);
+      }
+    } else for (const s of g.smokes) {
       const R = g.smokeR(s), fade = Math.min(1, s.t / 1.5);
       for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 14; i++) {
         const a = i / 14 * Math.PI * 2 + s.seed, rr0 = (i % 3 === 0 ? .25 : .62) * R;
         const px = s.x + Math.cos(a + this.t * .07) * rr0, py = s.y + Math.sin(a + this.t * .07) * rr0 * .9;
         const pr = R * (i % 3 === 0 ? .62 : .48) * (1 + .05 * Math.sin(this.t * 1.3 + i));
-        c.globalAlpha = (pass ? .9 : .55) * fade;
-        c.fillStyle = pass ? '#dcd8ec' : '#8f88b0';
+        c.globalAlpha = (pass ? .9 : .55) * fade; c.fillStyle = pass ? '#dcd8ec' : '#8f88b0';
         c.beginPath(); c.arc(px, py + (pass ? 0 : 8), pr * (pass ? 1 : 1.05), 0, 7); c.fill();
       }
-      c.globalAlpha = .9 * fade; c.fillStyle = '#ebe8f6'; c.beginPath(); c.arc(s.x, s.y - 4, R * .55, 0, 7); c.fill();
-      c.globalAlpha = 1;
+      c.globalAlpha = .9 * fade; c.fillStyle = '#ebe8f6'; c.beginPath(); c.arc(s.x, s.y - 4, R * .55, 0, 7); c.fill(); c.globalAlpha = 1;
     }
-
+    { // particles: pixelated on the art grid in pixel mode
+      const k = this.pxOn ? this.pxBegin(ox, oy, sc) : c;
     // particles
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const p = this.fx[i]; p.life -= dt;
@@ -909,49 +1153,54 @@ export class Renderer {
       p.vx *= dr; p.vy *= dr; p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.kind === 'orbit') { const t = 1 - f, r = p.r0 * f; p.x = p.cx + Math.cos(p.a0 + p.turn * t * t) * r; p.y = p.cy + Math.sin(p.a0 + p.turn * t * t) * r * .8; }
       if (p.kind === 'ring') {
-        const r = p.size * (1 - f * f); c.globalAlpha = f; c.lineWidth = p.width * f + 2; c.strokeStyle = p.color; c.beginPath(); c.arc(p.x, p.y, r, 0, 7); c.stroke();
+        const r = p.size * (1 - f * f); k.globalAlpha = f; k.lineWidth = p.width * f + 2; k.strokeStyle = p.color; k.beginPath(); k.arc(p.x, p.y, r, 0, 7); k.stroke();
       } else if (p.kind === 'bolt') {
-        c.globalAlpha = f; c.lineJoin = 'round'; c.lineCap = 'round';
-        for (const [lw, col] of [[p.size + 5, INK], [p.size, p.color]]) { c.strokeStyle = col; c.lineWidth = lw; c.beginPath(); p.pts.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.stroke(); }
+        k.globalAlpha = f; k.lineJoin = 'round'; k.lineCap = 'round';
+        for (const [lw, col] of [[p.size + 5, INK], [p.size, p.color]]) { k.strokeStyle = col; k.lineWidth = lw; k.beginPath(); p.pts.forEach(([px, py], i) => i ? k.lineTo(px, py) : k.moveTo(px, py)); k.stroke(); }
       } else if (p.kind === 'text') {
-        c.globalAlpha = Math.min(1, f * 3); const s = p.size * (1 + Math.max(0, f - .8) * 2); this.txt(p.text, p.x, p.y, s, p.color);
+        texts.push(p); // crisp, on the real canvas after the pixel layer
       } else if (p.kind === 'square' || p.kind === 'star' || p.kind === 'heart') {
-        c.globalAlpha = Math.min(1, f * 2); c.save(); c.translate(p.x, p.y); c.rotate((p.spin || 0) * (p.max - p.life));
-        if (p.kind === 'square') { c.fillStyle = p.color; c.fillRect(-p.size / 2, -p.size / 2, p.size, p.size); }
+        k.globalAlpha = Math.min(1, f * 2); k.save(); k.translate(p.x, p.y); k.rotate((p.spin || 0) * (p.max - p.life));
+        if (p.kind === 'square') { k.fillStyle = p.color; k.fillRect(-p.size / 2, -p.size / 2, p.size, p.size); }
         else if (p.kind === 'star') this.star(0, 0, p.size, p.color);
-        else { const s = p.size / 10; c.fillStyle = p.color; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(0, 4 * s); c.bezierCurveTo(-12 * s, -4 * s, -5 * s, -12 * s, 0, -5 * s); c.bezierCurveTo(5 * s, -12 * s, 12 * s, -4 * s, 0, 4 * s); c.fill(); c.stroke(); }
-        c.restore();
+        else { const s = p.size / 10; k.fillStyle = p.color; k.strokeStyle = INK; k.lineWidth = 2; k.beginPath(); k.moveTo(0, 4 * s); k.bezierCurveTo(-12 * s, -4 * s, -5 * s, -12 * s, 0, -5 * s); k.bezierCurveTo(5 * s, -12 * s, 12 * s, -4 * s, 0, 4 * s); k.fill(); k.stroke(); }
+        k.restore();
+      } else if (p.kind === 'sprite') {
+        k.globalAlpha = Math.min(1, f / .3); fxSprite(k, p.key, p.x, p.y, p.size, Math.min(p.n - 1, (1 - f) / .75 * p.n)); // play through, hold the last frame and fade
       } else if (p.kind === 'coin') {
-        c.globalAlpha = Math.min(1, f * 3); const sq = Math.abs(Math.cos((p.spin || 10) * (p.max - p.life)));
-        c.save(); c.translate(p.x, p.y); c.scale(Math.max(.15, sq), 1); c.fillStyle = '#ffd23f'; c.strokeStyle = INK; c.lineWidth = 2.5; c.beginPath(); c.arc(0, 0, p.size, 0, 7); c.fill(); c.stroke();
-        c.fillStyle = '#fff6b8'; c.fillRect(-p.size * .35, -p.size * .5, p.size * .3, p.size * .5); c.restore();
+        k.globalAlpha = Math.min(1, f * 3); const sq = Math.abs(Math.cos((p.spin || 10) * (p.max - p.life)));
+        k.save(); k.translate(p.x, p.y); k.scale(Math.max(.15, sq), 1); k.fillStyle = '#ffd23f'; k.strokeStyle = INK; k.lineWidth = 2.5; k.beginPath(); k.arc(0, 0, p.size, 0, 7); k.fill(); k.stroke();
+        k.fillStyle = '#fff6b8'; k.fillRect(-p.size * .35, -p.size * .5, p.size * .3, p.size * .5); k.restore();
       } else if (p.kind === 'flake') {
-        c.globalAlpha = Math.min(1, f * 2); c.save(); c.translate(p.x, p.y); c.rotate((p.spin || 0) * (p.max - p.life)); c.strokeStyle = p.color; c.lineWidth = 2.5; c.lineCap = 'round';
-        c.beginPath(); for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3; c.moveTo(Math.cos(a) * p.size, Math.sin(a) * p.size); c.lineTo(-Math.cos(a) * p.size, -Math.sin(a) * p.size); } c.stroke(); c.restore();
+        k.globalAlpha = Math.min(1, f * 2); k.save(); k.translate(p.x, p.y); k.rotate((p.spin || 0) * (p.max - p.life)); k.strokeStyle = p.color; k.lineWidth = 2.5; k.lineCap = 'round';
+        k.beginPath(); for (let n = 0; n < 3; n++) { const a = n * Math.PI / 3; k.moveTo(Math.cos(a) * p.size, Math.sin(a) * p.size); k.lineTo(-Math.cos(a) * p.size, -Math.sin(a) * p.size); } k.stroke(); k.restore();
       } else if (p.kind === 'ghost') {
-        const s = p.size, wx = Math.sin(this.t * 6 + p.wob) * 6; c.globalAlpha = Math.min(.9, f * 1.6); c.save(); c.translate(p.x + wx, p.y);
-        c.fillStyle = p.color; c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.arc(0, -s * .2, s * .6, Math.PI, 0); c.lineTo(s * .6, s * .55);
-        for (let k = 0; k < 4; k++) c.lineTo(s * .6 - (k + .5) * s * .3, s * (k % 2 ? .55 : .35)); c.lineTo(-s * .6, s * .55); c.closePath(); c.fill(); c.stroke();
-        c.fillStyle = INK; c.beginPath(); c.arc(-s * .2, -s * .2, s * .1, 0, 7); c.arc(s * .2, -s * .2, s * .1, 0, 7); c.fill(); c.beginPath(); c.ellipse(0, s * .08, s * .1, s * .14, 0, 0, 7); c.fill(); c.restore();
+        const s = p.size, wx = Math.sin(this.t * 6 + p.wob) * 6; k.globalAlpha = Math.min(.9, f * 1.6); k.save(); k.translate(p.x + wx, p.y);
+        k.fillStyle = p.color; k.strokeStyle = INK; k.lineWidth = 3; k.beginPath(); k.arc(0, -s * .2, s * .6, Math.PI, 0); k.lineTo(s * .6, s * .55);
+        for (let n = 0; n < 4; n++) k.lineTo(s * .6 - (n + .5) * s * .3, s * (n % 2 ? .55 : .35)); k.lineTo(-s * .6, s * .55); k.closePath(); k.fill(); k.stroke();
+        k.fillStyle = INK; k.beginPath(); k.arc(-s * .2, -s * .2, s * .1, 0, 7); k.arc(s * .2, -s * .2, s * .1, 0, 7); k.fill(); k.beginPath(); k.ellipse(0, s * .08, s * .1, s * .14, 0, 0, 7); k.fill(); k.restore();
       } else if (p.kind === 'skull') {
-        const s = p.size * (1 + Math.max(0, f - .8) * 1.5); c.globalAlpha = Math.min(1, f * 2.5); c.save(); c.translate(p.x, p.y);
-        c.fillStyle = p.color; c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.arc(0, -s * .1, s * .5, Math.PI * .85, Math.PI * .15); c.lineTo(s * .3, s * .45); c.lineTo(-s * .3, s * .45); c.closePath(); c.fill(); c.stroke();
-        c.fillStyle = INK; c.beginPath(); c.arc(-s * .2, -s * .08, s * .13, 0, 7); c.arc(s * .2, -s * .08, s * .13, 0, 7); c.fill();
-        c.beginPath(); c.moveTo(0, s * .08); c.lineTo(-s * .07, s * .2); c.lineTo(s * .07, s * .2); c.fill(); c.fillRect(-s * .15, s * .32, s * .06, s * .13); c.fillRect(s * .09, s * .32, s * .06, s * .13); c.restore();
+        const s = p.size * (1 + Math.max(0, f - .8) * 1.5); k.globalAlpha = Math.min(1, f * 2.5); k.save(); k.translate(p.x, p.y);
+        k.fillStyle = p.color; k.strokeStyle = INK; k.lineWidth = 3; k.beginPath(); k.arc(0, -s * .1, s * .5, Math.PI * .85, Math.PI * .15); k.lineTo(s * .3, s * .45); k.lineTo(-s * .3, s * .45); k.closePath(); k.fill(); k.stroke();
+        k.fillStyle = INK; k.beginPath(); k.arc(-s * .2, -s * .08, s * .13, 0, 7); k.arc(s * .2, -s * .08, s * .13, 0, 7); k.fill();
+        k.beginPath(); k.moveTo(0, s * .08); k.lineTo(-s * .07, s * .2); k.lineTo(s * .07, s * .2); k.fill(); k.fillRect(-s * .15, s * .32, s * .06, s * .13); k.fillRect(s * .09, s * .32, s * .06, s * .13); k.restore();
       } else if (p.kind === 'hole') {
-        const r = p.size * Math.sin(Math.min(1, (1 - f) * 3) * Math.PI / 2) * Math.min(1, f * 4); c.globalAlpha = 1;
-        c.fillStyle = '#0c0820'; c.strokeStyle = '#b388ff'; c.lineWidth = 4; c.beginPath(); c.arc(p.x, p.y, Math.max(1, r), 0, 7); c.fill(); c.stroke();
+        const r = p.size * Math.sin(Math.min(1, (1 - f) * 3) * Math.PI / 2) * Math.min(1, f * 4); k.globalAlpha = 1;
+        k.fillStyle = '#0c0820'; k.strokeStyle = '#b388ff'; k.lineWidth = 4; k.beginPath(); k.arc(p.x, p.y, Math.max(1, r), 0, 7); k.fill(); k.stroke();
       } else if (p.kind === 'slash') {
-        c.globalAlpha = f; c.strokeStyle = p.color; c.lineWidth = 7 * f + 2; c.lineCap = 'round';
-        c.beginPath(); c.arc(p.x, p.y, p.size, p.a - .9 + (1 - f) * .4, p.a + .9 - (1 - f) * .4); c.stroke();
+        k.globalAlpha = f; k.strokeStyle = p.color; k.lineWidth = 7 * f + 2; k.lineCap = 'round';
+        k.beginPath(); k.arc(p.x, p.y, p.size, p.a - .9 + (1 - f) * .4, p.a + .9 - (1 - f) * .4); k.stroke();
       } else if (p.kind === 'muzzle') {
-        c.globalAlpha = f; c.save(); c.translate(p.x, p.y); c.rotate(p.a); c.fillStyle = '#fff6a8'; c.strokeStyle = '#ff9d2e'; c.lineWidth = 3;
-        c.beginPath(); c.moveTo(0, -7); c.lineTo(p.size, 0); c.lineTo(0, 7); c.lineTo(6, 0); c.closePath(); c.fill(); c.stroke(); c.restore();
+        k.globalAlpha = f; k.save(); k.translate(p.x, p.y); k.rotate(p.a); k.fillStyle = '#fff6a8'; k.strokeStyle = '#ff9d2e'; k.lineWidth = 3;
+        k.beginPath(); k.moveTo(0, -7); k.lineTo(p.size, 0); k.lineTo(0, 7); k.lineTo(6, 0); k.closePath(); k.fill(); k.stroke(); k.restore();
       } else {
-        c.globalAlpha = Math.min(1, f * 2); c.fillStyle = p.color; c.beginPath(); c.arc(p.x, p.y, p.size * (p.grow ? 1 + (1 - f) * p.grow : f), 0, 7); c.fill();
+        k.globalAlpha = Math.min(1, f * 2); k.fillStyle = p.color; k.beginPath(); k.arc(p.x, p.y, p.size * (p.grow ? 1 + (1 - f) * p.grow : f), 0, 7); k.fill();
       }
-      c.globalAlpha = 1;
+      k.globalAlpha = 1;
     }
+      if (this.pxOn) this.pxEnd();
+    }
+    for (const p of texts) { const f = p.life / p.max; c.globalAlpha = Math.min(1, f * 3); const sz = p.size * (1 + Math.max(0, f - .8) * 2); this.txt(p.text, p.x, p.y, sz, p.color); c.globalAlpha = 1; }
     c.restore();
 
     if (v) this.drawFog(v, ox, oy);

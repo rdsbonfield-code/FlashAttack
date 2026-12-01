@@ -43,6 +43,8 @@ animations of one skin, plus retries). Get the user's go-ahead with the cost bef
    Character -> the game palette (team parts become the magenta team key the game paints red / blue); lime -> the gun's
    body ramp, magenta -> its accent ramp (`guns.json`), so every gun matches its icon from every angle; gun masks written
    alongside for gun skins and the firing flash.
+   If a clip goes wrong only in its later frames (a second gun, a prop on the ground), list it in
+   `<work>/<skin>/holds.json` (`{"whisper/throw/north": 2}`) and `skin_clean.py` holds that good frame for the rest.
    `skin_clean.py` then strips the stray bits PixelLab leaves around frames (smoke trails, shells, 'bullets', hooks off
    the back in the firing clips; magenta specks that would show as red / blue blobs). The game draws its own muzzle flash.
 
@@ -62,6 +64,10 @@ animations of one skin, plus retries). Get the user's go-ahead with the cost bef
    - `python3 tools/stamp_version.py`, commit, push, `npx cap sync`.
 
 ## Mistakes we already made (don't repeat them)
+
+- **Deaths holding the gun** ended face-down with the gun out front, which looked like lying prone and aiming. Make one
+  death per skin (the gun flies out of his hands, he ends lying still, empty-handed), use it for every gun, and let
+  `skin_clean.py` strip any gun pixels - the dead drop their gun as a pickup anyway.
 
 - **Template animations** (`walking-8-frames`, `breathing-idle`, ...) animate a generic mannequin: the gun vanishes,
   jumps hands, a pistol becomes two pistols, key colours leak onto the armour. Only v3 for armed characters.
