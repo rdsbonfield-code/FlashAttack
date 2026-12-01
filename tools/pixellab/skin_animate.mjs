@@ -1,6 +1,6 @@
 // Step 2: every animation in PixelLab's v3 mode, which redraws the actual character each frame and so keeps the gun in his
 // hands. NEVER use template animations (walking-8-frames etc.) for armed characters: they drop, duplicate or swap the gun.
-//   node tools/pixellab/skin_animate.mjs <skin> [--guns pip,lancer] [--anims idle,walk_armed]
+//   node tools/pixellab/skin_animate.mjs <skin> [--guns pip,lancer] [--anims idle,walk_armed] [--one-dir]
 // All 8 directions. Don't mirror the left-facing ones: a mirror swaps his hands (he must be right-handed everywhere).
 import { connect, call } from './mcp.mjs';
 import { GUNS, GUN_IDS, load, save, log, retry, argFlag } from './common.mjs';
@@ -40,6 +40,7 @@ export const ANIMS = {
   death: [6, w => `shot, falling backwards onto the ground and dropping ${it(w)}, ending lying flat on his back`],
 };
 const guns = argFlag('guns', GUN_IDS.filter(w => st[w]).join(',')).split(',');
+const ONE_DIR = process.argv.includes('--one-dir');
 const anims = argFlag('anims', Object.keys(ANIMS).join(',')).split(',');
 await connect();
 const done = load(skin, 'animations.json');
@@ -47,7 +48,8 @@ for (const w of guns) for (const a of anims) {
   const dirs = DIRS.filter(d => !done[`${w}:${a}:${d}`]); if (!dirs.length) continue;
   const [n, desc, perDir] = ANIMS[a];
   // per-direction wording: one request per direction (same cost: one generation per direction either way)
-  const reqs = perDir ? Object.values(Object.groupBy(dirs, d => desc(w, d))) : [dirs];
+  // --one-dir: one request per direction (multi-direction requests sometimes come back with only the first one or two)
+  const reqs = perDir || ONE_DIR ? (ONE_DIR ? dirs.map(d => [d]) : Object.values(Object.groupBy(dirs, d => desc(w, d)))) : [dirs];
   for (const ds of reqs) {
     await retry(call, 'animate_character', { character_id: st[w], mode: 'v3', action_description: desc(w, ds[0]), animation_name: a, frame_count: n, directions: ds }, t => /job_ids/.test(t), `${w} ${a}`);
     for (const d of ds) done[`${w}:${a}:${d}`] = 1; save(skin, 'animations.json', done); log('queued', w, a, ds.join(' '));

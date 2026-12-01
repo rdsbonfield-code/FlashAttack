@@ -14,4 +14,16 @@ const d = path.join(skinDir(skin), 'download'); fs.rmSync(d, { recursive: true, 
 const zip = path.join(skinDir(skin), 'download.zip');
 execFileSync('curl', ['-s', '--fail', '-o', zip, `https://api.pixellab.ai/mcp/characters/${st[GUN_IDS.find(w => st[w])]}/download`]);
 execFileSync('unzip', ['-o', '-q', zip, '-d', d]);
+// requests made one direction at a time come back as separate clips named <anim>-<id>: merge them into <anim>/<dir>
+for (const part of fs.readdirSync(d)) {
+  const ad = path.join(d, part, 'animations'); if (!fs.existsSync(ad)) continue;
+  for (const a of fs.readdirSync(ad)) {
+    const m = a.match(/^(.+)-[0-9a-f]{8}$/); if (!m) continue;
+    for (const dir of fs.readdirSync(path.join(ad, a))) {
+      const to = path.join(ad, m[1], dir); if (fs.existsSync(to)) continue;
+      fs.mkdirSync(path.dirname(to), { recursive: true }); fs.renameSync(path.join(ad, a, dir), to);
+    }
+    fs.rmSync(path.join(ad, a), { recursive: true, force: true });
+  }
+}
 log('downloaded to', d, fs.readdirSync(d).join(' '));
