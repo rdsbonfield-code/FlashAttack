@@ -5,6 +5,7 @@ import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand, newNade, stepNade, unstickNade } from './game.js';
 import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
+import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
