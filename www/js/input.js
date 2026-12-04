@@ -12,6 +12,8 @@ const TAP_MS = 250;        // a press shorter than this with little movement is 
 const DEAD = .3;           // stick deflection (0..1) before a drag counts as aiming
 export const TAP_POWER = .75;
 
+// screen directions -> world directions: set by the game for the isometric camera (identity when top-down)
+const ident = (x, y) => [x, y];
 const diff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
 export class Input {
@@ -25,6 +27,8 @@ export class Input {
     this.nade = null;        // grenade button currently held
     this.nadeThrow = null;   // grenade throw waiting to happen
     this.lastCtrl = null;
+    this.toWorldDir = ident;   // screen direction -> world direction (same length)
+    this.toWorldDist = null;   // screen offset -> world distance
     this.pressed = { reload: false, swap: false, flash: false, frag: false, molly: false, smoke: false, knife: false, ping: false }; this.actionHeld = false;
 
     const opt = { passive: false };
@@ -100,7 +104,7 @@ export class Input {
       if (e.type === 'pointercancel' || n.over) return; // let go back on the button: cancelled
       const l = Math.hypot(n.dx, n.dy);
       if (n.moved < DEAD) this.nadeThrow = { type, ang: null, power: TAP_POWER, t: .6 };
-      else if (l >= DEAD) this.nadeThrow = { type, ang: Math.atan2(n.dy, n.dx), power: dragPower(l), t: .6 };
+      else if (l >= DEAD) { const [wx, wy] = this.toWorldDir(n.dx, n.dy); this.nadeThrow = { type, ang: Math.atan2(wy, wx), power: dragPower(l), t: .6 }; }
       // dragged out and back to the middle: cancelled
     };
     el.addEventListener('pointerup', release);
@@ -113,7 +117,8 @@ export class Input {
     const l = Math.hypot(n.dx, n.dy);
     if (n.moved < DEAD) return { type: n.type, ang: player.ang, power: TAP_POWER };
     if (l < DEAD) return null;
-    return { type: n.type, ang: Math.atan2(n.dy, n.dx), power: dragPower(l) };
+    const [wx, wy] = this.toWorldDir(n.dx, n.dy);
+    return { type: n.type, ang: Math.atan2(wy, wx), power: dragPower(l) };
   }
 
   // Build a control frame for the player. `nearest` is the angle to the closest visible enemy or null.
@@ -131,6 +136,7 @@ export class Input {
     const k = this.keys;
     c.mx = (k['d'] || k['arrowright'] ? 1 : 0) - (k['a'] || k['arrowleft'] ? 1 : 0) + this.move.dx;
     c.my = (k['s'] || k['arrowdown'] ? 1 : 0) - (k['w'] || k['arrowup'] ? 1 : 0) + this.move.dy;
+    [c.mx, c.my] = this.toWorldDir(c.mx, c.my);   // up on the stick / W is up the screen, whichever way the camera looks
     if (k['shift']) { c.mx *= .5; c.my *= .5; } // walk quietly
 
     // where you "face" when you're not aiming: the way you're walking (or last aimed, when standing still)
@@ -143,7 +149,7 @@ export class Input {
       const a = this.aim, al = Math.hypot(a.dx, a.dy);
       if (a.on && a.moved >= DEAD) {
         if (al >= DEAD) {          // dragging: aim that way and keep firing
-          let ang = Math.atan2(a.dy, a.dx);
+          const [wx, wy] = this.toWorldDir(a.dx, a.dy); let ang = Math.atan2(wy, wx);
           if (this.aimAssist !== false && nearest != null && Math.abs(diff(nearest, ang)) < .2) ang += diff(nearest, ang) * .5; // gentle aim assist
           c.aimAng = ang; c.fire = true;
         }                          // pulled back to the middle: hold fire, keep aim
@@ -156,10 +162,11 @@ export class Input {
       else if (kbNade) { c.throw = kbNade; c.power = TAP_POWER; c.throwAng = c.aimAng; }
     } else {
       // mouse: aim at the cursor, hold to fire, grenades land near the cursor
-      const dist = Math.hypot(this.mouse.y - screen.y, this.mouse.x - screen.x);
-      c.aimAng = Math.atan2(this.mouse.y - screen.y, this.mouse.x - screen.x);
+      const sx = this.mouse.x - screen.x, sy = this.mouse.y - screen.y, [wx, wy] = this.toWorldDir(sx, sy);
+      const dist = this.toWorldDist ? this.toWorldDist(sx, sy) : Math.hypot(sx, sy) / screen.scale; // in world units
+      c.aimAng = Math.atan2(wy, wx);
       c.fire = this.mouse.down;
-      const mpow = Math.min(1, Math.max(.35, dist / (screen.scale * 460)));
+      const mpow = Math.min(1, Math.max(.35, dist / 460));
       if (this.nadeThrow) { c.throw = this.nadeThrow.type; c.power = this.nadeThrow.ang == null ? mpow : this.nadeThrow.power; c.throwAng = this.nadeThrow.ang ?? c.aimAng; }
       else if (kbNade) { c.throw = kbNade; c.power = mpow; c.throwAng = c.aimAng; }
     }
