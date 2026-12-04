@@ -5,7 +5,7 @@ import { share, track, siteEvidence } from './knowledge.js';
 import { winChance } from './odds.js';
 import { attackEntrances, retakeEntrances } from './mapinfo.js';
 import { MODES } from './modes.js';
-import { newNade, stepNade, unstickNade } from './game.js';
+import { newNade, stepNade, unstickNade, isSidearm } from './game.js';
 import { MW, MH, currentMap, solid, los, SITES, SPAWNS, siteAt, tileAt, angDiff, rand, pick, passable } from './game.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -345,7 +345,12 @@ function lootFor(g, e) {
   if (!g.drops.length) return null;
   const mine = e.slots[0] ? WEAPONS[e.slots[0].id].price : 0;
   let best = null, bd = g.phase === 'end' ? 1400 : 480; // round won: go and pick up what they dropped
-  for (const d of g.drops) { const dd = Math.hypot(d.x - e.x, d.y - e.y); if (dd < bd && WEAPONS[d.id].price > mine) { bd = dd; best = d; } }
+  // a pistol is only worth the walk when your own is nearly dry
+  const side = e.slots[1], sideLow = !side || side.mag + side.res < WEAPONS[side.id].mag;
+  for (const d of g.drops) {
+    const dd = Math.hypot(d.x - e.x, d.y - e.y); if (dd >= bd) continue;
+    if (isSidearm(d.id) ? sideLow && d.mag + d.res > 0 : WEAPONS[d.id].price > mine) { bd = dd; best = d; }
+  }
   return best;
 }
 
