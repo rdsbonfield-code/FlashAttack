@@ -5,7 +5,7 @@ const DEFAULTS = {
   shake: true, vibrate: true, aimAssist: true, leftHanded: false,
   buttons: 'm', stick: 'm',                   // s / m / l
   fps: 60, showFps: false, side: 'atk', map: 'random',
-  skin: 'none', iso: true, difficulty: 'normal', tutorialDone: false, name: '', announcer: true, banter: true, hud: {},
+  skin: 'none', iso: true, difficulty: 'normal', tutorialDone: false, name: '', announcer: true, banter: true, hud: {}, aimColor: 'white',
   roundTime: 120,                             // round length for quick-play bomb matches, as Classic seconds (other modes scale the same)
 };
 
