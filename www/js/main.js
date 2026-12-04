@@ -696,14 +696,14 @@ input.minimapTap = (x, y) => {
 // ---------- profile ----------
 // portraits: yours is picked on the profile screen; bots get one from their name so it never changes
 function myAvatar() { return (S.avatar ?? 0) | 0; }
-function avatarOf(name) { let h = 7; for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % 5; }
+function avatarOf(name) { let h = 7; for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % R.PORTRAITS; }
 $('pf-av').addEventListener('click', e => { const b = e.target.closest('button[data-av]'); if (!b) return; sfx.click(); S.avatar = +b.dataset.av; saveSettings(); renderProfile(); refreshHome(); });
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 function showProfileButton() { refreshHome(); }
 function renderProfile() {
   const lv = levelInfo(P.xp), rk = rankFor(lv.level);
   R.portrait($('pf-canvas'), myAvatar(), lookOf());
-  $('pf-av').innerHTML = [0, 1, 2, 3, 4].map(i => `<button class="${i === myAvatar() ? 'on' : ''}" data-av="${i}" aria-label="Portrait ${i + 1}"><canvas width="64" height="64"></canvas></button>`).join('');
+  $('pf-av').innerHTML = [...Array(R.PORTRAITS).keys()].map(i => `<button class="${i === myAvatar() ? 'on' : ''}" data-av="${i}" aria-label="Portrait ${i + 1}"><canvas width="64" height="64"></canvas></button>`).join('');
   $('pf-av').querySelectorAll('canvas').forEach((cv, i) => R.portrait(cv, i));
   $('pf-name').value = S.name || '';
   const tr = tierOf(RK.mmr);
@@ -1307,7 +1307,7 @@ function frame(now) {
       if (!replayer && ![...document.querySelectorAll('.screen')].some(s => s.id !== 'rotate' && !s.classList.contains('hidden'))) $('menu').classList.remove('hidden');
       if (!$('menu').classList.contains('hidden')) renderLive();
     }
-    if (!replayer && !$('menu').classList.contains('hidden')) { heroAng += dt * .9; R.preview($('home-hero'), lookOf(), 0, heroAng); } // your trooper slowly turns on the home screen
+    if (!replayer && !$('menu').classList.contains('hidden')) { heroAng += dt * .5; R.preview($('home-hero'), lookOf(), 0, Math.PI / 2 - Math.cos(heroAng) * Math.PI / 4); } // your character sways between facing bottom-right and bottom-left
   }
   requestAnimationFrame(frame);
 }

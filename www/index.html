@@ -72,14 +72,25 @@ button { font-family: inherit; color: #fff; border: 0; cursor: pointer; touch-ac
 /* screens */
 .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; padding: calc(10px + var(--sat)) calc(16px + var(--sar)) calc(10px + var(--sab)) calc(16px + var(--sal)); }
 #menu { background:
-  radial-gradient(circle at 50% 30%, rgba(255,255,255,.16), transparent 55%),
-  repeating-linear-gradient(115deg, #7257f5 0 70px, #6a4ef0 70px 140px); gap: clamp(8px, 2.6vh, 22px); text-align: center; }
-#menu::before, #menu::after { content: ''; position: absolute; width: 60vh; height: 60vh; border-radius: 50%; opacity: .5; pointer-events: none; }
+  radial-gradient(ellipse at 50% 45%, rgba(26,19,51,.05), rgba(26,19,51,.55) 85%),
+  linear-gradient(rgba(40,24,90,.28), rgba(40,24,90,.28)),
+  url(assets/ui/menu_bg.png) center / cover no-repeat, #6a4ef0; image-rendering: pixelated; gap: clamp(8px, 2.6vh, 22px); text-align: center; }
+#menu::before, #menu::after { display: none; content: ''; position: absolute; width: 60vh; height: 60vh; border-radius: 50%; opacity: .5; pointer-events: none; }
 #menu::before { background: var(--blue); left: -22vh; bottom: -26vh; border: 6px solid var(--ink); }
 #menu::after { background: var(--red); right: -22vh; top: -26vh; border: 6px solid var(--ink); }
 .logo { font-size: clamp(44px, 17vh, 120px); line-height: .86; transform: rotate(-4deg); color: var(--gold); letter-spacing: 1px; position: relative; z-index: 1;
   text-shadow: -4px -4px 0 var(--ink), 4px -4px 0 var(--ink), -4px 4px 0 var(--ink), 4px 4px 0 var(--ink), 0 -4px 0 var(--ink), -4px 0 0 var(--ink), 4px 0 0 var(--ink), 0 10px 0 var(--ink), 4px 10px 0 var(--ink), -4px 10px 0 var(--ink); }
 .logo span { color: #fff; display: block; }
+.logo.px { transform: none; text-shadow: none; line-height: 0; }
+.logo.px img { display: block; height: clamp(84px, 30vh, 230px); width: auto; max-width: 46vw; object-fit: contain; image-rendering: pixelated; filter: drop-shadow(0 6px 0 rgba(26,19,51,.55)); }
+/* splash: the menu art and the logo while the game's art loads */
+#splash { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vh;
+  background: linear-gradient(rgba(24,14,60,.45), rgba(24,14,60,.45)), url(assets/ui/menu_bg.png) center / cover no-repeat, #2a1d5c; image-rendering: pixelated; transition: opacity .45s; }
+#splash.out { opacity: 0; pointer-events: none; }
+#splash img { height: clamp(110px, 44vh, 330px); max-width: 80vw; object-fit: contain; image-rendering: pixelated; animation: splashpop .6s cubic-bezier(.2,1.6,.4,1) both; filter: drop-shadow(0 8px 0 rgba(26,19,51,.6)); }
+#splash .bar { width: min(52vw, 420px); height: 16px; border: 4px solid #1a1333; border-radius: 10px; background: rgba(26,19,51,.7); overflow: hidden; }
+#splash .bar i { display: block; height: 100%; width: calc(var(--load, .05) * 100%); background: linear-gradient(#ffe066, #ffb020); transition: width .25s; }
+@keyframes splashpop { from { transform: scale(.6) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .tag { font-size: clamp(12px, 3.2vh, 20px); z-index: 1; }
 .row { display: flex; gap: clamp(12px, 3vw, 28px); z-index: 1; flex-wrap: wrap; justify-content: center; }
 .how { z-index: 1; font-size: clamp(10px, 2.5vh, 14px); background: rgba(26,19,51,.55); padding: 8px 16px; border-radius: 12px; max-width: 640px; line-height: 1.5; font-family: system-ui, sans-serif; font-weight: 700; }
@@ -494,6 +505,8 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
 </style>
 </head>
 <body>
+<div id="splash"><img src="assets/ui/logo.png" alt="Flash Attack"><div class="bar"><i></i></div></div>
+<script>setTimeout(function () { var s = document.getElementById('splash'); if (s) s.classList.add('out'); }, 12000);</script>
 <canvas id="game"></canvas>
 <div id="probe"></div>
 
@@ -543,7 +556,7 @@ body.hudedit #b-mute, body.hudedit #b-pause, body.hudedit #b-act, body.hudedit #
   <div class="live-strip" id="live-strip"></div>
   <div class="home">
     <div class="home-left">
-      <div class="logo">FLASH<span>ATTACK</span></div>
+      <div class="logo px"><img src="assets/ui/logo.png" alt="Flash Attack" onerror="this.parentNode.className='logo';this.parentNode.innerHTML='FLASH<span>ATTACK</span>'"></div>
       <div class="tag stroke">6 MODES · 5 MAPS · RANKED LADDER · WEEKEND CUP</div>
       <div class="row playrow"><button class="btn stroke playbtn" id="open-play">PLAY<small>vs bots</small></button><button class="btn stroke playbtn rankbtn" id="open-ranked">RANKED<small id="home-tier">Silver</small></button><button class="btn stroke playbtn cupbtn" id="open-cup">CUP<small id="home-cup">knockout</small></button></div>
       <div class="row mini">

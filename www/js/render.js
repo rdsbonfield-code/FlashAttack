@@ -6,7 +6,7 @@ import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand, newNade, stepNade, unstickNade } from './game.js';
 import { analyze, tileTex, texColor, STYLE, K_WILD, K_ROOF, K_WALL, K_PILLAR, containerLayout, containerTile, hedgeFace, lavaCrack, house, facadeTile, wallCap, fence, faceDetail, facePlan, faceTop, snowCap, hazard, parapet, deco, decoNames, drawDeco, hash } from './levelart.js';
 import { paintHalf } from './px.js';
-import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
+import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin, skinReady } from './px.js';
 
 const INK = '#1a1333';
 export const TEAM = [
@@ -1215,9 +1215,10 @@ export class Renderer {
     c.fillStyle = pat[id];
   }
   // a player portrait (the PixelLab avatars), fitted to the canvas; falls back to the trooper if the art isn't there
+  get PORTRAITS() { return 6; }   // fx_portrait_0..5 in assets/px
   portrait(canvas, idx, look) {
     const k = canvas.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, canvas.width, canvas.height); k.imageSmoothingEnabled = false;
-    if (!fxSprite(k, 'portrait_' + ((idx % 5) + 5) % 5, canvas.width / 2, canvas.height / 2, canvas.width * .96)) this.preview(canvas, look || {}, 0);
+    if (!fxSprite(k, 'portrait_' + ((idx % this.PORTRAITS) + this.PORTRAITS) % this.PORTRAITS, canvas.width / 2, canvas.height / 2, canvas.width * .96)) this.preview(canvas, look || {}, 0);
   }
   // a PixelLab explosion played once at x,y (falls back to nothing: the rings and bursts still play)
   explosion(x, y, size) { const n = fxFrames('explosion'); if (n) this.add({ kind: 'sprite', key: 'explosion', n, x, y, size, life: .7, drag: 0 }); }
@@ -1291,8 +1292,13 @@ export class Renderer {
     this.c = old;
   }
   // draw a trooper into another canvas (menus, shop, collection)
-  preview(canvas, look, team = 0, ang = -.5, wid = 'lancer') {
+  // a character in a menu: faces the viewer (a little to the right), holding the gun you last put a skin on
+  preview(canvas, look, team = 0, ang = .65, wid) {
     if (typeof look === 'string') look = { hat: look };
+    wid = wid || Object.keys(look.guns || {}).pop() || 'lancer';
+    // its art loads on first use: draw again once it's in (shop cards for characters you haven't worn yet)
+    if (look.char && !skinReady(look.char, wid, team)) { const n = (canvas._pv || 0) + 1; canvas._pv = n; if (n < 60) setTimeout(() => { if (canvas._pv === n) this.preview(canvas, look, team, ang, wid); }, 120); }
+    else canvas._pv = 0;
     const old = this.c; this.c = canvas.getContext('2d');
     const c = this.c; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
     c.translate(canvas.width / 2, canvas.height / 2 + (this.pxOn ? canvas.height * .06 : 0)); const k0 = canvas.width / (this.pxOn ? 128 : 118); c.scale(k0, k0); // room for the gun as it turns

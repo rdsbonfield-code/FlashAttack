@@ -56,7 +56,8 @@ export async function loadPx() {
     for (const team of Object.values(pack.armed || {})) for (const a of Object.values(team)) files.add(a.file);
     for (const f of Object.values(pack.fx || {})) files.add(f.file);
     if (pack.deco) files.add('deco.png');
-    await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f + '?v=' + (pack.v || '')); }));
+    let done = 0; const prog = () => document.documentElement.style.setProperty('--load', (.1 + .9 * done / files.size).toFixed(3));   // the splash's loading bar
+    await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f + '?v=' + (pack.v || '')); done++; prog(); }));
     for (const [team, ch] of Object.entries(pack.chars)) { PX.white[ch.file] = silhouette(PX.img[ch.file]); PX.mask[ch.file] = teamMask(PX.img[ch.file], team === 'red'); }
     for (const [team, guns] of Object.entries(pack.armed || {})) for (const a of Object.values(guns)) {
       const [img, mask] = keyGun(PX.img[a.file]); PX.gun[a.file] = img; PX.gunMask[a.file] = mask;
@@ -67,6 +68,7 @@ export async function loadPx() {
     PX.pack = pack; PX.ready = true;
     if (pack.skins && pack.skins.trooper) warmSkin('trooper', Object.keys(pack.skins.trooper.parts)); // the default character: ready before the first match
   } catch (e) { console.warn('pixel pack unavailable, using classic graphics', e); }
+  const sp = document.getElementById('splash'); if (sp) { document.documentElement.style.setProperty('--load', 1); setTimeout(() => sp.classList.add('out'), 350); setTimeout(() => sp.remove(), 1000); }
   return PX.ready;
 }
 
@@ -232,6 +234,12 @@ export function skinFrame(sk, part, team, ang, anim, f) {
   if (anim === 'shoot' && dir === 2 && Math.cos(ang) < 0) dir = 3;
   const col = Math.floor(f) % m.n, row = m.row + dir, rec = skinFiles.get(p.file);
   return { skin: true, real: !!p.mask, n: m.n, file: p.file, img, gun: part === 'base' ? null : rec.gun, head: headAt(p.file, p.size, col, row), s: p.size, sx: col * p.size, sy: row * p.size, dir };
+}
+// is a skin's art for this weapon loaded (menus redraw until it is)
+export function skinReady(sk, part, team = 0) {
+  const s = PX.pack && PX.pack.skins && PX.pack.skins[sk], p = s && (s.parts[part] || s.parts.lancer); if (!p) return true;
+  const rec = skinFiles.get(p.file); if (!rec) { skinAtlas(p.file, team, p.mask); return false; }
+  return !!rec.failed || (!!rec.img && (!rec.needMask || !!rec.maskImg));
 }
 // start loading a skin's art ahead of time (the match's characters, the menu preview)
 export function warmSkin(sk, parts, teams = [0, 1]) {
