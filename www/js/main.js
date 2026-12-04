@@ -158,11 +158,11 @@ function onEvent(type, d) {
       sfx.shot(d.wid, v * (e === p ? 1 : .7));
       R.shot(e);
       const mz = R.muzzleAt(e) || d;
-      R.add({ kind: 'muzzle', x: mz.x, y: mz.y, a: mz.a != null ? mz.a : e.ang, size: d.silent ? 9 : d.wid === 'longshot' || d.wid === 'thumper' || d.wid === 'hammer' ? 34 : 22, life: .07 });
+      R.add({ kind: 'muzzle', x: mz.x, y: mz.y, off: mz.off, a: mz.a != null ? mz.a : e.ang, size: d.silent ? 9 : d.wid === 'longshot' || d.wid === 'thumper' || d.wid === 'hammer' ? 34 : 22, life: .07 });
       if (e === p) R.shake = Math.max(R.shake, d.wid === 'longshot' ? 9 : d.wid === 'thumper' ? 7 : 2.5);
       break;
     }
-    case 'impact': R.burst(d.x, d.y, 4, d.wood ? '#c98a4b' : '#fff6a8', 180, 4, .25); if (d.wood && vol(d.x, d.y) > .4 && Math.random() < .3) sfx.wood(vol(d.x, d.y) * .6); break;
+    case 'impact': if (d.wood || !R.impactFx(d.x, d.y)) R.burst(d.x, d.y, 4, d.wood ? '#c98a4b' : '#fff6a8', 180, 4, .25); if (d.wood && vol(d.x, d.y) > .4 && Math.random() < .3) sfx.wood(vol(d.x, d.y) * .6); break;
     case 'break': R.burst(d.x, d.y, 16, '#c98a4b', 380, 9, .6); R.burst(d.x, d.y, 8, '#7a4a24', 240, 6, .5); sfx.splinter(Math.max(.25, vol(d.x, d.y))); R.shake = Math.max(R.shake, 5 * vol(d.x, d.y)); break;
     case 'door': if (vol(d.x, d.y) > .15) sfx.door(vol(d.x, d.y), d.open); break;
     case 'hit': {
@@ -222,7 +222,7 @@ function onEvent(type, d) {
       break;
     }
     case 'flash': {
-      R.ring(d.x, d.y, 260, '#fff', .45, 26); R.burst(d.x, d.y, 18, '#fff', 520, 8, .45);
+      if (!R.flashFx(d.x, d.y)) { R.ring(d.x, d.y, 260, '#fff', .45, 26); R.burst(d.x, d.y, 18, '#fff', 520, 8, .45); }
       R.add({ x: d.x, y: d.y, size: 60, grow: 3, color: 'rgba(255,255,255,.8)', life: .25 });
       const got = viewer && d.hit.includes(viewer);
       sfx.flash(Math.max(.25, vol(d.x, d.y)), got); if (got && viewer === p) buzz(80);

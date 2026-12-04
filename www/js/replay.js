@@ -310,12 +310,12 @@ export class ReplayPlayer {
     const cam = v.player || R.cam, vol = (x, y) => Math.max(0, 1 - Math.hypot(x - cam.x, y - cam.y) / 1500);
     const TEAMCOL = [['#3aa8ff', '#9fdcff', '#1f6fd1'], ['#ff4d6a', '#ffa3b1', '#c4264a']];
     switch (type) {
-      case 'shot': { const e = E(d[0]), w = WEPS[d[1]]; if (!e) break; this.director.event('shot', e); e.recoil = 1; R.shot(e); const mz = R.muzzleAt(e) || { x: d[2], y: d[3] }; R.add({ kind: 'muzzle', x: mz.x, y: mz.y, a: mz.a != null ? mz.a : e.ang, size: d[4] ? 9 : w === 'longshot' || w === 'thumper' || w === 'hammer' ? 34 : 22, life: .07 }); sfx.shot(w, (d[4] ? .4 : 1) * vol(e.x, e.y)); break; }
+      case 'shot': { const e = E(d[0]), w = WEPS[d[1]]; if (!e) break; this.director.event('shot', e); e.recoil = 1; R.shot(e); const mz = R.muzzleAt(e) || { x: d[2], y: d[3] }; R.add({ kind: 'muzzle', x: mz.x, y: mz.y, off: mz.off, a: mz.a != null ? mz.a : e.ang, size: d[4] ? 9 : w === 'longshot' || w === 'thumper' || w === 'hammer' ? 34 : 22, life: .07 }); sfx.shot(w, (d[4] ? .4 : 1) * vol(e.x, e.y)); break; }
       case 'hit': { const e = E(d[0]); if (!e) break; this.director.event('hit', e, E(d[3])); e.hitT = .12; R.burst(e.x, e.y, 5, TEAMCOL[e.team][1], 200, 5, .3); if ((R.vis.get(e.id) ?? 1) > .3) R.text(e.x, e.y - 34, (d[2] ? 'CRIT ' : '') + d[1], d[2] ? '#ffd23f' : '#fff', d[2] ? 30 : 22); break; }
       case 'kill': { const e = E(d[0]), by = E(d[1]); if (!e) break; this.director.event('kill', e, by); this.countKill(d[0], d[1]); const tc = TEAMCOL[e.team];
         R.burst(e.x, e.y, 16, tc[0], 320, 9, .55); R.burst(e.x, e.y, 8, '#fff', 260, 6, .4); R.ring(e.x, e.y, 70, tc[1], .35, 12);
         R.decals.push({ x: e.x, y: e.y, r: 26, a: 1, color: tc[2] }); if (by && by.fx && by.fx !== 'pop' && by !== e) R.killFx(by.fx, e.x, e.y); sfx.kill(Math.max(.3, vol(e.x, e.y))); break; }
-      case 'flash': R.ring(d[0], d[1], 260, '#fff', .45, 26); R.burst(d[0], d[1], 18, '#fff', 520, 8, .45); sfx.flash(Math.max(.25, vol(d[0], d[1])), false); break;
+      case 'flash': if (!R.flashFx(d[0], d[1])) { R.ring(d[0], d[1], 260, '#fff', .45, 26); R.burst(d[0], d[1], 18, '#fff', 520, 8, .45); } sfx.flash(Math.max(.25, vol(d[0], d[1])), false); break;
       case 'boom': R.ring(d[0], d[1], d[2], '#ffb020', .5, 30); R.burst(d[0], d[1], d[3] ? 60 : 26, '#ff9d2e', d[3] ? 900 : 520, 14, .7); R.decals.push({ x: d[0], y: d[1], r: d[3] ? 110 : 60, a: 0, color: '#3b2f5c', scorch: true }); R.explosion(d[0], d[1], d[3] ? d[2] * 1.6 : d[2] * 2.2); R.shake = Math.max(R.shake, (d[3] ? 30 : 16) * vol(d[0], d[1])); sfx.boom(Math.max(.2, vol(d[0], d[1])), !!d[3]); break;
       case 'ignite': if (d[2]) sfx.hiss(.4); else { R.ring(d[0], d[1], RULES.fireRadius, '#ffb020', .4, 16); R.burst(d[0], d[1], 16, '#ff9d2e', 300, 8, .5); sfx.ignite(Math.max(.2, vol(d[0], d[1]))); } break;
       case 'smoke': R.burst(d[0], d[1], 12, '#dcd8ec', 260, 14, .6); sfx.smoke(Math.max(.2, vol(d[0], d[1]))); break;
