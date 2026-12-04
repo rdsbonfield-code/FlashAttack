@@ -480,6 +480,17 @@ export class Renderer {
       const g = c.createRadialGradient((x + .5) * TILE, (y + .5) * TILE, 4, (x + .5) * TILE, (y + .5) * TILE, TILE * .8);
       g.addColorStop(0, feat(x, y) === 'grove' ? 'rgba(10,30,10,.28)' : 'rgba(30,20,10,.12)'); g.addColorStop(1, 'rgba(10,30,10,0)'); c.fillStyle = g; c.fillRect(x * TILE - 20, y * TILE - 20, TILE + 40, TILE + 40);
     }
+    // small plants and stones scattered on the open ground, thickest beside the scenery (flat: troopers walk over them)
+    const sc = (st.scatter || []).filter(n => deco(id, n)), r = seeded(777 + id.length * 13);
+    if (sc.length) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if ('.ATD'.indexOf(tileAt(x, y)) < 0 || L.pv(x, y)) continue;
+      const near = [[0, -1], [0, 1], [-1, 0], [1, 0]].some(([dx, dy]) => L.nat(x + dx, y + dy));
+      for (let n = near ? 2 : 1; n > 0; n--) {
+        if (r() > (near ? .4 : st.scatterFar ?? .07)) continue;
+        const nm = sc[(r() * sc.length) | 0], d = deco(id, nm);
+        drawDeco(c, d, (x + .15 + r() * .7) * TILE, (y + .35 + r() * .6) * TILE, 1.2 + r() * .5, r() < .5, (r() * 4) | 0, false);
+      }
+    }
     if (st.quay) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       if (!wild(x, y)) continue; const px = x * TILE, py = y * TILE;
       for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
@@ -494,7 +505,7 @@ export class Renderer {
   }
   dressWalls(k, L, id, isW) {
     // trees and big rocks stand taller than a trooper; rooftop clutter stays small
-    const decoScale = n => /tree|pine$|^palm$|jungle|spire|basalt|smokestack/.test(n) ? 3 : /boulder|palm_small|pine_small|barrels/.test(n) ? 2.5 : 2;
+    const decoScale = n => /tree|pine$|^palm$|jungle|spire|basalt|smokestack|acacia|birch|spruce|broadleaf/.test(n) ? 3 : /boulder|palm_small|pine_small|barrels|sandstone|rock_pile|rubble|pillar|slag|cactus/.test(n) ? 2.5 : 2;
     const T = TILE, st = STYLE[id] || STYLE.dustbowl, featOf = (x, y) => { const r = L.R(x, y); return r >= 0 ? L.rects[r].feat : null; };
     const tileOk = (X, Y, match) => { const x = Math.floor(X / T), y = Math.floor(Y / T); return x >= 0 && y >= 0 && x < MW && y < MH && tileAt(x, y) === '#' && match(x, y); };
     // 1. flat roofs: clutter on the top surface only, inside its own building, not overlapping
@@ -520,13 +531,14 @@ export class Renderer {
       for (let gy = y0; gy < y1; gy += step) for (let gx = x0; gx < x1; gx += step) {
         if (r() > prob) continue;
         const nm = names[(r() * names.length) | 0], d = deco(id, nm); if (!d) continue;
-        for (const sc of [decoScale(nm), decoScale(nm) * .75, 2]) {
+        const j = .82 + r() * .36; // size varies plant to plant
+        for (const sc of [decoScale(nm) * j, decoScale(nm) * .75 * j, 2]) {
           const w = d.w * sc, h = d.h * sc, x = gx + r() * step, base = gy + 8 + r() * (step - 8);
           if (!tileOk(x - w * .3, base - 2, match) || !tileOk(x + w * .3, base - 2, match)) continue;
           const ty = Math.min(base - 2, base - h + WALL_LIFT);
           if (![x - w * .4, x, x + w * .4].every(X => tileOk(X, ty, match) && tileOk(X, base - 2, match))) continue;
           if (stands.some(o => o.d && Math.abs(o.x - x) < w * .3 && Math.abs(o.y - base) < 14)) continue;
-          stands.push({ d, x, y: base, sc }); break;
+          stands.push({ d, x, y: base, sc, flip: r() < .5, tint: r() < .45 ? 0 : 1 + ((r() * 3) | 0) }); break;
         }
       }
     };
@@ -546,7 +558,7 @@ export class Renderer {
     }
     plant(names(P.wild), (x, y) => L.K(x, y) === K_WILD, 46, id === 'foundry' ? .4 : .85, 4242 + id.length * 31, 0, 0, MW * T, MH * T);
     stands.sort((a, b) => a.y - b.y);
-    for (const s of stands) s.fence ? fence(k, st.fence, ...s.fence) : drawDeco(k, s.d, s.x, s.y, s.sc);
+    for (const s of stands) s.fence ? fence(k, st.fence, ...s.fence) : drawDeco(k, s.d, s.x, s.y, s.sc, s.flip, s.tint);
   }
 
 

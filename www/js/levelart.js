@@ -25,15 +25,15 @@ export const K_NONE = 0, K_WILD = 1, K_ROOF = 2, K_WALL = 3, K_PILLAR = 4;
 export const STYLE = {
   dustbowl: { scene: 'desert village', maxB: 5, weights: { house: 6, grove: 2, rocks: 2 },
     tex: { house: [], hall: ['dustbowl_roof'], grove: 'ruins_wild', rocks: 'dustbowl_wild' },
-    props: { house: [], hall: ['water_tank', 'chimney'], grove: ['palm_tree', 'palm_small', 'dry_bush'], rocks: ['boulder', 'dry_bush', 'boulder'], wild: ['boulder', 'dry_bush', 'palm_small', 'boulder'] },
+    props: { house: [], hall: ['water_tank', 'chimney'], grove: ['palm_tree', 'acacia', 'palm_small', 'olive_tree', 'dry_bush', 'palm_tree'], rocks: ['boulder', 'sandstone', 'dry_bush', 'cactus', 'agave'], wild: ['boulder', 'sandstone', 'dry_bush', 'palm_small', 'cactus', 'acacia'] }, scatter: ['dry_grass', 'agave', 'dry_bush', 'dry_grass'],
     glass: '#2a1a14', glassHi: '#5b3a28', frame: '#e8c48c', door: '#6b3f22', awning: ['#d9483b', '#f3e4c4'], sign: '#2f8fb0', wildFace: true, fence: 'adobe' },
   frostbite: { scene: 'alpine village', maxB: 5, weights: { house: 6, grove: 3, rocks: 1 },
     tex: { house: [], hall: ['frostbite_roof'], grove: 'frostbite_wild', rocks: 'frostbite_wild' },
-    props: { house: [], hall: ['chimney'], grove: ['pine', 'pine_small', 'pine'], rocks: ['snow_boulder', 'pine_small'], wild: ['pine', 'pine_small', 'snow_boulder'] },
+    props: { house: [], hall: ['chimney'], grove: ['pine', 'spruce', 'pine_small', 'birch', 'pine', 'snow_bush'], rocks: ['snow_boulder', 'rock_pile', 'pine_small', 'stump'], wild: ['pine', 'spruce', 'pine_small', 'snow_boulder', 'rock_pile', 'birch'] }, scatter: ['snow_bush', 'stump', 'snow_bush'],
     glass: '#ffd98a', glassHi: '#fff4cf', frame: '#dfe9f5', door: '#5a3a2a', snow: true, lit: true, wildFace: true, fence: 'wood' },
   ruins: { scene: 'jungle temple', maxB: 6, weights: { hall: 3, house: 3, grove: 4 },
     tex: { house: [], hall: ['ruins_roof'], grove: 'ruins_wild', rocks: 'ruins_wild' },
-    props: { house: [], hall: ['fern'], grove: ['jungle_tree', 'palm', 'fern'], rocks: ['mossy_boulder', 'fern'], wild: ['jungle_tree', 'palm', 'fern', 'mossy_boulder'] },
+    props: { house: [], hall: ['fern'], grove: ['jungle_tree', 'broadleaf', 'palm', 'fern', 'bamboo'], rocks: ['mossy_boulder', 'rubble', 'broken_pillar', 'fern'], wild: ['jungle_tree', 'broadleaf', 'palm', 'fern', 'mossy_boulder', 'rubble'] }, scatter: ['fern', 'bamboo', 'fern'],
     glass: '#14200f', glassHi: '#2c3d22', frame: '#a99d7d', door: '#1a1410', arch: true, vines: true, wildFace: true, fence: 'stone' },
   docks: { scene: 'harbour industrial estate', maxB: 7, weights: { hall: 4, containers: 4, house: 1 },
     tex: { house: [], hall: ['docks_roof', 'docks_roof2'], grove: 'docks_roof2', rocks: 'docks_roof2' },
@@ -41,7 +41,7 @@ export const STYLE = {
     glass: '#ffcf6b', glassHi: '#fff0c0', frame: '#3b4666', door: '#2a3048', lit: true, pipes: true, lamp: true, wildFace: false, quay: true },
   foundry: { scene: 'volcano forge', maxB: 6, weights: { hall: 4, rocks: 5 },
     tex: { house: [], hall: ['foundry_roof', 'foundry_roof2'], grove: 'foundry_wild', rocks: 'foundry_wild' },
-    props: { house: [], hall: ['smokestack'], rocks: ['basalt', 'basalt', 'lava_spire', 'dead_tree', 'lava_spire', 'steam_vent'], wild: ['basalt', 'lava_spire', 'dead_tree', 'basalt', 'lava_spire', 'steam_vent'] },
+    props: { house: [], hall: ['smokestack'], rocks: ['basalt', 'slag_heap', 'lava_spire', 'dead_tree', 'basalt', 'steam_vent', 'charred_stump'], wild: ['basalt', 'lava_spire', 'dead_tree', 'slag_heap', 'lava_spire', 'steam_vent'] }, 
     glass: '#ff9a3c', glassHi: '#ffd08a', frame: '#4a4752', door: '#2d2b33', lit: true, pipes: true, hazard: true, wildFace: true, lavaCracks: true },
 };
 const pickW = (w, r) => { const e = Object.entries(w), tot = e.reduce((a, [, v]) => a + v, 0); let x = r() * tot; for (const [k, v] of e) { if ((x -= v) < 0) return k; } return e[0][0]; };
@@ -229,10 +229,24 @@ export function hazard(k, x, y, w, h) {
   k.restore(); k.fillStyle = 'rgba(0,0,0,.25)'; k.fillRect(x, y, w, 2);
 }
 // draw a deco sprite at 2x with its bottom-centre at (x, y), and a soft contact shadow under it
-export function drawDeco(k, d, x, y, scale = 2) {
-  const w = d.w * scale, h = d.h * scale;
-  k.save(); k.fillStyle = 'rgba(20,10,35,.3)'; k.beginPath(); k.ellipse(x + 3, y - 3, w * .38, Math.max(4, h * .12), 0, 0, 7); k.fill();
-  k.imageSmoothingEnabled = false; k.drawImage(d.img, d.x, d.y, d.w, d.h, Math.round(x - w / 2), Math.round(y - h), w, h); k.restore();
+// tint: 0 as drawn, 1 sunlit / warm, 2 shaded / cool, 3 drier / faded (cached per sprite), flip mirrors it
+const TINTS = [null, ['#ffd27a', .16, 'soft-light'], ['#203a6a', .22, 'source-atop'], ['#c8b48a', .2, 'color']], tinted = new Map();
+function tintOf(d, t) {
+  if (!t || typeof document === 'undefined') return null;
+  const key = d.x + ',' + d.y + ',' + t; let c = tinted.get(key); if (c) return c;
+  c = document.createElement('canvas'); c.width = d.w; c.height = d.h; const k = c.getContext('2d');
+  k.drawImage(d.img, d.x, d.y, d.w, d.h, 0, 0, d.w, d.h);
+  const [col, a, op] = TINTS[t]; k.globalCompositeOperation = op; k.globalAlpha = a; k.fillStyle = col; k.fillRect(0, 0, d.w, d.h);
+  k.globalCompositeOperation = 'destination-in'; k.globalAlpha = 1; k.drawImage(d.img, d.x, d.y, d.w, d.h, 0, 0, d.w, d.h);
+  tinted.set(key, c); return c;
+}
+export function drawDeco(k, d, x, y, scale = 2, flip = false, tint = 0, shadow = true) {
+  const w = Math.round(d.w * scale), h = Math.round(d.h * scale), t = tintOf(d, tint);
+  k.save();
+  if (shadow) { k.fillStyle = 'rgba(20,10,35,.3)'; k.beginPath(); k.ellipse(x + 3, y - 3, w * .38, Math.max(4, h * .12), 0, 0, 7); k.fill(); }
+  k.imageSmoothingEnabled = false; k.translate(Math.round(x), Math.round(y - h)); if (flip) k.scale(-1, 1);
+  if (t) k.drawImage(t, 0, 0, d.w, d.h, Math.round(-w / 2), 0, w, h); else k.drawImage(d.img, d.x, d.y, d.w, d.h, Math.round(-w / 2), 0, w, h);
+  k.restore();
 }
 export { rng, hash };
 
