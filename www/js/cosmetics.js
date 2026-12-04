@@ -26,6 +26,8 @@ export const CATALOG = [
   I('char', 'major', 'Major', 'epic', 1500),
   I('char', 'scout', 'Scout', 'epic', 1500),
   I('char', 'hazmat', 'Hazmat', 'epic', 1500),
+  I('char', 'ghost', 'Ghost', 'epic', 1500),
+  I('char', 'ct01', 'CT-01', 'legendary', 2500),
 
   // per-gun skins: [weapon, style, rarity, price]
   ...[
