@@ -1099,16 +1099,6 @@ export class Renderer {
     if (this.iso) return { x: e.x, y: e.y, a, off: [dx, dy - 35] };
     return { x: e.x + dx, y: e.y + dy, a };
   }
-  // where the aim cone starts: the muzzle as a point in the world (x, y at height z); a step ahead of the body without art
-  aimOrigin(e, ang) {
-    const m = this.muzzleAt(e);
-    if (!m) return { x: e.x + Math.cos(ang) * 26, y: e.y + Math.sin(ang) * 26, z: 0 };
-    if (!m.off) return { x: m.x, y: m.y, z: 0 };
-    // the billboard offset (picture px at ISO_SPR) -> its screen spot, then back to the world plane at the muzzle's height
-    const z = Math.max(0, -m.off[1] * ISO_SPR / ISO_Z), [X, Y] = this.toScreen(e.x, e.y);
-    const [x, y] = this.toWorld(X + m.off[0] * ISO_SPR * this.scale, Y + m.off[1] * ISO_SPR * this.scale, z);
-    return { x, y, z };
-  }
   thrown(e) { this.thr.set(e, this.t); }
   body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t, wid: e.slots && e.slots[e.cur] && e.slots[e.cur].id, sk: hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null }); }
   drawBodies(g) {
@@ -1581,18 +1571,15 @@ export class Renderer {
     // aim previews (under the walls so they tuck behind them)
     const pv = g.player;
     if (pv && pv.alive && ui.aimLine) {
-      // aim cone: as wide as the gun's current spread, so you can see spraying open it up. It starts at the gun's
-      // muzzle; in iso the gun is held up in the billboard, so the cone is drawn on a plane lifted to the muzzle's height
-      const a = ui.aimLine, dx = Math.cos(a.ang), dy = Math.sin(a.ang), o = this.aimOrigin(pv, a.ang), sp = Math.max(.012, a.spread || 0);
-      const len = Math.max(0, raycast(pv.x, pv.y, dx, dy, a.len) - Math.hypot(o.x - pv.x, o.y - pv.y));
-      const col = this.aimColor === 'team' ? TEAM[pv.team].light : this.aimColor || '#fff';
-      if (o.z) this.worldXf(c, o.z);
-      c.save(); c.translate(o.x, o.y); c.rotate(a.ang);
+      // aim cone: as wide as the gun's current spread, so you can see spraying open it up. It comes from the trooper
+      // (not the gun sprite: that only turns in 8 directions), the same line the bullets fly along
+      const a = ui.aimLine, dx = Math.cos(a.ang), dy = Math.sin(a.ang), len = raycast(pv.x, pv.y, dx, dy, a.len);
+      const sp = Math.max(.012, a.spread || 0), col = this.aimColor === 'team' ? TEAM[pv.team].light : this.aimColor || '#fff';
+      c.save(); c.translate(pv.x, pv.y); c.rotate(a.ang);
       c.globalAlpha = a.firing ? .2 : .13; c.fillStyle = col;
-      c.beginPath(); c.moveTo(0, 0); c.lineTo(len, -Math.tan(sp) * len); c.lineTo(len, Math.tan(sp) * len); c.closePath(); c.fill();
-      c.globalAlpha = a.firing ? .45 : .3; c.fillRect(0, -1.5, len, 3);
+      c.beginPath(); c.moveTo(26, 0); c.lineTo(len, -Math.tan(sp) * len); c.lineTo(len, Math.tan(sp) * len); c.closePath(); c.fill();
+      c.globalAlpha = a.firing ? .45 : .3; c.fillRect(26, -1.5, Math.max(0, len - 26), 3);
       c.restore(); c.globalAlpha = 1;
-      if (o.z) this.worldXf(c);
     }
     if (pv && pv.alive && ui.nadeAim) {
       // run the grenade's real flight (game.js stepNade: the arc over crates, bounces off walls, the fuse) so the
