@@ -199,7 +199,8 @@ function bakeSkin(rec, team) {
   for (let i = 0; i < a.length; i += 4) {
     if (!a[i + 3]) continue; const r = a[i], g = a[i + 1], b = a[i + 2], lum = r * .3 + g * .59 + b * .11;
     if (r > g + 40 && b > g + 20 && r > 70) { const s = Math.min(1.4, .3 + lum / 150); a[i] = Math.min(255, tr * s); a[i + 1] = Math.min(255, tg * s); a[i + 2] = Math.min(255, tb * s); }
-    else if (g > 80 && g > r * 1.15 && g > b * 1.35) { const v = Math.min(255, lum * .62); a[i] = v; a[i + 1] = v; a[i + 2] = Math.min(255, v * 1.12 + 10); if (md) md.data[i] = md.data[i + 1] = md.data[i + 2] = md.data[i + 3] = 255; }
+    // green key -> grey gun, only for raw art; finished art (with a gun mask) has real greens: cloth, a green gun stock
+    else if (!rec.maskImg && g > 80 && g > r * 1.15 && g > b * 1.35) { const v = Math.min(255, lum * .62); a[i] = v; a[i + 1] = v; a[i + 2] = Math.min(255, v * 1.12 + 10); if (md) md.data[i] = md.data[i + 1] = md.data[i + 2] = md.data[i + 3] = 255; }
   }
   k.putImageData(d, 0, 0);
   if (gm) { gm.getContext('2d').putImageData(md, 0, 0); rec.gun = gm; PX.gunMask[rec.file] = gm; }

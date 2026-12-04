@@ -9,7 +9,7 @@ export const RARITY = {
 };
 
 export const CATS = [
-  // { id: 'char', name: 'CHARACTERS' },  // shown once character skins have their art
+  { id: 'char', name: 'CHARACTERS' },
   // hats, suits and wraps are retired until they are remade for the new character art
   { id: 'gun',  name: 'GUN SKINS' },
   { id: 'fx',   name: 'KILL FX' },
@@ -23,6 +23,8 @@ const I = (cat, key, name, rarity, price) => ({ id: `${cat}_${key}`, cat, key, n
 export const CATALOG = [
   // characters: a whole different fighter (own art for every gun and animation); team colours stay red / blue
   I('char', 'trooper', 'Trooper', 'common', 0),
+  I('char', 'major', 'Major', 'epic', 1500),
+  I('char', 'scout', 'Scout', 'epic', 1500),
 
   // per-gun skins: [weapon, style, rarity, price]
   ...[
