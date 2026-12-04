@@ -1266,6 +1266,10 @@ export class Renderer {
     const k = canvas.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, canvas.width, canvas.height); k.imageSmoothingEnabled = false;
     if (!fxSprite(k, 'portrait_' + ((idx % this.PORTRAITS) + this.PORTRAITS) % this.PORTRAITS, canvas.width / 2, canvas.height / 2, canvas.width * .96)) this.preview(canvas, look || {}, 0);
   }
+  // PixelLab hit spark where a bullet lands, and the flashbang's pop; false when the art isn't there (the caller
+  // falls back to its rings and bursts)
+  impactFx(x, y) { const n = fxFrames('impact'); if (n) this.add({ kind: 'sprite', key: 'impact', n, x, y, size: 58, life: .3, drag: 0 }); return !!n; }
+  flashFx(x, y) { const n = fxFrames('flashpop'); if (n) this.add({ kind: 'sprite', key: 'flashpop', n, x, y, size: 560, life: .55, drag: 0 }); return !!n; }
   // a PixelLab explosion played once at x,y (falls back to nothing: the rings and bursts still play)
   explosion(x, y, size) { const n = fxFrames('explosion'); if (n) this.add({ kind: 'sprite', key: 'explosion', n, x, y, size, life: .7, drag: 0 }); }
   // kill effects: extra flourish when this player gets a kill
@@ -1685,6 +1689,10 @@ export class Renderer {
       } else if (p.kind === 'slash') {
         k.globalAlpha = f; k.strokeStyle = p.color; k.lineWidth = 7 * f + 2; k.lineCap = 'round';
         k.beginPath(); k.arc(p.x, p.y, p.size, p.a - .9 + (1 - f) * .4, p.a + .9 - (1 - f) * .4); k.stroke();
+      } else if (p.kind === 'muzzle' && fxFrames('muzzle')) {
+        // PixelLab muzzle flash: centred on the muzzle (its frames are padded so the barrel end is the middle),
+        // turned to the shot; size is how far the flame reaches
+        k.save(); k.translate(p.x, p.y); k.rotate(this.scrAng(p.a)); fxSprite(k, 'muzzle', 0, 0, p.size * 2.7, f > .5 ? 0 : 1); k.restore();
       } else if (p.kind === 'muzzle') {
         k.globalAlpha = f; k.save(); k.translate(p.x, p.y); k.rotate(this.scrAng(p.a)); k.fillStyle = '#fff6a8'; k.strokeStyle = '#ff9d2e'; k.lineWidth = 3;
         k.beginPath(); k.moveTo(0, -7); k.lineTo(p.size, 0); k.lineTo(0, 7); k.lineTo(6, 0); k.closePath(); k.fill(); k.stroke(); k.restore();
