@@ -4,7 +4,8 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand, newNade, stepNade, unstickNade } from './game.js';
-import { analyze, tileTex, texColor, STYLE, K_WILD, K_ROOF, K_WALL, K_PILLAR, containerLayout, containerTile, hedgeFace, lavaCrack, house, facadeTile, wallCap, faceDetail, facePlan, faceTop, snowCap, hazard, parapet, deco, decoNames, drawDeco, hash } from './levelart.js';
+import { analyze, tileTex, texColor, STYLE, K_WILD, K_ROOF, K_WALL, K_PILLAR, containerLayout, containerTile, hedgeFace, lavaCrack, house, facadeTile, wallCap, fence, faceDetail, facePlan, faceTop, snowCap, hazard, parapet, deco, decoNames, drawDeco, hash } from './levelart.js';
+import { paintHalf } from './px.js';
 import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
@@ -65,7 +66,11 @@ export class Renderer {
     const c = fl.getContext('2d'), rnd = seeded(7);
     c.clearRect(0, 0, w, h);
     if (this.pxOn) this.level = analyze(tileAt, MW, MH, (x, y) => { const t = tileAt(x, y); return (t === 'A' || t === 'B') && !!SITES[t]; }, currentMap.id);
-    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false, this.level.pv);
+    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false, 2);
+    if (pix) {
+      paintHalf(c, currentMap.id + '_path', MW, MH, TILE, this.level.pv, (x, y) => tileAt(x, y) === 'w');
+      this.natureGround(c);
+    }
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), px = x * TILE, py = y * TILE;
       if (pix) { if (t === 'T' || t === 'D') { c.fillStyle = t === 'T' ? 'rgba(255,140,60,.16)' : 'rgba(60,200,190,.18)'; c.fillRect(px, py, TILE, TILE); } continue; }
@@ -143,7 +148,7 @@ export class Renderer {
       const m = this.shadowMask || (this.shadowMask = document.createElement('canvas')); m.width = w; m.height = h;
       const q = m.getContext('2d'); q.fillStyle = '#000';
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-        const t = tileAt(x, y); if (t !== '#' && t !== 'c') continue;
+        const t = tileAt(x, y); if ((t !== '#' && t !== 'c') || (t === '#' && this.level.nat(x, y))) continue;
         const px = x * TILE, py = y * TILE, L0 = t === 'c' ? 16 : 44;
         q.beginPath(); q.moveTo(px, py); q.lineTo(px + TILE, py); q.lineTo(px + TILE + L0, py + L0 * .45); q.lineTo(px + TILE + L0, py + TILE + L0 * .45); q.lineTo(px + L0, py + TILE + L0 * .45); q.lineTo(px, py + TILE); q.closePath(); q.fill();
       }
@@ -158,7 +163,7 @@ export class Renderer {
       const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_LIFT); this.wallLift = WALL_LIFT;
       k.imageSmoothingEnabled = false; k.lineJoin = 'round'; k.lineCap = 'round';
       const id = currentMap.id, L = this.level, st = STYLE[id] || STYLE.dustbowl, wr = seeded(97), jit = () => (wr() - .5) * .08;
-      const wallT = wallTex(id), wildT = tileTex(id + '_wild') || wallT, isW = (x, y) => tileAt(x, y) === '#', rimCol = texColor(wallT, .85);
+      const wallT = wallTex(id), wildT = tileTex(id + '_wild') || wallT, isW = (x, y) => tileAt(x, y) === '#' && !L.nat(x, y), rimCol = texColor(wallT, .85);
       const T_ = n => tileTex(n) || wallT, featOf = (x, y) => { const r = L.R(x, y); return r >= 0 ? L.rects[r].feat : null; };
       const roofTex = rc => { const l = st.tex[rc.feat] || st.tex.house; return T_(Array.isArray(l) ? l[rc.roof % l.length] : l); };
       const NATURAL = new Set(['grove', 'rocks']);
@@ -178,6 +183,7 @@ export class Renderer {
       const boxes = containerLayout(L);
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
         const t = tileAt(x, y), px = x * TILE, py = y * TILE;
+        if (t === '#' && L.nat(x, y)) continue; // ground-level scenery: trees and rocks are planted later
         if (t === '#') {
           const kd = L.K(x, y), ft = kd === K_ROOF ? featOf(x, y) : null, nat = NATURAL.has(ft);
           const T0 = py - WALL_LIFT, B = py + TILE, tx = topTex(x, y);
@@ -463,11 +469,34 @@ export class Renderer {
 
   // scenery on the raised blocks: clutter on building roofs and trees / rocks / boats on the wild ground outside the
   // arena. Each sprite has to sit wholly on top surfaces of its kind, so nothing pokes out over the floor.
+  // The ground of the wild edge, groves and outcrops (flat, on the floor canvas): the wild blends in with its own
+  // wang tiles, gardens keep the map's floor with a little shade, the sea at the docks gets a stone quay edge
+  natureGround(c) {
+    const L = this.level, id = currentMap.id, st = STYLE[id] || STYLE.dustbowl;
+    const wild = (x, y) => L.K(x, y) === K_WILD, feat = (x, y) => { const r = L.R(x, y); return r >= 0 ? L.rects[r].feat : null; };
+    paintHalf(c, id + '_wild', MW, MH, TILE, wild, (x, y) => tileAt(x, y) === 'w');
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!L.nat(x, y) || wild(x, y)) continue;
+      const g = c.createRadialGradient((x + .5) * TILE, (y + .5) * TILE, 4, (x + .5) * TILE, (y + .5) * TILE, TILE * .8);
+      g.addColorStop(0, feat(x, y) === 'grove' ? 'rgba(10,30,10,.28)' : 'rgba(30,20,10,.12)'); g.addColorStop(1, 'rgba(10,30,10,0)'); c.fillStyle = g; c.fillRect(x * TILE - 20, y * TILE - 20, TILE + 40, TILE + 40);
+    }
+    if (st.quay) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!wild(x, y)) continue; const px = x * TILE, py = y * TILE;
+      for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || L.nat(nx, ny) || tileAt(nx, ny) === '#') continue;
+        // a stone kerb on the floor side, with a shadow falling onto the water
+        const ex = dx > 0 ? px + TILE : dx < 0 ? px - 10 : px, ey = dy > 0 ? py + TILE : dy < 0 ? py - 10 : py, ew = dx ? 10 : TILE, eh = dy ? 10 : TILE;
+        c.fillStyle = '#5d6478'; c.fillRect(ex, ey, ew, eh); c.fillStyle = '#8a92a8'; c.fillRect(ex, ey, dx ? 3 : ew, dy ? 3 : eh);
+        c.fillStyle = 'rgba(0,0,10,.4)'; c.fillRect(dx > 0 ? px + TILE - 8 : dx < 0 ? px : px, dy > 0 ? py + TILE - 8 : dy < 0 ? py : py, dx ? 8 : TILE, dy ? 8 : TILE);
+        if (((x * 7 + y * 3) & 3) === 0) { c.fillStyle = '#2b2f3a'; const bx = ex + (dx ? ew / 2 : TILE / 2) - 5, by = ey + (dy ? eh / 2 : TILE / 2) - 5; c.fillRect(bx, by, 10, 10); c.fillStyle = '#4a5060'; c.fillRect(bx + 2, by + 2, 6, 3); } // bollard
+      }
+    }
+  }
   dressWalls(k, L, id, isW) {
     // trees and big rocks stand taller than a trooper; rooftop clutter stays small
     const decoScale = n => /tree|pine$|^palm$|jungle|spire|basalt|smokestack/.test(n) ? 3 : /boulder|palm_small|pine_small|barrels/.test(n) ? 2.5 : 2;
     const T = TILE, st = STYLE[id] || STYLE.dustbowl, featOf = (x, y) => { const r = L.R(x, y); return r >= 0 ? L.rects[r].feat : null; };
-    const tileOk = (X, Y, match) => { const x = Math.floor(X / T), y = Math.floor(Y / T); return x >= 0 && y >= 0 && x < MW && y < MH && isW(x, y) && match(x, y); };
+    const tileOk = (X, Y, match) => { const x = Math.floor(X / T), y = Math.floor(Y / T); return x >= 0 && y >= 0 && x < MW && y < MH && tileAt(x, y) === '#' && match(x, y); };
     // 1. flat roofs: clutter on the top surface only, inside its own building, not overlapping
     const onTop = (X, Y, rect) => { const x = Math.floor(X / T), y = Math.floor((Y + WALL_LIFT) / T); if (x < 0 || y < 0 || x >= MW || y >= MH || !isW(x, y) || L.R(x, y) !== rect) return false;
       const edge = !isW(x, y + 1); return !edge || (Y + WALL_LIFT) - y * T < T + WALL_LIFT - WALL_FACE - 4; };
@@ -483,21 +512,20 @@ export class Renderer {
         boxes.push(bx); drawDeco(k, d, x, y, sc); n++;
       }
     }
-    // 2. groves, outcrops and the wild ground: things stand on the ground line, so the front row covers the block's
-    // face like the edge of a wood; the sprite must stay inside the block (its top surface lifted, its face below)
+    // 2. groves, outcrops and the wild ground: trees and rocks stand at ground level inside the block (which stays
+    // solid: an invisible fence). A sprite may rise above the block's north edge only as far as a wall top would.
     const stands = [];
-    const inBlock = (X, Y, match) => tileOk(X, Y + WALL_LIFT, match) || tileOk(X, Y, match);
     const plant = (names, match, step, prob, seed, x0, y0, x1, y1) => {
       const r = seeded(seed);
       for (let gy = y0; gy < y1; gy += step) for (let gx = x0; gx < x1; gx += step) {
         if (r() > prob) continue;
         const nm = names[(r() * names.length) | 0], d = deco(id, nm); if (!d) continue;
         for (const sc of [decoScale(nm), decoScale(nm) * .75, 2]) {
-          const w = d.w * sc, h = d.h * sc, x = gx + r() * step, base = gy + r() * step;
-          if (!tileOk(x, base - 2, match)) continue;                                // stands on this block's ground
-          const pts = [[x - w * .4, base - h], [x + w * .4, base - h], [x - w * .45, base - 4], [x + w * .45, base - 4], [x, base - h]];
-          if (!pts.every(([X, Y]) => inBlock(X, Y, match))) continue;
-          if (stands.some(o => Math.abs(o.x - x) < w * .32 && Math.abs(o.y - base) < 18)) continue;
+          const w = d.w * sc, h = d.h * sc, x = gx + r() * step, base = gy + 8 + r() * (step - 8);
+          if (!tileOk(x - w * .3, base - 2, match) || !tileOk(x + w * .3, base - 2, match)) continue;
+          const ty = Math.min(base - 2, base - h + WALL_LIFT);
+          if (![x - w * .4, x, x + w * .4].every(X => tileOk(X, ty, match) && tileOk(X, base - 2, match))) continue;
+          if (stands.some(o => o.d && Math.abs(o.x - x) < w * .3 && Math.abs(o.y - base) < 14)) continue;
           stands.push({ d, x, y: base, sc }); break;
         }
       }
@@ -506,12 +534,21 @@ export class Renderer {
     for (const rc of L.rects) {
       if (rc.feat !== 'grove' && rc.feat !== 'rocks') continue;
       const ft = rc.feat, match = (x, y) => L.K(x, y) === K_ROOF && featOf(x, y) === ft;
-      plant(names(P[ft]), match, ft === 'grove' ? 30 : 56, ft === 'grove' ? 1 : id === 'foundry' ? .35 : .6, rc.seed, rc.x0 * T, rc.y0 * T, (rc.x1 + 1) * T, (rc.y1 + 1) * T);
+      plant(names(P[ft]), match, ft === 'grove' ? 34 : 40, ft === 'grove' ? 1 : id === 'foundry' ? .6 : 1, rc.seed, rc.x0 * T, rc.y0 * T, (rc.x1 + 1) * T, (rc.y1 + 1) * T);
+      // a low fence round village gardens, on the sides that face open ground
+      if (ft === 'grove' && st.fence) for (let y = rc.y0; y <= rc.y1; y++) for (let x = rc.x0; x <= rc.x1; x++) {
+        const open = (xx, yy) => !L.nat(xx, yy) && tileAt(xx, yy) !== '#' ? true : false;
+        if (open(x, y - 1)) stands.push({ fence: [x * T, y * T + 6, (x + 1) * T, y * T + 6], y: y * T + 6 });
+        if (open(x, y + 1)) stands.push({ fence: [x * T, (y + 1) * T - 4, (x + 1) * T, (y + 1) * T - 4], y: (y + 1) * T - 4 });
+        if (open(x - 1, y)) stands.push({ fence: [x * T + 4, y * T + 6, x * T + 4, (y + 1) * T - 4], y: (y + 1) * T - 4 });
+        if (open(x + 1, y)) stands.push({ fence: [(x + 1) * T - 4, y * T + 6, (x + 1) * T - 4, (y + 1) * T - 4], y: (y + 1) * T - 4 });
+      }
     }
-    plant(names(P.wild), (x, y) => L.K(x, y) === K_WILD, 52, id === 'foundry' ? .4 : .7, 4242 + id.length * 31, 0, 0, MW * T, MH * T);
+    plant(names(P.wild), (x, y) => L.K(x, y) === K_WILD, 46, id === 'foundry' ? .4 : .85, 4242 + id.length * 31, 0, 0, MW * T, MH * T);
     stands.sort((a, b) => a.y - b.y);
-    for (const s of stands) drawDeco(k, s.d, s.x, s.y, s.sc);
+    for (const s of stands) s.fence ? fence(k, st.fence, ...s.fence) : drawDeco(k, s.d, s.x, s.y, s.sc);
   }
+
 
 
   // a raised pixel prop: its sprite as the top, lifted by h, and a darkened slice of it as the front face

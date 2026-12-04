@@ -26,19 +26,19 @@ export const STYLE = {
   dustbowl: { scene: 'desert village', maxB: 5, weights: { house: 6, grove: 2, rocks: 2 },
     tex: { house: [], hall: ['dustbowl_roof'], grove: 'ruins_wild', rocks: 'dustbowl_wild' },
     props: { house: [], hall: ['water_tank', 'chimney'], grove: ['palm_tree', 'palm_small', 'dry_bush'], rocks: ['boulder', 'dry_bush', 'boulder'], wild: ['boulder', 'dry_bush', 'palm_small', 'boulder'] },
-    glass: '#2a1a14', glassHi: '#5b3a28', frame: '#e8c48c', door: '#6b3f22', awning: ['#d9483b', '#f3e4c4'], sign: '#2f8fb0', wildFace: true },
+    glass: '#2a1a14', glassHi: '#5b3a28', frame: '#e8c48c', door: '#6b3f22', awning: ['#d9483b', '#f3e4c4'], sign: '#2f8fb0', wildFace: true, fence: 'adobe' },
   frostbite: { scene: 'alpine village', maxB: 5, weights: { house: 6, grove: 3, rocks: 1 },
     tex: { house: [], hall: ['frostbite_roof'], grove: 'frostbite_wild', rocks: 'frostbite_wild' },
     props: { house: [], hall: ['chimney'], grove: ['pine', 'pine_small', 'pine'], rocks: ['snow_boulder', 'pine_small'], wild: ['pine', 'pine_small', 'snow_boulder'] },
-    glass: '#ffd98a', glassHi: '#fff4cf', frame: '#dfe9f5', door: '#5a3a2a', snow: true, lit: true, wildFace: true },
+    glass: '#ffd98a', glassHi: '#fff4cf', frame: '#dfe9f5', door: '#5a3a2a', snow: true, lit: true, wildFace: true, fence: 'wood' },
   ruins: { scene: 'jungle temple', maxB: 6, weights: { hall: 3, house: 3, grove: 4 },
     tex: { house: [], hall: ['ruins_roof'], grove: 'ruins_wild', rocks: 'ruins_wild' },
     props: { house: [], hall: ['fern'], grove: ['jungle_tree', 'palm', 'fern'], rocks: ['mossy_boulder', 'fern'], wild: ['jungle_tree', 'palm', 'fern', 'mossy_boulder'] },
-    glass: '#14200f', glassHi: '#2c3d22', frame: '#a99d7d', door: '#1a1410', arch: true, vines: true, wildFace: true },
+    glass: '#14200f', glassHi: '#2c3d22', frame: '#a99d7d', door: '#1a1410', arch: true, vines: true, wildFace: true, fence: 'stone' },
   docks: { scene: 'harbour industrial estate', maxB: 7, weights: { hall: 4, containers: 4, house: 1 },
     tex: { house: [], hall: ['docks_roof', 'docks_roof2'], grove: 'docks_roof2', rocks: 'docks_roof2' },
     props: { house: [], hall: ['skylight', 'roof_vent', 'water_tank', 'skylight'], containers: [], wild: [] },
-    glass: '#ffcf6b', glassHi: '#fff0c0', frame: '#3b4666', door: '#2a3048', lit: true, pipes: true, lamp: true, wildFace: false },
+    glass: '#ffcf6b', glassHi: '#fff0c0', frame: '#3b4666', door: '#2a3048', lit: true, pipes: true, lamp: true, wildFace: false, quay: true },
   foundry: { scene: 'volcano forge', maxB: 6, weights: { hall: 4, rocks: 5 },
     tex: { house: [], hall: ['foundry_roof', 'foundry_roof2'], grove: 'foundry_wild', rocks: 'foundry_wild' },
     props: { house: [], hall: ['smokestack'], rocks: ['basalt', 'basalt', 'lava_spire', 'dead_tree', 'lava_spire', 'steam_vent'], wild: ['basalt', 'lava_spire', 'dead_tree', 'basalt', 'lava_spire', 'steam_vent'] },
@@ -81,7 +81,8 @@ export function analyze(tileAt, MW, MH, isSite, mapId) {
     if (w < 2 || h < 2) { for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) cand[(y + j) * MW + x + i] = 0; continue; } // too thin: stays wall
     const id = rects.length, hs = hash(x, y);
     const fr = rng(hs % 2147483646 + 1); let feat = pickW(ST.weights, fr);
-    if (feat === 'house' && (w * h > 20 || Math.max(w, h) > 6)) feat = ST.weights.hall ? 'hall' : 'house';
+    // a house is at most three tiles deep (a bigger roof is out of scale); bigger blocks become halls or greenery
+    if (feat === 'house' && (h > 3 || w > 6)) feat = ST.weights.hall && (h > 3 ? fr() < .5 : true) ? 'hall' : ST.weights.grove ? 'grove' : ST.weights.rocks ? 'rocks' : 'hall';
     rects.push({ id, x0: x, y0: y, x1: x + w - 1, y1: y + h - 1, roof: hs % 3 === 0 ? 1 : 0, seed: hs % 2147483646 + 1, feat });
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { rect[(y + j) * MW + x + i] = id; kind[(y + j) * MW + x + i] = K_ROOF; }
   }
@@ -109,7 +110,10 @@ export function analyze(tileAt, MW, MH, isSite, mapId) {
     if (all.length < 5) for (const j of all) paved[j] = 0;
   }
   const K = (x, y) => x < 0 || y < 0 || x >= MW || y >= MH ? K_WILD : kind[y * MW + x];
-  return { kind, rect, rects, paved, K, R: (x, y) => x < 0 || y < 0 || x >= MW || y >= MH ? -1 : rect[y * MW + x], pv: (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && !!paved[y * MW + x] };
+  // ground-level scenery: the wild ground, groves and outcrops aren't raised blocks, just ground with trees and rocks
+  // standing on it (still solid: an invisible fence)
+  const nat = (x, y) => { const k = K(x, y); if (k === K_WILD) return true; if (k !== K_ROOF) return false; const f = rects[rect[y * MW + x]].feat; return f === 'grove' || f === 'rocks'; };
+  return { nat, kind, rect, rects, paved, K, R: (x, y) => x < 0 || y < 0 || x >= MW || y >= MH ? -1 : rect[y * MW + x], pv: (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && !!paved[y * MW + x] };
 }
 
 // the plain (all-upper) tile of a tileset in the pack, for big flat areas
@@ -366,21 +370,30 @@ export function facadeTile(k, mapId, x, y0, y1, first, last, r, thin = false) {
   if (last) { k.fillStyle = 'rgba(20,10,35,.25)'; k.fillRect(x + T - 4, y0, 4, F); }
 }
 
-// roof covering: rows of tiles / slates / thatch / ribbed metal, clipped to the area the caller set
+// roof covering, finely: courses of small tiles / slates (each one a touch lighter or darker, a lit top edge and a
+// shadowed lip), thatch strands or ribbed metal, lighter toward the ridge and darker toward the eaves
 function covering(k, kind, col, x0, y0, x1, y1, r) {
-  k.fillStyle = col; k.fillRect(x0, y0, x1 - x0, y1 - y0);
-  const dk = shade(col, .72), lt = shade(col, 1.18);
-  if (kind === 'metal') { for (let x = x0; x < x1; x += 10) { k.fillStyle = dk; k.fillRect(x + 6, y0, 4, y1 - y0); k.fillStyle = lt; k.fillRect(x, y0, 2, y1 - y0); } return; }
-  if (kind === 'thatch') { for (let y = y0; y < y1; y += 10) { k.fillStyle = dk; k.fillRect(x0, y + 8, x1 - x0, 2); for (let x = x0 + ((y / 10) % 2) * 3; x < x1; x += 6) { k.fillStyle = (x * 7 + y) % 3 ? dk : lt; k.fillRect(x, y + 2, 2, 6); } } return; }
-  const rh = kind === 'slate' ? 10 : 9, bw = kind === 'slate' ? 14 : 12;
-  for (let y = y0, row = 0; y < y1; y += rh, row++) {
-    k.fillStyle = dk; k.fillRect(x0, y + rh - 2, x1 - x0, 2);
-    k.fillStyle = lt; k.fillRect(x0, y, x1 - x0, 1);
-    for (let x = x0 + (row % 2) * (bw / 2); x < x1; x += bw) { k.fillStyle = dk; k.fillRect(x, y, 2, rh - 2); if (kind === 'tile') { k.fillStyle = lt; k.fillRect(x + 3, y + 1, 3, rh - 4); } }
-    if (r() < .25) { k.fillStyle = 'rgba(0,0,0,.12)'; k.fillRect(x0 + r() * (x1 - x0), y, bw, rh - 2); }
+  const W = x1 - x0, H = y1 - y0;
+  k.fillStyle = col; k.fillRect(x0, y0, W, H);
+  if (kind === 'metal') {
+    for (let x = x0; x < x1; x += 8) { k.fillStyle = shade(col, 1.25); k.fillRect(x, y0, 2, H); k.fillStyle = shade(col, .7); k.fillRect(x + 5, y0, 3, H); }
+    for (let y = y0 + 22; y < y1; y += 24) { k.fillStyle = shade(col, .6); k.fillRect(x0, y, W, 2); }
+    for (let i = 0; i < W * H / 2500; i++) { k.fillStyle = 'rgba(150,70,30,.3)'; k.fillRect(x0 + r() * W, y0 + r() * H, 4, 6 + r() * 10); }
+  } else if (kind === 'thatch') {
+    for (let y = y0; y < y1; y += 6) for (let x = x0 + ((y - y0) / 6 % 2) * 2; x < x1; x += 4) { k.fillStyle = shade(col, .75 + r() * .45); k.fillRect(x, y, 2, 5); }
+    for (let y = y0 + 11; y < y1; y += 12) { k.fillStyle = shade(col, .62); k.fillRect(x0, y, W, 1); }
+  } else {
+    const rh = 6, bw = kind === 'slate' ? 10 : 8;
+    for (let y = y0, row = 0; y < y1; y += rh, row++) for (let x = x0 - (row % 2) * (bw / 2); x < x1; x += bw) {
+      k.fillStyle = shade(col, .9 + r() * .2); k.fillRect(x, y, bw, rh);
+      k.fillStyle = shade(col, 1.25); k.fillRect(x + 1, y, bw - 2, 1);
+      k.fillStyle = shade(col, .62); k.fillRect(x, y + rh - 2, bw, 2); k.fillRect(x, y, 1, rh);
+      if (kind === 'tile') { k.fillStyle = shade(col, 1.12); k.fillRect(x + 2, y + 1, 2, rh - 3); }
+    }
   }
+  const g = k.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, 'rgba(255,245,225,.12)'); g.addColorStop(1, 'rgba(20,10,35,.2)'); k.fillStyle = g; k.fillRect(x0, y0, W, H);
+  for (let i = 0; i < W * H / 9000; i++) { k.fillStyle = kind === 'slate' ? 'rgba(255,255,255,.1)' : 'rgba(60,90,40,.22)'; k.fillRect(x0 + r() * W, y0 + r() * H, 6 + r() * 10, 3 + r() * 4); } // weathering
 }
-
 export function house(k, rc, mapId, isW, T, LIFT, FACE) {
   const H0 = HOUSE[mapId] || HOUSE.dustbowl, r = rng(rc.seed + 11), col = H0.roof[(r() * H0.roof.length) | 0];
   const xL = rc.x0 * T, xR = (rc.x1 + 1) * T, yT = rc.y0 * T - LIFT;
@@ -389,21 +402,19 @@ export function house(k, rc, mapId, isW, T, LIFT, FACE) {
   k.save(); k.beginPath(); k.rect(xL, yT, W, H); k.clip();
   const ink = '#1a1333';
   if (!frontGable) {
-    // back slope (a thin strip, lit by the sky), ridge, front slope down to the eaves
-    const bh = Math.max(10, Math.min(26, H * .22)), yr = yT + bh;
-    covering(k, H0.roofKind, shade(col, 1.12), xL, yT, xR, yr, r);
-    k.fillStyle = 'rgba(255,255,255,.12)'; k.fillRect(xL, yT, W, bh);
+    // back slope (a narrow band, lit by the sky), ridge cap, front slope down to the eaves
+    const bh = Math.max(8, Math.min(14, H * .14)), yr = yT + bh;
+    k.fillStyle = shade(col, 1.2); k.fillRect(xL, yT, W, bh); k.fillStyle = shade(col, 1.05); for (let x = xL; x < xR; x += 8) k.fillRect(x, yT, 2, bh);
     covering(k, H0.roofKind, col, xL, yr, xR, yB, r);
-    const g = k.createLinearGradient(0, yr, 0, yB); g.addColorStop(0, 'rgba(255,240,220,.10)'); g.addColorStop(1, 'rgba(20,10,35,.22)'); k.fillStyle = g; k.fillRect(xL, yr, W, yB - yr);
-    k.fillStyle = shade(col, .55); k.fillRect(xL, yr - 2, W, 8); k.fillStyle = shade(col, 1.3); k.fillRect(xL, yr - 2, W, 3); // ridge cap
-    // dormers on the front slope of long houses
-    if (W >= 3 * T && yB - yr > 60) for (let x = xL + T; x < xR - T / 2; x += 2 * T) dormer(k, x + (r() * 16 | 0), yr + (yB - yr) * .45, col, H0, mapId);
-    // a chimney straddling the ridge
-    const cx = xL + 20 + r() * (W - 60); chimney(k, cx, yr - 22, H0);
-    if (H0.snow) { k.fillStyle = 'rgba(245,250,255,.92)'; k.fillRect(xL, yT, W, bh + 4); for (let x = xL; x < xR; x += 8) k.fillRect(x, yr + 4, 8, 4 + ((r() * 4) | 0) * 2);
-      for (let x = xL; x < xR; x += 6) if (r() < .5) k.fillRect(x, yB - 10 - ((r() * 3) | 0) * 2, 6, 6); }
+    k.fillStyle = shade(col, .5); k.fillRect(xL, yr - 1, W, 3);                           // ridge: rounded cap tiles
+    for (let x = xL; x < xR; x += 8) { k.fillStyle = shade(col, .78); k.fillRect(x, yr - 5, 8, 6); k.fillStyle = shade(col, 1.3); k.fillRect(x + 2, yr - 5, 4, 2); k.fillStyle = shade(col, .5); k.fillRect(x, yr - 5, 1, 6); }
+    if (W >= 3 * T && yB - yr > 50) for (let x = xL + T; x < xR - T / 2; x += 2 * T) dormer(k, x + (r() * 16 | 0), yr + (yB - yr) * .4, col, H0, mapId);
+    chimney(k, xL + 20 + r() * (W - 60), yr - 24, H0);
+    if (H0.snow) { k.fillStyle = 'rgba(245,250,255,.95)'; k.fillRect(xL, yT, W, bh + 2); for (let x = xL; x < xR; x += 4) k.fillRect(x, yr, 4, 2 + ((r() * 4) | 0) * 2);
+      for (let x = xL; x < xR; x += 4) if (r() < .35) k.fillRect(x, yr + 8 + r() * (yB - yr - 16), 4 + ((r() * 3) | 0) * 4, 2); }
+    k.fillStyle = shade(col, .55); k.fillRect(xL, yB - 5, W, 5); k.fillStyle = shade(col, 1.15); k.fillRect(xL, yB - 5, W, 1);   // eaves lip
     // bargeboards at the gable ends and the eaves
-    k.fillStyle = shade(col, .45); k.fillRect(xL, yT, 4, H); k.fillRect(xR - 4, yT, 4, H);
+    k.fillStyle = shade(col, 1.15); k.fillRect(xL, yT, 3, H); k.fillStyle = shade(col, .5); k.fillRect(xR - 3, yT, 3, H);
   } else {
     // ridge runs north-south: two slopes either side, and a gable end over the front wall
     const cx = xL + W / 2, gh = Math.min(W * .42, H * .55), yA = yB - gh;
@@ -421,7 +432,7 @@ export function house(k, rc, mapId, isW, T, LIFT, FACE) {
   }
   k.restore();
   // outline and the eaves' shadow on the front wall
-  k.strokeStyle = ink; k.lineWidth = 4; k.strokeRect(xL, yT, W, H);
+  k.strokeStyle = ink; k.lineWidth = 3; k.strokeRect(xL + .5, yT + .5, W - 1, H - 1);
   for (let x = rc.x0; x <= rc.x1; x++) if (!isW(x, rc.y1 + 1)) { k.fillStyle = 'rgba(20,10,35,.45)'; k.fillRect(x * T, yB, T, 8); }
 }
 function dormer(k, x, y, col, H0, mapId) {
@@ -435,7 +446,7 @@ function dormer(k, x, y, col, H0, mapId) {
   if (H0.snow) { k.fillStyle = 'rgba(245,250,255,.9)'; k.beginPath(); k.moveTo(x - 3, y + 1); k.lineTo(x + w / 2, y - 16); k.lineTo(x + w + 3, y + 1); k.lineTo(x + w / 2, y - 9); k.closePath(); k.fill(); }
 }
 function chimney(k, x, y, H0) {
-  const w = 16, h = 30;
+  const w = 20, h = 34;
   k.fillStyle = 'rgba(20,10,35,.3)'; k.fillRect(x + 6, y + h - 4, w, 8);
   k.fillStyle = '#7d5a4a'; k.fillRect(x, y, w, h); k.fillStyle = '#5b3f34'; for (let yy = y + 6; yy < y + h; yy += 6) k.fillRect(x, yy, w, 2);
   k.fillStyle = '#9a7464'; k.fillRect(x - 2, y - 4, w + 4, 6); k.fillStyle = '#1a1418'; k.fillRect(x + 2, y - 3, w - 4, 3);
@@ -452,4 +463,26 @@ export function wallCap(k, mapId, x, y, w, h, sides) {
   if (m.kind === 'metal' || m.kind === 'timber') for (let xx = x + 6; xx < x + w; xx += 10) k.fillRect(xx, y, 3, h);
   k.fillStyle = 'rgba(255,255,255,.3)'; if (sides.n) k.fillRect(x, y, w, 4); if (sides.w) k.fillRect(x, y, 4, h);
   k.fillStyle = 'rgba(20,10,35,.3)'; if (sides.s) k.fillRect(x, y + h - 4, w, 4); if (sides.e) k.fillRect(x + w - 4, y, 4, h);
+}
+
+// a low garden fence from (x0,y0) to (x1,y1), standing on that line: wooden rails, an adobe wall or dry stone
+export function fence(k, kind, x0, y0, x1, y1) {
+  const H = kind === 'wood' ? 22 : 16, horiz = y0 === y1;
+  if (kind === 'wood') {
+    k.fillStyle = 'rgba(20,10,35,.25)'; horiz ? k.fillRect(x0, y0 - 2, x1 - x0, 4) : k.fillRect(x0 - 2, y0, 4, y1 - y0);
+    const post = (px, py) => { k.fillStyle = '#5b3a24'; k.fillRect(px - 2, py - H, 5, H); k.fillStyle = '#8a5e3a'; k.fillRect(px - 2, py - H, 2, H); k.fillStyle = '#f4f9ff'; k.fillRect(px - 2, py - H - 2, 5, 3); };
+    if (horiz) { k.fillStyle = '#7a5032'; k.fillRect(x0, y0 - H + 4, x1 - x0, 4); k.fillRect(x0, y0 - 10, x1 - x0, 4); k.fillStyle = '#9c6c44'; k.fillRect(x0, y0 - H + 4, x1 - x0, 1); for (let x = x0 + 4; x < x1; x += 20) post(x, y0); }
+    else { for (let y = y0; y <= y1; y += 14) post(x0, y); k.fillStyle = '#7a5032'; k.fillRect(x0 - 1, y0 - H + 4, 3, y1 - y0); }
+    return;
+  }
+  const top = kind === 'adobe' ? '#ecd3a8' : '#a8a48e', face = kind === 'adobe' ? '#cfae7c' : '#7d7a68', ln = kind === 'adobe' ? '#b8915e' : '#5e5a4a';
+  if (horiz) {
+    k.fillStyle = 'rgba(20,10,35,.3)'; k.fillRect(x0 + 4, y0, x1 - x0, 5);
+    k.fillStyle = face; k.fillRect(x0, y0 - H + 6, x1 - x0, H - 6); k.fillStyle = top; k.fillRect(x0, y0 - H, x1 - x0, 7);
+    k.fillStyle = ln; for (let x = x0 + (kind === 'adobe' ? 30 : 10); x < x1; x += kind === 'adobe' ? 32 : 14) k.fillRect(x, y0 - H + 7, 2, H - 7);
+    if (kind === 'stone') { k.fillStyle = 'rgba(80,140,60,.6)'; k.fillRect(x0 + 6, y0 - H, 10, 3); k.fillRect(x0 + 40, y0 - H, 8, 3); }
+  } else {
+    k.fillStyle = face; k.fillRect(x0 - 4, y0 - H, 8, y1 - y0 + 6); k.fillStyle = top; k.fillRect(x0 - 4, y0 - H, 8, y1 - y0);
+    k.fillStyle = ln; for (let y = y0 - H + 12; y < y1 - H; y += 14) k.fillRect(x0 - 4, y, 8, 2);
+  }
 }

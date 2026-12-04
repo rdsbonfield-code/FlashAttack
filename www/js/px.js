@@ -117,26 +117,41 @@ export function trooperFrame(team, ang, anim, f) {
 // paint the map's ground, walls and water from the wang tilesets (a dual grid: each drawn tile sits on a
 // corner where four map tiles meet, and picks its picture from which of those four are wall / water)
 // paved(x, y) (optional): floor tiles that get the map's paving (its _path tileset), blended in the same way
-export function paintTiles(c, mapId, MW, MH, TILE, tileAt, flatWalls = true, paved = null) {
-  const P = PX.pack.tiles, wall = P[mapId + '_wall'], liq = P[mapId + '_liquid'], path = paved && P[mapId + '_path']; if (!wall) return false;
-  const iw = PX.img[wall.file], il = liq && PX.img[liq.file], ip = path && PX.img[path.file], s = wall.size;
+export function paintTiles(c, mapId, MW, MH, TILE, tileAt, flatWalls = true, div = 1) {
+  const P = PX.pack.tiles, wall = P[mapId + '_wall'], liq = P[mapId + '_liquid']; if (!wall) return false;
+  const iw = PX.img[wall.file], il = liq && PX.img[liq.file], s = wall.size, T = TILE / div, D = div === 2 ? 1 : 0;
   c.imageSmoothingEnabled = false;
-  const isWall = (x, y) => flatWalls && (x < 0 || y < 0 || x >= MW || y >= MH || tileAt(x, y) === '#');
-  const isLiq = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && tileAt(x, y) === 'w';
+  // div 2 lays the tileset at half size (a map tile is 2x2 cells) so its pebbles / boards are in scale with the troopers
+  const isWall = (x, y) => flatWalls && (x < 0 || y < 0 || x >= MW * div || y >= MH * div || tileAt(x >> D, y >> D) === '#');
+  const isLiq = (x, y) => x >= 0 && y >= 0 && x < MW * div && y < MH * div && tileAt(x >> D, y >> D) === 'w';
   const code = f => (x, y) => (f(x - 1, y - 1) ? 8 : 0) | (f(x, y - 1) ? 4 : 0) | (f(x - 1, y) ? 2 : 0) | (f(x, y) ? 1 : 0);
-  const wc = code(isWall), lc = code(isLiq), pc = code((x, y) => !!ip && x >= 0 && y >= 0 && x < MW && y < MH && paved(x, y));
-  for (let y = 0; y <= MH; y++) for (let x = 0; x <= MW; x++) {
-    const dx = x * TILE - TILE / 2, dy = y * TILE - TILE / 2, w = wc(x, y), l = lc(x, y), pv = ip ? pc(x, y) : 0;
+  const wc = code(isWall), lc = code(isLiq);
+  for (let y = 0; y <= MH * div; y++) for (let x = 0; x <= MW * div; x++) {
+    const dx = x * T - T / 2, dy = y * T - T / 2, w = wc(x, y), l = lc(x, y);
     let set = wall, img = iw, i = w;
     if (!w && l && liq) { set = liq; img = il; i = l; }
-    else if (!w && pv) { set = path; img = ip; i = pv; }
     const p = set.idx[i]; if (!p) continue;
     // plain tiles (all floor / all wall) are the same picture everywhere: mirror / turn them by position so the
     // repeat doesn't line up into a visible grid
     if (i === 0 || i === 15) {
       const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1, fy = hsh & 2 ? -1 : 1;
-      c.save(); c.translate(dx + TILE / 2, dy + TILE / 2); c.scale(fx, fy); c.drawImage(img, p[0], p[1], s, s, -TILE / 2, -TILE / 2, TILE, TILE); c.restore();
-    } else c.drawImage(img, p[0], p[1], s, s, dx, dy, TILE, TILE);
+      c.save(); c.translate(dx + T / 2, dy + T / 2); c.scale(fx, fy); c.drawImage(img, p[0], p[1], s, s, -T / 2, -T / 2, T, T); c.restore();
+    } else c.drawImage(img, p[0], p[1], s, s, dx, dy, T, T);
+  }
+  return true;
+}
+
+// a tileset laid at half size over a mask given at map-tile resolution (paving: so its stones are in scale with the
+// troopers). Only the corners that touch the mask are drawn; skip(x, y) map tiles (water) are left alone.
+export function paintHalf(c, name, MW, MH, TILE, mask, skip, div = 2) {
+  const set = PX.pack.tiles[name], img = set && PX.img[set.file]; if (!img) return false;
+  const h = TILE / div, D = div === 2 ? 1 : 0, M = (x, y) => x >= 0 && y >= 0 && x < MW * div && y < MH * div && mask(x >> D, y >> D);
+  c.imageSmoothingEnabled = false;
+  for (let y = 0; y <= MH * div; y++) for (let x = 0; x <= MW * div; x++) {
+    const i = (M(x - 1, y - 1) ? 8 : 0) | (M(x, y - 1) ? 4 : 0) | (M(x - 1, y) ? 2 : 0) | (M(x, y) ? 1 : 0); if (!i) continue;
+    if (skip((x - 1) >> D, (y - 1) >> D) || skip(x >> D, (y - 1) >> D) || skip((x - 1) >> D, y >> D) || skip(x >> D, y >> D)) continue;
+    const p = set.idx[i]; if (!p) continue;
+    c.drawImage(img, p[0], p[1], set.size, set.size, x * h - h / 2, y * h - h / 2, h, h);
   }
   return true;
 }
