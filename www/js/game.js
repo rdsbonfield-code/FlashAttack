@@ -41,12 +41,41 @@ export const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math
 
 // ---------- grenade flight ----------
 // Grenades fly in an arc: they leave the hand at about crate height, rise (higher on a harder throw), and land
-// after `air` seconds, then skid along the floor until the fuse runs out. While higher than a crate they sail
-// over crates; walls, planks and doors are taller and always stop them. Coming down over a crate, a grenade
-// lands on top of it. Horizontal speed and drag are the same in the air and on the ground, so a throw goes as far
+// after `air` seconds, then skid along the floor until the fuse runs out. While higher than a crate or plank
+// barricade they sail over it, and a hard throw near the top of its arc clears low cover walls and ordinary walls
+// (wallHeight); tall buildings and doors always stop them. Coming down over a crate, a grenade lands on top of it;
+// coming down onto a wall, it drops back off the side it came from. Horizontal speed and drag are the same in the air and on the ground, so a throw goes as far
 // as it always did; the arc only decides what it clears. Game.stepNades and the bots' throw predictor
 // (ai.js predictNade) both run stepNade, so a bot's prediction is exactly what will happen.
 export const CRATE_H = 30;
+// walls come in three heights (per tile, set when a map loads): thin cover walls are low, buildings are normal or,
+// now and then, tall. Grenades clear a wall while flying higher than it; render.js draws the same three heights.
+export const WALL_H = [42, 66, 120];   // low cover wall, wall, tall building (game units, crates are CRATE_H)
+let wallTiers = null;
+export function wallTier(x, y) { return wallTiers && x >= 0 && y >= 0 && x < MW && y < MH ? wallTiers[y * MW + x] : 1; }
+export const wallHeight = (x, y) => WALL_H[wallTier(x, y)];
+function buildWallTiers() {
+  const W = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && grid[y][x] === '#', hash = (a, b) => ((a * 73856093) ^ (b * 19349663)) >>> 0;
+  const run = (x, y, dx, dy) => { let n = 1; for (let k = 1; W(x + dx * k, y + dy * k); k++) n++; for (let k = 1; W(x - dx * k, y - dy * k); k++) n++; return n; };
+  wallTiers = new Uint8Array(MW * MH).fill(1);
+  const comp = new Int32Array(MW * MH).fill(-1), comps = [];
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    if (!W(x, y) || comp[y * MW + x] >= 0) continue;
+    const id = comps.length, st = [[x, y]], tiles = []; comp[y * MW + x] = id;
+    while (st.length) { const [a, b] = st.pop(); tiles.push([a, b]); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const q = (b + dy) * MW + a + dx; if (W(a + dx, b + dy) && comp[q] < 0) { comp[q] = id; st.push([a + dx, b + dy]); } } }
+    comps.push(tiles);
+  }
+  for (const tiles of comps) {
+    const [x0, y0] = tiles.reduce((m, t) => [Math.min(m[0], t[0]), Math.min(m[1], t[1])], [1e9, 1e9]);
+    const border = tiles.length > 300;   // the map's outer wall and the buildings joined to it
+    const tall = !border && tiles.length >= 20 && hash(x0, y0) % 100 < 40;
+    for (const [x, y] of tiles) {
+      // a wall one tile thick is cover, not a building
+      if (Math.min(run(x, y, 1, 0), run(x, y, 0, 1)) === 1) { wallTiers[y * MW + x] = 0; continue; }
+      wallTiers[y * MW + x] = tall || (border && hash(x >> 3, y >> 3) % 100 < 30) ? 2 : 1;
+    }
+  }
+}
 const FUSE = { flash: 1.15, molly: 1, smoke: 1.2, frag: 1.5 };
 export function newNade(e, type, power, ang) {
   const p = Math.max(.35, Math.min(1, power)), s = 820 * p;
@@ -58,13 +87,21 @@ function nadeHeight(n) {
   const u = n.age / n.air;
   return n.z0 * (1 - u) + 4 * n.peak * u * (1 - u);
 }
-const nadeBlocked = (n, tx, ty) => opaque(tx, ty) && !(tileAt(tx, ty) === 'c' && n.z >= CRATE_H);
+// what a grenade at height n.z can't pass: crates and planks below crate height, walls below their height, doors always
+const nadeTop = (tx, ty) => { const t = tileAt(tx, ty); return t === 'c' || t === 'p' ? CRATE_H : t === '#' ? wallHeight(tx, ty) : Infinity; };
+const nadeBlocked = (n, tx, ty) => opaque(tx, ty) && n.z < nadeTop(tx, ty);
 // one tick of flight for one grenade; returns how many times it bounced off something
 export function stepNade(n, dt) {
   const f = Math.exp(-1.7 * dt); n.vx *= f; n.vy *= f; n.spin += Math.hypot(n.vx, n.vy) * dt * .03;
   n.age += dt; n.z = nadeHeight(n);
-  if (n.z < CRATE_H && tileAt(Math.floor(n.x / TILE), Math.floor(n.y / TILE)) === 'c') n.z = CRATE_H; // resting on a crate
   let bounces = 0;
+  const cx = Math.floor(n.x / TILE), cy = Math.floor(n.y / TILE), ct = tileAt(cx, cy);
+  if ((ct === 'c' || ct === 'p') && n.z < CRATE_H) n.z = CRATE_H; // resting on a crate
+  else if (ct === '#' && n.z < wallHeight(cx, cy)) {
+    // came down onto a wall it didn't clear: it drops back off the side it came from
+    if (n.free) { n.x = n.free.x; n.y = n.free.y; } n.vx *= -.55; n.vy *= -.55; bounces++;
+  }
+  if (!opaque(Math.floor(n.x / TILE), Math.floor(n.y / TILE))) n.free = { x: n.x, y: n.y };
   const steps = Math.ceil(Math.hypot(n.vx, n.vy) * dt / 12) || 1;
   for (let s = 0; s < steps; s++) {
     const nx = n.x + n.vx * dt / steps;
@@ -115,7 +152,7 @@ export const SITES = {};
 export const SPAWNS = { atk: [], def: [] };
 export function loadMap(def) {
   currentMap = def; MH = def.rows.length; MW = def.rows[0].length;
-  grid = def.rows.map(r => r.split(''));
+  grid = def.rows.map(r => r.split('')); buildWallTiers();
   for (const k of Object.keys(SITES)) delete SITES[k];
   SPAWNS.atk.length = 0; SPAWNS.def.length = 0;
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
