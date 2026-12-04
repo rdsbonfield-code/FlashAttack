@@ -271,25 +271,53 @@ export function containerLayout(L) {
   return out;
 }
 const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16), c = v => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${c(n >> 16)},${c((n >> 8) & 255)},${c(n & 255)})`; };
+// the PixelLab container art (docks deco: container_roof / _side / _door), painted light grey: tinted to each box's
+// colour (greys take the colour, rust and outlines keep theirs) and, for boxes running north-south, turned
+const ctCache = new Map();
+function ctTex(name, col, rot = false) {
+  const key = name + col + rot; if (ctCache.has(key)) return ctCache.get(key);
+  const d = deco('docks', name); let cv = null;
+  if (d) {
+    cv = document.createElement('canvas'); cv.width = rot ? d.h : d.w; cv.height = rot ? d.w : d.h; const k = cv.getContext('2d');
+    if (rot) { k.translate(d.h, 0); k.rotate(Math.PI / 2); }
+    k.drawImage(d.img, d.x, d.y, d.w, d.h, 0, 0, d.w, d.h); k.setTransform(1, 0, 0, 1, 0, 0);
+    const id = k.getImageData(0, 0, cv.width, cv.height), a = id.data, n = parseInt(col.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255];
+    for (let i = 0; i < a.length; i += 4) {
+      if (!a[i + 3]) continue;
+      const mx = Math.max(a[i], a[i + 1], a[i + 2]), mn = Math.min(a[i], a[i + 1], a[i + 2]); if (mx - mn > 40 || mx < 60) continue;
+      const l = Math.min(1.35, (a[i] + a[i + 1] + a[i + 2]) / 3 / 190);
+      for (let j = 0; j < 3; j++) a[i + j] = Math.min(255, c[j] * l);
+    }
+    k.putImageData(id, 0, 0);
+  }
+  ctCache.set(key, cv); return cv;
+}
+// one tile of a box's art: the two halves of the tile take the matching bits of a 3-tile-long texture (an end bit at
+// the box's ends, a middle bit between), stretched across the box's depth
+function ctHalves(k, img, b, x0, x1, y0, y1, mid) {
+  const along = b.horiz ? img.width : img.height, s = along / 6;
+  const parts = [[b.start ? 0 : 2, b.horiz ? x0 : y0, mid], [b.end ? 5 : 3, mid, b.horiz ? x1 : y1]];
+  for (const [i, d0, d1] of parts) {
+    if (d1 <= d0) continue;
+    if (b.horiz) k.drawImage(img, i * s, 0, s, img.height, d0, y0, d1 - d0, y1 - y0);
+    else k.drawImage(img, 0, i * s, img.width, s, x0, d0, x1 - x0, d1 - d0);
+  }
+}
 export function containerTile(k, boxes, x, y, px, T0, TH, faceTop, B) {
   const b = boxes.get(x + ',' + y); if (!b) return;
-  const T = 64, gapA = b.start ? 3 : 0, gapB = b.end ? 3 : 0;
-  // top: the roof of the box, ribbed across its length, darker at the joins
+  const T = 64, gapA = b.start ? 3 : 0, gapB = b.end ? 3 : 0, roof = ctTex('container_roof', b.col, !b.horiz);
   k.fillStyle = '#15131c'; k.fillRect(px, T0, T, TH);
   const x0 = b.horiz ? px + gapA : px + 3, x1 = b.horiz ? px + T - gapB : px + T - 3, y0 = b.horiz ? T0 + 3 : T0 + gapA, y1 = b.horiz ? T0 + TH - 3 : T0 + TH - gapB;
-  k.fillStyle = b.col; k.fillRect(x0, y0, x1 - x0, y1 - y0);
-  k.fillStyle = shade(b.col, .72);
-  if (b.horiz) for (let i = x0 + 4; i < x1 - 2; i += 8) k.fillRect(i, y0, 3, y1 - y0); else for (let i = y0 + 4; i < y1 - 2; i += 8) k.fillRect(x0, i, x1 - x0, 3);
-  k.fillStyle = 'rgba(255,255,255,.22)'; k.fillRect(x0, y0, x1 - x0, 2);
-  if (b.start) { k.fillStyle = 'rgba(255,255,255,.15)'; b.horiz ? k.fillRect(x0, y0, 3, y1 - y0) : k.fillRect(x0, y0, x1 - x0, 3); }
+  if (roof) ctHalves(k, roof, b, x0, x1, y0, y1, b.horiz ? px + T / 2 : T0 + TH / 2);
+  else { k.fillStyle = b.col; k.fillRect(x0, y0, x1 - x0, y1 - y0); }
   if (faceTop == null) return;
-  // the side you see: ribbed steel, with the locking bars on a door end
+  // the side you see: the long ribbed side, or the doors on the end of a box running north-south
   const f0 = faceTop, f1 = B;
   k.fillStyle = '#15131c'; k.fillRect(px, f0, T, f1 - f0);
-  k.fillStyle = shade(b.col, .8); k.fillRect(px + gapA, f0 + 2, T - gapA - gapB, f1 - f0 - 4);
-  k.fillStyle = shade(b.col, .58); for (let i = px + gapA + 3; i < px + T - gapB - 2; i += 7) k.fillRect(i, f0 + 4, 3, f1 - f0 - 8);
-  k.fillStyle = 'rgba(255,255,255,.18)'; k.fillRect(px + gapA, f0 + 2, T - gapA - gapB, 2);
-  if (!b.horiz || b.end) { k.fillStyle = '#c9ccd4'; for (const bx of [px + 18, px + 30, px + 42]) { k.fillRect(bx, f0 + 8, 3, f1 - f0 - 16); k.fillRect(bx - 2, f0 + (f1 - f0) / 2, 7, 4); } }
+  const face = b.horiz ? ctTex('container_side', b.col) : ctTex('container_door', b.col);
+  if (face && b.horiz) ctHalves(k, face, b, px + gapA, px + T - gapB, f0 + 2, f1 - 2, px + T / 2);
+  else if (face) k.drawImage(face, px + 3, f0 + 2, T - 6, f1 - f0 - 4);
+  else { k.fillStyle = shade(b.col, .8); k.fillRect(px + gapA, f0 + 2, T - gapA - gapB, f1 - f0 - 4); }
   k.fillStyle = 'rgba(0,0,0,.35)'; k.fillRect(px, f1 - 8, T, 8);
 }
 // the front of a grove: a garden wall with the planting spilling over its top edge
