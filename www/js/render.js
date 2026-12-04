@@ -4,6 +4,7 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand, newNade, stepNade, unstickNade } from './game.js';
+import { analyze, tileTex, texColor, STYLE, K_WILD, K_ROOF, K_WALL, faceDetail, facePlan, faceTop, snowCap, hazard, parapet, deco, decoNames, drawDeco, hash } from './levelart.js';
 import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
@@ -62,7 +63,8 @@ export class Renderer {
     const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + Math.max(WALL_H, WALL_LIFT);
     const c = fl.getContext('2d'), rnd = seeded(7);
     c.clearRect(0, 0, w, h);
-    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false);
+    if (this.pxOn) this.level = analyze(tileAt, MW, MH, (x, y) => { const t = tileAt(x, y); return (t === 'A' || t === 'B') && !!SITES[t]; });
+    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false, this.level.pv);
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), px = x * TILE, py = y * TILE;
       if (pix) { if (t === 'T' || t === 'D') { c.fillStyle = t === 'T' ? 'rgba(255,140,60,.16)' : 'rgba(60,200,190,.18)'; c.fillRect(px, py, TILE, TILE); } continue; }
@@ -141,33 +143,56 @@ export class Renderer {
       // and ink outlines on the open edges. Drawn a row at a time later so troopers stand in front of / behind them.
       const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_LIFT); this.wallLift = WALL_LIFT;
       k.imageSmoothingEnabled = false; k.lineJoin = 'round'; k.lineCap = 'round';
-      const tx = wallTex(currentMap.id), isW = (x, y) => tileAt(x, y) === '#', wr = seeded(97), jit = () => (wr() - .5) * .08;
+      const id = currentMap.id, L = this.level, st = STYLE[id] || STYLE.dustbowl, wr = seeded(97), jit = () => (wr() - .5) * .08;
+      const wallT = wallTex(id), wildT = tileTex(id + '_wild') || wallT, roofs = [tileTex(id + '_roof') || wallT, tileTex(id + '_roof2') || tileTex(id + '_roof') || wallT];
+      const isW = (x, y) => tileAt(x, y) === '#', rimCol = texColor(wallT, .85);
+      const topTex = (x, y) => { const kd = L.K(x, y); return kd === K_WILD ? wildT : kd === K_ROOF ? roofs[L.rects[L.R(x, y)].roof] : wallT; };
       // distance (in tiles, up to 4) from each wall tile to the nearest non-wall tile
       const dmap = new Map(), depth = (x, y) => { const key = x + ',' + y; if (dmap.has(key)) return dmap.get(key); let d = 4;
         for (let r = 1; r < 4 && d === 4; r++) for (let yy = y - r; yy <= y + r && d === 4; yy++) for (let xx = x - r; xx <= x + r; xx++) if (xx >= 0 && yy >= 0 && xx < MW && yy < MH && !isW(xx, yy)) { d = r; break; }
         dmap.set(key, d); return d; };
+      // each building's front: where its door goes (a tile of its bottom row that opens onto plain floor)
+      const doors = new Set();
+      for (const rc of L.rects) {
+        const fr = seeded(rc.seed), opts = [];
+        for (let x = rc.x0 + 1; x < rc.x1; x++) { const below = tileAt(x, rc.y1 + 1); if (!isW(x, rc.y1 + 1) && '.ABTD'.includes(below)) opts.push(x); }
+        if (opts.length && rc.x1 - rc.x0 >= 2 && fr() < .8) doors.add(opts[(fr() * opts.length) | 0] + ',' + rc.y1);
+      }
       for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
         const t = tileAt(x, y), px = x * TILE, py = y * TILE;
         if (t === '#') {
-          const T0 = py - WALL_LIFT, B = py + TILE;
-          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_LIFT, topH = TILE + WALL_LIFT - F; // the front edge's top is shorter: its face is taller
-          { const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1; // mirror by position so the brick repeat doesn't line up
-            k.save(); k.translate(px + TILE / 2, 0); k.scale(fx, 1); k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, -TILE / 2, T0, TILE, edge ? topH : TILE); k.restore(); }
+          const T0 = py - WALL_LIFT, B = py + TILE, kd = L.K(x, y), tx = topTex(x, y), same = (xx, yy) => L.K(xx, yy) === kd && (kd !== K_ROOF || L.R(xx, yy) === L.R(x, y));
+          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_LIFT, topH = TILE + WALL_LIFT - F, TH = edge ? topH : TILE; // the front edge's top is shorter: its face is taller
+          { const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1; // mirror by position so the repeat doesn't line up
+            k.save(); k.translate(px + TILE / 2, 0); k.scale(fx, 1); k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, -TILE / 2, T0, TILE, TH); k.restore(); }
           if (edge) {
-            // the face is taller than one texture tile: stack it from the ground up
-            for (let yy = B; yy > B - F; yy -= TILE) { const hh = Math.min(TILE, yy - (B - F)); k.drawImage(tx.img, tx.x, tx.y + tx.s * (1 - hh / TILE), tx.s, tx.s * hh / TILE, px, yy - hh, TILE, hh); }
+            // the face is taller than one texture tile: stack it from the ground up (the wild ground outside the arena
+            // shows its own rock / snow as a cliff; buildings and walls show the map's wall)
+            const fT = kd === K_WILD && st.wildFace ? wildT : wallT;
+            for (let yy = B; yy > B - F; yy -= TILE) { const hh = Math.min(TILE, yy - (B - F)); k.drawImage(fT.img, fT.x, fT.y + fT.s * (1 - hh / TILE), fT.s, fT.s * hh / TILE, px, yy - hh, TILE, hh); }
             // light from above: the face fades darker toward the ground
-            { const gr = k.createLinearGradient(0, B - F, 0, B); gr.addColorStop(0, 'rgba(26,14,48,.25)'); gr.addColorStop(1, 'rgba(26,14,48,.55)'); k.fillStyle = gr; k.fillRect(px, B - F, TILE, F); }
+            { const gr = k.createLinearGradient(0, B - F, 0, B); gr.addColorStop(0, `rgba(26,14,48,${kd === K_WILD ? .35 : .22})`); gr.addColorStop(1, 'rgba(26,14,48,.55)'); k.fillStyle = gr; k.fillRect(px, B - F, TILE, F); }
             k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
+            const fr = seeded(hash(x, y) % 2147483646 + 1);
+            if (kd === K_ROOF) { const rc = L.rects[L.R(x, y)]; faceDetail(k, st, px, B - F, B, x, rc.plan || (rc.plan = facePlan(rc, seeded(rc.seed + 7))), fr, doors.has(x + ',' + y)); }
+            else if (kd === K_WALL && st.hazard && fr() < .5) hazard(k, px, B - 22, TILE, 12);
+            else if (kd === K_WILD && fr() < .5) { // a few cracks / strata in the cliff
+              k.fillStyle = 'rgba(10,5,25,.22)'; for (let i = 0; i < 3; i++) k.fillRect(px + 6 + fr() * 50, B - F + 10 + fr() * (F - 30), 2 + fr() * 14, 2); }
+            faceTop(k, st, px, B - F, fr);
           }
-          // depth: tops darken the further they are from an open edge, each tile a touch lighter or darker, and a
-          // lit rim on every exposed edge
-          const dist = depth(x, y); if (dist > 1) { k.fillStyle = `rgba(14,8,30,${Math.min(.42, .1 + dist * .08)})`; k.fillRect(px, T0, TILE, edge ? topH : TILE); }
-          const j = jit(); k.fillStyle = j > 0 ? `rgba(255,255,255,${j})` : `rgba(10,5,25,${-j})`; k.fillRect(px, T0, TILE, edge ? topH : TILE);
+          // depth: the wild ground darkens the further it is from the arena; each tile a touch lighter or darker
+          if (kd === K_WILD) { const dist = depth(x, y); if (dist > 1) { k.fillStyle = `rgba(14,8,30,${Math.min(.3, .06 + dist * .06)})`; k.fillRect(px, T0, TILE, TH); } }
+          const j = jit(); k.fillStyle = j > 0 ? `rgba(255,255,255,${j})` : `rgba(10,5,25,${-j})`; k.fillRect(px, T0, TILE, TH);
+          // building roofs: a parapet round each building; walls and pillars: a lighter capstone
+          const sides = { n: !same(x, y - 1), s: !same(x, y + 1), w: !same(x - 1, y), e: !same(x + 1, y) };
+          if (kd === K_ROOF) parapet(k, sides, px, T0, TILE, TH, rimCol);
+          else if (kd !== K_WILD) { k.fillStyle = 'rgba(255,255,255,.08)'; k.fillRect(px, T0, TILE, TH); k.fillStyle = 'rgba(20,10,35,.3)';
+            if (sides.n && isW(x, y - 1)) k.fillRect(px, T0, TILE, 3); if (sides.w && isW(x - 1, y)) k.fillRect(px, T0, 3, TH); if (sides.e && isW(x + 1, y)) k.fillRect(px + TILE - 3, T0, 3, TH); }
+          if (st.snow && kd !== K_WILD && !isW(x, y - 1)) snowCap(k, px, T0, TILE);
           k.fillStyle = 'rgba(255,255,255,.2)';
           if (!isW(x, y - 1)) k.fillRect(px, T0, TILE, 5);
-          if (!isW(x - 1, y)) k.fillRect(px, T0, 4, edge ? topH : TILE);
-          if (!isW(x + 1, y)) { k.fillStyle = 'rgba(14,8,30,.25)'; k.fillRect(px + TILE - 4, T0, 4, edge ? topH : TILE); }
+          if (!isW(x - 1, y)) k.fillRect(px, T0, 4, TH);
+          if (!isW(x + 1, y)) { k.fillStyle = 'rgba(14,8,30,.25)'; k.fillRect(px + TILE - 4, T0, 4, TH); }
           k.strokeStyle = INK; k.lineWidth = 4; k.beginPath();
           if (!isW(x, y - 1)) { k.moveTo(px, T0); k.lineTo(px + TILE, T0); }
           if (!isW(x, y + 1)) { k.moveTo(px, B - WALL_FACE); k.lineTo(px + TILE, B - WALL_FACE); k.moveTo(px, B); k.lineTo(px + TILE, B); }
@@ -176,6 +201,7 @@ export class Renderer {
           k.stroke();
         } else if (t === 'c') this.pxBlock(k, 'crate_' + currentMap.id, px, py, 4, 14, 'rgba(26,14,48,.45)', 0, (TILE - 8 + 14) / 2); // a cube: front as tall as the top
       }
+      this.dressWalls(k, L, id, isW);
       this.wallsEmpty = true; return;
     }
     this.wallsEmpty = false; this.wallLift = WALL_H;
@@ -340,9 +366,27 @@ export class Renderer {
     if (!D) return;
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       if (!floor(x, y) || siteAt((x + .5) * TILE, (y + .5) * TILE) || tileAt(x, y) === 'n' || tileAt(x, y) === 's') continue;
+      if (this.level && this.level.pv(x, y)) { this.pavedDetail(c, x, y, rnd, dot, P); continue; }
       const n = rnd() < .5 ? 0 : rnd() < .7 ? 1 : 2;
       for (let k = 0; k < n; k++) D[(rnd() * D.length) | 0](x * TILE + 8 + rnd() * 40, y * TILE + 10 + rnd() * 40);
     }
+  }
+  // small things on paved ground: cracks, a stain, now and then a drain or a manhole cover
+  pavedDetail(c, x, y, rnd, dot, P) {
+    const px = x * TILE, py = y * TILE, v = rnd();
+    if (v < .05) { // manhole cover
+      const cx = px + 20 + rnd() * 24, cy = py + 20 + rnd() * 24;
+      c.fillStyle = 'rgba(15,10,25,.45)'; c.beginPath(); c.arc(cx + 2, cy + 2, 13, 0, 7); c.fill();
+      c.fillStyle = '#5d5f6b'; c.beginPath(); c.arc(cx, cy, 12, 0, 7); c.fill();
+      c.fillStyle = '#7c7f8c'; for (let i = -9; i <= 9; i += 6) c.fillRect(cx - 9, cy + i - 1, 18, 2);
+      c.strokeStyle = '#3a3b45'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, 12, 0, 7); c.stroke();
+    } else if (v < .1) { // drain grate
+      const gx = px + 14 + rnd() * 30, gy = py + 14 + rnd() * 30;
+      dot(gx, gy, 6, 4, '#3d3f4a'); for (let i = 0; i < 3; i++) dot(gx + P + i * 2 * P, gy + P, 1, 2, '#15141c');
+    } else if (v < .4) { // a crack
+      const cx = px + 8 + rnd() * 40, cy = py + 8 + rnd() * 40; let dx = 0, dy = 0;
+      for (let i = 0; i < 7; i++) { dot(cx + dx, cy + dy, 1, 1, 'rgba(20,12,30,.35)'); dx += P; dy += (rnd() < .5 ? -1 : 1) * (rnd() < .5 ? P : 0); }
+    } else if (v < .5) dot(px + 10 + rnd() * 36, py + 10 + rnd() * 36, 4, 3, 'rgba(20,12,30,.12)'); // a stain
   }
   // a site, painted on the ground: a light tint, a dashed painted border with corner brackets, and the letter
   // stencilled faintly on the floor (was: loud stripes and a giant outlined letter)
@@ -365,6 +409,43 @@ export class Renderer {
       }
     }
     c.restore();
+  }
+
+  // scenery on the raised blocks: clutter on building roofs and trees / rocks / boats on the wild ground outside the
+  // arena. Each sprite has to sit wholly on top surfaces of its kind, so nothing pokes out over the floor.
+  dressWalls(k, L, id, isW) {
+    const T = TILE, onTop = (X, Y, kind) => { // is this point (wall-canvas coordinates) on the top of a block of this kind?
+      const x = Math.floor(X / T), y = Math.floor((Y + WALL_LIFT) / T); if (x < 0 || y < 0 || x >= MW || y >= MH || !isW(x, y) || L.K(x, y) !== kind) return false;
+      const edge = !isW(x, y + 1); return !edge || (Y + WALL_LIFT) - y * T < T + WALL_LIFT - WALL_FACE - 4; };
+    const boxes = [], free = (b) => boxes.every(o => b[0] > o[2] || b[2] < o[0] || b[1] > o[3] || b[3] < o[1]);
+    const place = (d, x, y, sc, kind, rect) => {
+      const w = d.w * sc, h = d.h * sc, b = [x - w / 2, y - h, x + w / 2, y];
+      for (const [X, Y] of [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]], [x, b[1]], [x, b[3]], [b[0], y - h / 2], [b[2], y - h / 2]]) {
+        if (!onTop(X, Y, kind)) return false;
+        if (rect != null && L.R(Math.floor(X / T), Math.floor((Y + WALL_LIFT) / T)) !== rect) return false;
+      }
+      const pad = [b[0] - 6, b[1] - 6, b[2] + 6, b[3] + 6]; if (!free(pad)) return false;
+      boxes.push(pad); drawDeco(k, d, x, y, sc); return true;
+    };
+    // rooftops: one to three things per building, inset from the parapet
+    const roofNames = decoNames(id, 'roof');
+    if (roofNames.length) for (const rc of L.rects) {
+      const r = seeded(rc.seed), area = (rc.x1 - rc.x0 + 1) * (rc.y1 - rc.y0 + 1), want = Math.min(3, Math.max(1, Math.floor(area / 6)));
+      for (let n = 0, tries = 0; n < want && tries < 40; tries++) {
+        const d = deco(id, roofNames[(r() * roofNames.length) | 0]); if (!d) break;
+        const x = (rc.x0 + .5 + r() * (rc.x1 - rc.x0)) * T, y = (rc.y0 + r() * (rc.y1 - rc.y0 + 1)) * T - WALL_LIFT + d.h * 2;
+        if (place(d, x, y, 2, K_ROOF, rc.id) || place(d, x, y, 1.5, K_ROOF, rc.id)) n++;
+      }
+    }
+    // the wild ground: scattered scenery, denser further from the arena
+    const wildNames = decoNames(id, 'wild');
+    if (wildNames.length) { const r = seeded(4242 + id.length * 31);
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        if (L.K(x, y) !== K_WILD || r() > .22) continue;
+        const d = deco(id, wildNames[(r() * wildNames.length) | 0]); if (!d) continue;
+        place(d, (x + r()) * T, (y + r()) * T - WALL_LIFT + d.h, 2, K_WILD);
+      }
+    }
   }
 
   // a raised pixel prop: its sprite as the top, lifted by h, and a darkened slice of it as the front face

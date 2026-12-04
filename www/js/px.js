@@ -55,6 +55,7 @@ export async function loadPx() {
     for (const t of Object.values(pack.tiles)) files.add(t.file);
     for (const team of Object.values(pack.armed || {})) for (const a of Object.values(team)) files.add(a.file);
     for (const f of Object.values(pack.fx || {})) files.add(f.file);
+    if (pack.deco) files.add('deco.png');
     await Promise.all([...files].map(async f => { PX.img[f] = await load(BASE + f + '?v=' + (pack.v || '')); }));
     for (const [team, ch] of Object.entries(pack.chars)) { PX.white[ch.file] = silhouette(PX.img[ch.file]); PX.mask[ch.file] = teamMask(PX.img[ch.file], team === 'red'); }
     for (const [team, guns] of Object.entries(pack.armed || {})) for (const a of Object.values(guns)) {
@@ -115,18 +116,20 @@ export function trooperFrame(team, ang, anim, f) {
 
 // paint the map's ground, walls and water from the wang tilesets (a dual grid: each drawn tile sits on a
 // corner where four map tiles meet, and picks its picture from which of those four are wall / water)
-export function paintTiles(c, mapId, MW, MH, TILE, tileAt, flatWalls = true) {
-  const P = PX.pack.tiles, wall = P[mapId + '_wall'], liq = P[mapId + '_liquid']; if (!wall) return false;
-  const iw = PX.img[wall.file], il = liq && PX.img[liq.file], s = wall.size;
+// paved(x, y) (optional): floor tiles that get the map's paving (its _path tileset), blended in the same way
+export function paintTiles(c, mapId, MW, MH, TILE, tileAt, flatWalls = true, paved = null) {
+  const P = PX.pack.tiles, wall = P[mapId + '_wall'], liq = P[mapId + '_liquid'], path = paved && P[mapId + '_path']; if (!wall) return false;
+  const iw = PX.img[wall.file], il = liq && PX.img[liq.file], ip = path && PX.img[path.file], s = wall.size;
   c.imageSmoothingEnabled = false;
   const isWall = (x, y) => flatWalls && (x < 0 || y < 0 || x >= MW || y >= MH || tileAt(x, y) === '#');
   const isLiq = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && tileAt(x, y) === 'w';
   const code = f => (x, y) => (f(x - 1, y - 1) ? 8 : 0) | (f(x, y - 1) ? 4 : 0) | (f(x - 1, y) ? 2 : 0) | (f(x, y) ? 1 : 0);
-  const wc = code(isWall), lc = code(isLiq);
+  const wc = code(isWall), lc = code(isLiq), pc = code((x, y) => !!ip && x >= 0 && y >= 0 && x < MW && y < MH && paved(x, y));
   for (let y = 0; y <= MH; y++) for (let x = 0; x <= MW; x++) {
-    const dx = x * TILE - TILE / 2, dy = y * TILE - TILE / 2, w = wc(x, y), l = lc(x, y);
+    const dx = x * TILE - TILE / 2, dy = y * TILE - TILE / 2, w = wc(x, y), l = lc(x, y), pv = ip ? pc(x, y) : 0;
     let set = wall, img = iw, i = w;
     if (!w && l && liq) { set = liq; img = il; i = l; }
+    else if (!w && pv) { set = path; img = ip; i = pv; }
     const p = set.idx[i]; if (!p) continue;
     // plain tiles (all floor / all wall) are the same picture everywhere: mirror / turn them by position so the
     // repeat doesn't line up into a visible grid
