@@ -12,6 +12,7 @@ TEAM = {(0x5c, 0x0e, 0x58), (0x8e, 0x16, 0x89), (0xd4, 0x24, 0xc8), (0xff, 0x5c,
 PALE = {(0xff, 0xff, 0xff), (0xc4, 0xca, 0xd8), (0xd0, 0xf0, 0xff), (0xcf, 0xe0, 0xf6), (0x8a, 0x90, 0xa8), (0x8c, 0xc2, 0xf5)}
 N8 = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
 F = json.load(open(QA)); pack = json.load(open(os.path.join(PX, 'pack.json')))['skins']
+if '--skins' in sys.argv: pack = {k: v for k, v in pack.items() if k in sys.argv[sys.argv.index('--skins') + 1].split(',')}   # only these (others are already fixed)
 holds = defaultdict(set); patch = defaultdict(dict)
 for f in F:
     if f[5] in ('TURNED', 'GUN GONE'): holds[tuple(f[:4])].add(f[4])
@@ -44,7 +45,7 @@ def anchor(im, gm):
     while b0 + 1 in rows: b0 += 1          # the beret: the unbroken run of team rows from the top (not the shoulder pads)
     b0 += 1; sk = [p[0] for p in body if b0 <= p[1] <= b0 + 5 and px[p][:3] in SKIN]
     return (b0, round(statistics.median(sk))) if len(sk) >= 5 else None
-for g in pack['major']['parts']:
+for g in (pack['major']['parts'] if 'major' in pack else []):
     A, M, p = get('major', g)
     for d in ('south-east', 'south', 'south-west'):
         rb = cell(p, 'idle', d, 0); ri, rm = A.crop(rb), M.crop(rb); ra = anchor(ri, rm)

@@ -45,7 +45,9 @@ def info(im, gm):
             else: patch = 'none'
     return dict(g=len(gun), gx=gx, axis=axis, patch=patch)
 pack = json.load(open(os.path.join(PX, 'pack.json'))); flags = []; pat = defaultdict(Counter)
+ONLY = sys.argv[sys.argv.index('--skins') + 1].split(',') if '--skins' in sys.argv else None   # e.g. --skins hazmat,ghost
 for sk, s in pack['skins'].items():
+    if ONLY and sk not in ONLY: continue
     for part, p in s['parts'].items():
         if part == 'base' or not p.get('mask'): continue
         A = Image.open(os.path.join(PX, p['file'])).convert('RGBA'); M = Image.open(os.path.join(PX, p['mask'])).convert('RGBA'); S = p['size']

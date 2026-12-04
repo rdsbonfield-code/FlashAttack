@@ -99,6 +99,13 @@ def main():
     print(f'walk-fire: flashes stripped from {wf} frames')
     # deaths: the dead drop their gun as a pickup on the floor, so the body never holds one (it read as lying prone, aiming)
     dg = 0
+    from skin_finish import GR, PAL, rgb
+    import json as _j
+    pal = {rgb(h) for h in PAL.values()}
+    guns = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'guns.json')))
+    gun_cols = {w: {rgb(h) for r in (g['body_ramp'], g['accent_ramp']) for h in GR.get(r, [])} - pal for w, g in guns.items() if isinstance(g, dict) and 'body_ramp' in g}
+    if '--gun-green' in sys.argv:
+        for w in gun_cols: gun_cols[w] |= {rgb(PAL[k]) for k in 'GgJ'}
     for dp, _, fs in os.walk(root):
         if os.path.basename(os.path.dirname(dp)) != 'death': continue
         for f in fs:
@@ -118,7 +125,31 @@ def main():
                             r_, g_, b_, a_ = px[q]
                             if a_ >= 128 and r_ + g_ + b_ < 150: edge.add(q)
                 gun |= edge
+            # gun-coloured pixels the mask missed (its ramps; and stray lime-ish greens on skins with no green clothes)
+            g_name = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(dp))))
+            gcols = set(gun_cols.get(g_name, ()))
+            gun |= {(x, y) for y in range(im.height) for x in range(im.width) if px[x, y][3] >= 128 and px[x, y][:3] in gcols}
             for q in gun: px[q] = (0, 0, 0, 0); mp[q] = (0, 0, 0, 0)
+            # a gun held across the body leaves a hole that splits him in two: fill the removed pixels that sit between
+            # body pixels (same row or column, within 8px) from their body neighbours, outside in
+            W_, H_ = im.size
+            def body(x, y): return 0 <= x < W_ and 0 <= y < H_ and px[x, y][3] >= 128
+            def walled(x, y, dx, dy): return any(body(x + dx * k, y + dy * k) for k in range(1, 9))
+            hole = {(x, y) for (x, y) in gun if (walled(x, y, -1, 0) and walled(x, y, 1, 0)) or (walled(x, y, 0, -1) and walled(x, y, 0, 1))}
+            while hole:
+                done = {}
+                for (x, y) in hole:
+                    ns = [px[x + dx, y + dy] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if body(x + dx, y + dy)]
+                    if ns: done[(x, y)] = max(set(ns), key=ns.count)
+                if not done: break
+                for q, c in done.items(): px[q] = c
+                hole -= set(done)
+            # thin strands of the gun's outline left stuck to the body: prune 1px spurs near where the gun was
+            near = {(x + dx, y + dy) for (x, y) in gun for dx in range(-2, 3) for dy in range(-2, 3)}
+            for _ in range(4):
+                cut = [q for q in near if body(*q) and sum(body(q[0] + dx, q[1] + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy) <= 2]
+                if not cut: break
+                for q in cut: px[q] = (0, 0, 0, 0)
             # then anything left floating where the gun was
             cs = comps(im)
             for c in cs[1:]:
