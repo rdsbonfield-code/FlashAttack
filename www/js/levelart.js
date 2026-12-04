@@ -496,8 +496,13 @@ function facadeTex(k, d, x, y0, y1, post) {
 
 // roof covering, finely: courses of small tiles / slates (each one a touch lighter or darker, a lit top edge and a
 // shadowed lip), thatch strands or ribbed metal, lighter toward the ridge and darker toward the eaves
-function covering(k, kind, col, x0, y0, x1, y1, r) {
+function covering(k, kind, col, x0, y0, x1, y1, r, d) {
   const W = x1 - x0, H = y1 - y0;
+  if (d) { // the map's PixelLab roof, lighter toward the ridge and darker toward the eaves
+    tileDeco(k, d, x0, y0, W, H);
+    const g = k.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, 'rgba(255,245,225,.1)'); g.addColorStop(1, 'rgba(20,10,35,.22)'); k.fillStyle = g; k.fillRect(x0, y0, W, H);
+    return;
+  }
   k.fillStyle = col; k.fillRect(x0, y0, W, H);
   if (kind === 'metal') {
     for (let x = x0; x < x1; x += 8) { k.fillStyle = shade(col, 1.25); k.fillRect(x, y0, 2, H); k.fillStyle = shade(col, .7); k.fillRect(x + 5, y0, 3, H); }
@@ -523,9 +528,19 @@ export function house(k, rc, mapId, isW, T, LIFT, FACE) {
   const xL = rc.x0 * T, xR = (rc.x1 + 1) * T, yT = rc.y0 * T - LIFT;
   let yB = Infinity; for (let x = rc.x0; x <= rc.x1; x++) yB = Math.min(yB, rc.y1 * T + T - LIFT - (!isW(x, rc.y1 + 1) ? FACE - LIFT : 0));
   const W = xR - xL, H = yB - yT, w = rc.x1 - rc.x0 + 1, frontGable = w <= 3 && rc.y1 - rc.y0 + 1 >= w;
+  const rt = deco(mapId, 'roof');
   k.save(); k.beginPath(); k.rect(xL, yT, W, H); k.clip();
   const ink = '#1a1333';
-  if (!frontGable) {
+  if (!frontGable && rt) {
+    // the PixelLab roof: a narrow band of the back slope (lit by the sky), the ridge, the front slope to the eaves
+    const bh = Math.max(8, Math.min(14, H * .14)), yr = yT + bh;
+    tileDeco(k, rt, xL, yT, W, bh); k.fillStyle = 'rgba(255,245,225,.18)'; k.fillRect(xL, yT, W, bh);
+    covering(k, H0.roofKind, col, xL, yr, xR, yB, r, rt);
+    k.fillStyle = 'rgba(20,10,35,.45)'; k.fillRect(xL, yr - 2, W, 4); k.fillStyle = 'rgba(255,245,225,.25)'; k.fillRect(xL, yr - 4, W, 2); // the ridge
+    if (W >= 3 * T && yB - yr > 50) for (let x = xL + T; x < xR - T / 2; x += 2 * T) dormer(k, x + (r() * 16 | 0), yr + (yB - yr) * .4, col, H0, mapId);
+    chimney(k, xL + 20 + r() * (W - 60), yr - 24, H0, mapId);
+    k.fillStyle = 'rgba(20,10,35,.4)'; k.fillRect(xL, yB - 5, W, 5);  // eaves lip
+  } else if (!frontGable) {
     // back slope (a narrow band, lit by the sky), ridge cap, front slope down to the eaves
     const bh = Math.max(8, Math.min(14, H * .14)), yr = yT + bh;
     k.fillStyle = shade(col, 1.2); k.fillRect(xL, yT, W, bh); k.fillStyle = shade(col, 1.05); for (let x = xL; x < xR; x += 8) k.fillRect(x, yT, 2, bh);
@@ -533,7 +548,7 @@ export function house(k, rc, mapId, isW, T, LIFT, FACE) {
     k.fillStyle = shade(col, .5); k.fillRect(xL, yr - 1, W, 3);                           // ridge: rounded cap tiles
     for (let x = xL; x < xR; x += 8) { k.fillStyle = shade(col, .78); k.fillRect(x, yr - 5, 8, 6); k.fillStyle = shade(col, 1.3); k.fillRect(x + 2, yr - 5, 4, 2); k.fillStyle = shade(col, .5); k.fillRect(x, yr - 5, 1, 6); }
     if (W >= 3 * T && yB - yr > 50) for (let x = xL + T; x < xR - T / 2; x += 2 * T) dormer(k, x + (r() * 16 | 0), yr + (yB - yr) * .4, col, H0, mapId);
-    chimney(k, xL + 20 + r() * (W - 60), yr - 24, H0);
+    chimney(k, xL + 20 + r() * (W - 60), yr - 24, H0, mapId);
     if (H0.snow) { k.fillStyle = 'rgba(245,250,255,.95)'; k.fillRect(xL, yT, W, bh + 2); for (let x = xL; x < xR; x += 4) k.fillRect(x, yr, 4, 2 + ((r() * 4) | 0) * 2);
       for (let x = xL; x < xR; x += 4) if (r() < .35) k.fillRect(x, yr + 8 + r() * (yB - yr - 16), 4 + ((r() * 3) | 0) * 4, 2); }
     k.fillStyle = shade(col, .55); k.fillRect(xL, yB - 5, W, 5); k.fillStyle = shade(col, 1.15); k.fillRect(xL, yB - 5, W, 1);   // eaves lip
@@ -542,17 +557,19 @@ export function house(k, rc, mapId, isW, T, LIFT, FACE) {
   } else {
     // ridge runs north-south: two slopes either side, and a gable end over the front wall
     const cx = xL + W / 2, gh = Math.min(W * .42, H * .55), yA = yB - gh;
-    k.save(); k.beginPath(); k.moveTo(xL, yT); k.lineTo(cx, yT); k.lineTo(cx, yA); k.lineTo(xL, yB); k.closePath(); k.clip(); covering(k, H0.roofKind, shade(col, 1.08), xL, yT, cx, yB, r); k.restore();
-    k.save(); k.beginPath(); k.moveTo(cx, yT); k.lineTo(xR, yT); k.lineTo(xR, yB); k.lineTo(cx, yA); k.closePath(); k.clip(); covering(k, H0.roofKind, shade(col, .82), cx, yT, xR, yB, r); k.restore();
-    k.fillStyle = shade(col, 1.3); k.fillRect(cx - 3, yT, 6, yA - yT);
+    k.save(); k.beginPath(); k.moveTo(xL, yT); k.lineTo(cx, yT); k.lineTo(cx, yA); k.lineTo(xL, yB); k.closePath(); k.clip(); covering(k, H0.roofKind, shade(col, 1.08), xL, yT, cx, yB, r, rt); k.restore();
+    k.save(); k.beginPath(); k.moveTo(cx, yT); k.lineTo(xR, yT); k.lineTo(xR, yB); k.lineTo(cx, yA); k.closePath(); k.clip(); covering(k, H0.roofKind, shade(col, .82), cx, yT, xR, yB, r, rt); if (rt) { k.fillStyle = 'rgba(20,10,35,.25)'; k.fillRect(cx, yT, xR - cx, yB - yT); } k.restore();
+    if (rt) { k.fillStyle = 'rgba(255,245,225,.3)'; k.fillRect(cx - 3, yT, 6, yA - yT); } else { k.fillStyle = shade(col, 1.3); k.fillRect(cx - 3, yT, 6, yA - yT); }
     // the gable: facade material in a triangle, a round attic window, bargeboards along its slopes
     k.save(); k.beginPath(); k.moveTo(xL + 6, yB); k.lineTo(cx, yA + 8); k.lineTo(xR - 6, yB); k.closePath(); k.clip();
     for (let x = rc.x0; x <= rc.x1; x++) facadeTile(k, mapId, x * T, yA, yB + 12, x === rc.x0, x === rc.x1, r);
     k.restore();
-    const ay = yB - gh * .42; k.fillStyle = H0.wall.trim; k.beginPath(); k.arc(cx, ay, 9, 0, 7); k.fill(); k.fillStyle = '#2a2030'; k.beginPath(); k.arc(cx, ay, 6, 0, 7); k.fill();
-    k.strokeStyle = shade(col, .45); k.lineWidth = 6; k.beginPath(); k.moveTo(xL, yB + 2); k.lineTo(cx, yA); k.lineTo(xR, yB + 2); k.stroke();
-    if (H0.snow) { k.strokeStyle = 'rgba(245,250,255,.9)'; k.lineWidth = 8; k.beginPath(); k.moveTo(xL + 4, yB - 4); k.lineTo(cx, yA - 4); k.lineTo(xR - 4, yB - 4); k.stroke(); }
-    chimney(k, xL + 10 + r() * (W / 2 - 30), yT + 10, H0);
+    const ay = yB - gh * .42, aw = rt && deco(mapId, 'window');
+    if (aw) spr(k, aw, cx - aw.w * P / 2, ay - aw.h * P / 2); // the attic window
+    else { k.fillStyle = H0.wall.trim; k.beginPath(); k.arc(cx, ay, 9, 0, 7); k.fill(); k.fillStyle = '#2a2030'; k.beginPath(); k.arc(cx, ay, 6, 0, 7); k.fill(); }
+    k.strokeStyle = rt ? ink : shade(col, .45); k.lineWidth = rt ? 4 : 6; k.beginPath(); k.moveTo(xL, yB + 2); k.lineTo(cx, yA); k.lineTo(xR, yB + 2); k.stroke();
+    if (H0.snow && !rt) { k.strokeStyle = 'rgba(245,250,255,.9)'; k.lineWidth = 8; k.beginPath(); k.moveTo(xL + 4, yB - 4); k.lineTo(cx, yA - 4); k.lineTo(xR - 4, yB - 4); k.stroke(); }
+    chimney(k, xL + 10 + r() * (W / 2 - 30), yT + 10, H0, mapId);
   }
   k.restore();
   // outline and the eaves' shadow on the front wall
@@ -560,7 +577,8 @@ export function house(k, rc, mapId, isW, T, LIFT, FACE) {
   for (let x = rc.x0; x <= rc.x1; x++) if (!isW(x, rc.y1 + 1)) { k.fillStyle = 'rgba(20,10,35,.45)'; k.fillRect(x * T, yB, T, 8); }
 }
 function dormer(k, x, y, col, H0, mapId) {
-  const w = 40, h = 28, wall = H0.wall;
+  const w = 40, h = 28, wall = H0.wall, dm = deco(mapId, 'roof') && deco(mapId, 'dormer');
+  if (dm) { k.fillStyle = 'rgba(20,10,35,.3)'; k.fillRect(x + 4, y + h - 2, w, 6); drawDeco(k, dm, x + w / 2, y + h, 1.6, false, 0, false); return; }
   k.fillStyle = 'rgba(20,10,35,.3)'; k.fillRect(x + 4, y + h - 2, w, 6);
   k.fillStyle = wall.base; k.fillRect(x, y, w, h); k.fillStyle = '#2a2030'; k.fillRect(x + 10, y + 6, 20, 18);
   k.fillStyle = mapId === 'docks' || mapId === 'frostbite' || mapId === 'foundry' ? '#ffcf6b' : '#3b2a24'; k.fillRect(x + 12, y + 8, 16, 14);
@@ -569,8 +587,9 @@ function dormer(k, x, y, col, H0, mapId) {
   k.strokeStyle = shade(col, .45); k.lineWidth = 3; k.stroke();
   if (H0.snow) { k.fillStyle = 'rgba(245,250,255,.9)'; k.beginPath(); k.moveTo(x - 3, y + 1); k.lineTo(x + w / 2, y - 16); k.lineTo(x + w + 3, y + 1); k.lineTo(x + w / 2, y - 9); k.closePath(); k.fill(); }
 }
-function chimney(k, x, y, H0) {
+function chimney(k, x, y, H0, mapId) {
   const w = 20, h = 34;
+  if (deco(mapId, 'roof')) { const ch = deco(mapId, 'chimney'); if (ch) drawDeco(k, ch, x + w / 2, y + h, 1.6, false, 0, true); return; } // a PixelLab chimney, or none
   k.fillStyle = 'rgba(20,10,35,.3)'; k.fillRect(x + 6, y + h - 4, w, 8);
   k.fillStyle = '#7d5a4a'; k.fillRect(x, y, w, h); k.fillStyle = '#5b3f34'; for (let yy = y + 6; yy < y + h; yy += 6) k.fillRect(x, yy, w, 2);
   k.fillStyle = '#9a7464'; k.fillRect(x - 2, y - 4, w + 4, 6); k.fillStyle = '#1a1418'; k.fillRect(x + 2, y - 3, w - 4, 3);

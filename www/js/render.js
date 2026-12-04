@@ -154,10 +154,35 @@ export class Renderer {
     // (their sprites stand on it)
     this.isoBlocks = [];
     const L = this.level;
+    // pitched roofs over houses: the ridge along the long side, rising above the walls; each house tile draws its slice
+    this.isoRoof = new Map();
+    const rtex = this.pxOn && deco(currentMap.id, 'roof'), gtex = this.pxOn && deco(currentMap.id, 'facade');
+    if (L && rtex) {
+      const src = { img: rtex.img, x: rtex.x, y: rtex.y, w: rtex.w, h: rtex.h };
+      // the slope facing the camera lit, the one facing away and the gable in shade
+      const tx = { front: shade(src, null, 0, 0), back: shade(src, null, 0, .38) };
+      if (gtex) { const g = { img: gtex.img, x: gtex.x, y: gtex.y, w: gtex.w, h: gtex.h - 12 }; tx.gs = shade(g, null, 0, .3); tx.ge = shade(g, null, 0, .5); }
+      for (const rc of L.rects) {
+        if (rc.feat !== 'house') continue;
+        const alongX = rc.x1 - rc.x0 >= rc.y1 - rc.y0;
+        let h = 0; for (let y = rc.y0; y <= rc.y1; y++) for (let x = rc.x0; x <= rc.x1; x++) h = Math.max(h, blockH('#', x, y));
+        const span = (alongX ? rc.y1 - rc.y0 + 1 : rc.x1 - rc.x0 + 1) * TILE / 2;
+        const roof = { rc, alongX, h, span, rise: Math.min(84, span * .72), mid: alongX ? (rc.y0 + rc.y1 + 1) * TILE / 2 : (rc.x0 + rc.x1 + 1) * TILE / 2, tx, stand: new Map() };
+        // dormers along the front slope (every other tile on a long house) and a chimney behind the ridge, each drawn
+        // with the roof slice of the tile it stands on
+        if (alongX) {
+          const dm = deco(currentMap.id, 'dormer'), ch = deco(currentMap.id, 'chimney'), at = (wx, u, d, sc) => {
+            const k = Math.floor(u / TILE) * MW + Math.floor(wx / TILE); (roof.stand.get(k) || roof.stand.set(k, []).get(k)).push({ wx, u, d, sc }); };
+          if (dm && rc.x1 - rc.x0 >= 2) for (let x = rc.x0 + 1; x < rc.x1; x += 2) at((x + .5) * TILE, roof.mid + span * .45, dm, 1.8);
+          if (ch) at((rc.x0 + .5 + rc.seed % (rc.x1 - rc.x0 + 1)) * TILE, roof.mid - span * .3, ch, 1.7);
+        }
+        for (let y = rc.y0; y <= rc.y1; y++) for (let x = rc.x0; x <= rc.x1; x++) if (tileAt(x, y) === '#') this.isoRoof.set(y * MW + x, roof);
+      }
+    }
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y); if (t !== '#' && t !== 'c' && t !== 'p' && t !== 'd') continue;
       if (t === '#' && L && L.nat(x, y)) continue;
-      if (t === '#') { let near = false; for (let oy = -3; oy <= 3 && !near; oy++) for (let ox = -3; ox <= 3; ox++) { const q = tileAt(x + ox, y + oy); if (q && (q !== '#' || (L && L.nat(x + ox, y + oy)))) { near = true; break; } } if (!near) continue; }
+      if (t === '#' && !this.isoRoof.has(y * MW + x)) { let near = false; for (let oy = -3; oy <= 3 && !near; oy++) for (let ox = -3; ox <= 3; ox++) { const q = tileAt(x + ox, y + oy); if (q && (q !== '#' || (L && L.nat(x + ox, y + oy)))) { near = true; break; } } if (!near) continue; }
       this.isoBlocks.push({ x, y });
     }
   }
@@ -180,10 +205,17 @@ export class Renderer {
     };
     if (openS) side(tex.s, [ax, by], [bx, by]);
     if (openE) side(tex.e, [bx, by], [bx, ay]);
-    this.face(tex.top, [ax, ay, h], [bx, ay, h], [ax, by, h]);
+    const roof = wall && this.isoRoof && this.isoRoof.get(y * MW + x);
+    if (roof) this.isoRoofSlice(roof, x, y, alpha); else this.face(tex.top, [ax, ay, h], [bx, ay, h], [ax, by, h]);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const line = (p, q) => { const [px, py] = this.toScreen(...p), [qx, qy] = this.toScreen(...q); c.moveTo(px, py); c.lineTo(qx, qy); };
     c.beginPath(); c.strokeStyle = INK; c.lineCap = 'round'; c.lineWidth = Math.max(1, 2.4 * this.scale); c.globalAlpha = alpha * .6;
+    if (roof) { // the eaves along open sides and the walls' corners; the roof outlines itself
+      if (openS) { line([ax, by, h], [bx, by, h]); line([ax, by, h], [ax, by, 0]); }
+      if (openE) { line([bx, ay, h], [bx, by, h]); line([bx, ay, h], [bx, ay, 0]); }
+      if (openS && openE) line([bx, by, h], [bx, by, 0]);
+      c.stroke(); c.globalAlpha = 1; return;
+    }
     if (openS) { line([ax, by, h], [bx, by, h]); line([ax, by, h], [ax, by, 0]); }
     if (openE) { line([bx, ay, h], [bx, by, h]); line([bx, ay, h], [bx, ay, 0]); }
     if (openS && openE) line([bx, by, h], [bx, by, 0]);
@@ -199,6 +231,46 @@ export class Renderer {
       c.stroke(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
     c.globalAlpha = 1;
+  }
+  // the roof's height at a world point
+  roofZ(r, wx, wy) { return r.h + r.rise * Math.max(0, 1 - Math.abs((r.alongX ? wy : wx) - r.mid) / r.span); }
+  // one house tile's slice of its pitched roof: the slope(s) over it (split at the ridge), the gable end if the tile is
+  // at the visible end of the ridge, and ink along the ridge and the gable's edges
+  isoRoofSlice(r, x, y, alpha) {
+    const c = this.c, T = TILE, ax = x * T, ay = y * T, bx = ax + T, by = ay + T, top = r.h + r.rise, rc = r.rc;
+    const a0 = r.alongX ? ay : ax, a1 = a0 + T, cuts = r.mid > a0 && r.mid < a1 ? [a0, r.mid, a1] : [a0, a1];
+    const z = v => r.h + r.rise * Math.max(0, 1 - Math.abs(v - r.mid) / r.span);
+    c.globalAlpha = alpha;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const u0 = cuts[i], u1 = cuts[i + 1], img = u1 <= r.mid ? r.tx.back : r.tx.front, ih = img.height, sy = (u0 - a0) / T * ih, sh = (u1 - u0) / T * ih;
+      if (r.alongX) this.face([img, 0, sy, img.width, sh], [ax, u0, z(u0)], [bx, u0, z(u0)], [ax, u1, z(u1)]);
+      else this.face([img, 0, sy, img.width, sh], [u0, ay, z(u0)], [u0, by, z(u0)], [u1, ay, z(u1)]);
+    }
+    for (const st of r.stand.get(y * MW + x) || []) { this.billboard(c, st.wx, st.u, z(st.u)); drawDeco(c, st.d, st.wx, st.u, st.sc, false, 0, false); }
+    // the gable: wall material in the triangle under the roof at the end facing the camera (east, or south)
+    const gable = r.alongX ? x === rc.x1 : y === rc.y1, pts = [];
+    if (gable) {
+      if (r.alongX) { pts.push([bx, ay, r.h], [bx, by, r.h], [bx, by, z(by)]); if (cuts.length > 2) pts.push([bx, r.mid, top]); pts.push([bx, ay, z(ay)]); }
+      else { pts.push([ax, by, r.h], [bx, by, r.h], [bx, by, z(bx)]); if (cuts.length > 2) pts.push([r.mid, by, top]); pts.push([ax, by, z(ax)]); }
+      const g = r.alongX ? r.tx.ge : r.tx.gs;
+      if (g) {
+        c.save(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.beginPath(); pts.forEach((p, i) => { const [X, Y] = this.toScreen(...p); i ? c.lineTo(X, Y) : c.moveTo(X, Y); }); c.closePath(); c.clip();
+        // the wall texture at its own scale, stacked up from the eaves
+        for (let zz = r.h; zz < top; zz += T * g.height / g.width) {
+          if (r.alongX) this.face(g, [bx, by, zz + T * g.height / g.width], [bx, ay, zz + T * g.height / g.width], [bx, by, zz]);
+          else this.face(g, [ax, by, zz + T * g.height / g.width], [bx, by, zz + T * g.height / g.width], [ax, by, zz]);
+        }
+        c.restore();
+      }
+    }
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const line = (p, q) => { const [px, py] = this.toScreen(...p), [qx, qy] = this.toScreen(...q); c.moveTo(px, py); c.lineTo(qx, qy); };
+    c.beginPath(); c.strokeStyle = INK; c.lineCap = 'round'; c.lineWidth = Math.max(1, 2.4 * this.scale); c.globalAlpha = alpha * .7;
+    if (cuts.length > 2 || r.mid === a1) { if (r.alongX) line([ax, r.mid, top], [bx, r.mid, top]); else line([r.mid, ay, top], [r.mid, by, top]); } // the ridge
+    if (gable) for (let i = 2; i < pts.length; i++) line(pts[i], pts[(i + 1) % pts.length] && i + 1 < pts.length ? pts[i + 1] : pts[0]);
+    // the eave along the roof's front edge, where the slope meets the wall
+    if (r.alongX ? y === rc.y1 : x === rc.x1) { if (r.alongX) line([ax, by, r.h], [bx, by, r.h]); else line([bx, ay, r.h], [bx, by, r.h]); }
+    c.stroke();
   }
   // a trooper standing up in the iso view (classic graphics stay flat, top-down)
   isoTrooper(e, g, a, mine, bare = false) {
@@ -240,7 +312,7 @@ export class Renderer {
       if (it.b) {
         let a = 1;
         if (box && it.d > vd + 10) {
-          const top = it.Y - blockH(it.t, it.b.x, it.b.y) * ISO_Z * sc;
+          const rf = this.isoRoof && this.isoRoof.get(it.b.y * MW + it.b.x), top = it.Y - (rf ? rf.h + rf.rise : blockH(it.t, it.b.x, it.b.y)) * ISO_Z * sc;
           if (it.X + half > box[0] && it.X - half < box[2] && it.Y + half * .5 > box[1] && top - half * .5 < box[3]) a = .32;
         }
         this.isoBlock(it.b.x, it.b.y, it.t, a, g);
