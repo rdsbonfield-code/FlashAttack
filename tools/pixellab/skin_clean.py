@@ -128,7 +128,9 @@ def main():
             # gun-coloured pixels the mask missed (its ramps; and stray lime-ish greens on skins with no green clothes)
             g_name = os.path.basename(os.path.dirname(os.path.dirname(os.path.dirname(dp))))
             gcols = set(gun_cols.get(g_name, ()))
-            gun |= {(x, y) for y in range(im.height) for x in range(im.width) if px[x, y][3] >= 128 and px[x, y][:3] in gcols}
+            # (only within 4px of the gun, so green clothes or eyes elsewhere stay)
+            zone = {(x + dx, y + dy) for (x, y) in gun for dx in range(-4, 5) for dy in range(-4, 5)}
+            gun |= {(x, y) for (x, y) in zone if 0 <= x < im.width and 0 <= y < im.height and px[x, y][3] >= 128 and px[x, y][:3] in gcols}
             for q in gun: px[q] = (0, 0, 0, 0); mp[q] = (0, 0, 0, 0)
             # a gun held across the body leaves a hole that splits him in two: fill the removed pixels that sit between
             # body pixels (same row or column, within 8px) from their body neighbours, outside in
