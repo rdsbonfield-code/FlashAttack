@@ -5,7 +5,7 @@ import { WEAPONS, RULES } from './config.js';
 
 export const ECO = [
   { id: 'eco',     name: 'ECO',      short: 'ECO',     desc: 'Save cash · pistols only' },
-  { id: 'partial', name: 'PARTIAL',  short: 'PARTIAL', desc: 'SMGs, shotguns + vests' },
+  { id: 'partial', name: 'PARTIAL',  short: 'PARTIAL', desc: 'SMGs + vests' },
   { id: 'full',    name: 'FULL BUY', short: 'FULL',    desc: 'Rifles, armour, grenades' },
   { id: 'force',   name: 'FORCE BUY', short: 'FORCE',  desc: 'Spend it all on the best you can' },
 ];

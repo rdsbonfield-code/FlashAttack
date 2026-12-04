@@ -624,6 +624,12 @@ export class Game {
     if (e.isPlayer) this.emit('buy', { id });
     return true;
   }
+  // The cheap-gun pick: almost always the Buzzer. The Thumper is a niche close-quarters gun, useless past ~5 tiles,
+  // so only the odd bot that fights up close (an entry, or an anchor guarding a site corner) takes it, and rarely.
+  smgFor(e) {
+    const p = e.persona === 'entry' ? .12 : e.persona === 'anchor' && this.role(e) === 'def' ? .12 : e.persona === 'sniper' ? 0 : .03;
+    return random() < p ? 'thumper' : 'buzzer';
+  }
   // part: undefined = the whole buy; 'gun' = just the main gun (so bots can gift each other before spending on the
   // rest); 'rest' = everything after the gun. resolveVotes runs 'gun', botGifts, then 'rest'.
   botBuy(e, eco = 'full', part) {
@@ -646,7 +652,7 @@ export class Game {
     }
     if (eco === 'force') {
       // everything on the table: the best gun this money buys, then armour, then whatever's left
-      if (gunPart && !e.slots[0]) for (const w of ['lancer', 'triad', 'thumper', 'buzzer']) if (this.buy(e, w)) break;
+      if (gunPart && !e.slots[0]) for (const w of ['lancer', 'triad', this.smgFor(e)]) if (this.buy(e, w)) break;
       if (!restPart) return;
       if (!e.slots[0] && e.money >= 500) this.buy(e, 'whisper');
       this.buy(e, 'vest');
@@ -655,11 +661,11 @@ export class Game {
     }
     if (gunPart && !e.slots[0]) {
       const m = e.money;
-      const smg = ['buzzer', 'thumper', 'buzzer'];
+      const smg = [this.smgFor(e)];
       const r = random(), r2 = random();
       // at most one Longshot per team; against a team on an eco, non-snipers go for cheap kill-reward guns half the time
       const ls = !this.teamOwns(e, 'longshot'), cheap = foe === 'eco' && e.persona !== 'sniper' && r2 < .5 && m >= 1500;
-      const opts = cheap ? ['buzzer', 'thumper'] : eco === 'partial' ? (m >= 2150 ? smg : [])
+      const opts = cheap ? smg : eco === 'partial' ? (m >= 2150 ? smg : [])
         : e.persona === 'sniper' && ls && m >= 4700 && r < .8 ? ['longshot'] : e.persona === 'entry' && m >= 3350 ? ['lancer', 'triad', 'lancer']
         : ls && m >= 4850 && r < .2 ? ['longshot'] : m >= 4350 && r < .3 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
       if (opts.length) this.buy(e, pick(opts));

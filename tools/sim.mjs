@@ -56,7 +56,7 @@ function playMatch(c, seed, mapDef, atkFirst) {
         rs = { tac: (g.plan && g.plan.tac) || '?', fake: null, firm: null, firstFirm: null, firstSoft: null, flips: 0, fakeBit: false, plantSite: null, lastFirmAtPlant: null };
         sampleRound();
         for (const t of [0, 1]) { const p = g.teamPlan[t]; if (p) inc(c, 'eco.' + p.eco); }
-        for (const e of g.ents) { inc(c, 'moneyLeftSum', e.money); inc(c, 'moneyLeftN'); }
+        for (const e of g.ents) { inc(c, 'moneyLeftSum', e.money); inc(c, 'moneyLeftN'); inc(c, 'gun.' + (e.slots[0] ? e.slots[0].id : 'none')); }
         const pistol = g.round === 1 || g.round === g.cfg.swapAfter + 1;
         if (pistol) for (const e of g.ents) { inc(c, 'pistolBots'); if (!e.buyLog || !e.buyLog.length) inc(c, 'pistolNoBuy'); }
         break;
@@ -264,7 +264,7 @@ function report(c) {
     guardsAtPlant: { nearSite900: per(c.plantGuardsNear, c.plantN), alive: per(c.plantGuardsAlive, c.plantN) },
     intelFlipsPerRound: per(c.flips, R),
     utility: utilReport(c),
-    killsByWeapon: sub(c, 'kw.'), killsByPersona: sub(c, 'kp.'),
+    gunsAtGo: sub(c, 'gun.'), killsByWeapon: sub(c, 'kw.'), killsByPersona: sub(c, 'kp.'),
   };
 }
 function calibration(samples) {

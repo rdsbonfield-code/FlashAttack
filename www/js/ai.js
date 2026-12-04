@@ -932,6 +932,14 @@ function think(g, e, dt) {
     // out of this gun's range: keep doing the job (aiming at them on the way) instead of standing and staring;
     // a bot already at a spot it's meant to hold stays there
     const toGoal = Math.hypot(goal.x - e.x, goal.y - e.y), holdJob = HOLD_MODES.has(goal.mode);
+    // a short-range gun (shotgun) holding a spot while being shot from beyond its reach: don't stand there and take
+    // it, step back out of their sight for a few seconds and let them come into range
+    if (d > w.range * 1.05 && w.range < 500 && (holdJob || ai.duckT > 0)) {
+      if (!(ai.duckT > 0)) { ai.ducking = hideSpot(g, e, [t]); ai.duckT = 3; }
+      ai.duckT -= dt;
+      navigate(g, e, ai.ducking.x, ai.ducking.y, dt); return c;
+    }
+    ai.duckT = 0;
     if (d > w.range * 1.05 && !(holdJob && toGoal < 40)) { navigate(g, e, goal.x, goal.y, dt); return c; }
     // a bot holding an angle (its job right now is to hold or wait at this spot, and it's there) keeps it; everyone
     // else strafes. Decided fresh each tick: a bot that spotted someone while waiting to go in must still go in
