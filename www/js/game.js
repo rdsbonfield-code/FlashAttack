@@ -940,7 +940,7 @@ export class Game {
     if (!los(e.x, e.y, mx, my)) { mx = e.x; my = e.y; }
     for (let i = 0; i < w.pellets; i++) {
       const a = e.ang + (random() - .5) * 2 * spread, s = w.speed * (w.pellets > 1 ? rand(.85, 1.1) : 1);
-      this.bullets.push({ x: mx, y: my, px: mx, py: my, sx: mx, sy: my, vx: Math.cos(a) * s, vy: Math.sin(a) * s, team: e.team, owner: e, dmg: w.dmg, life: w.range / s, wid: slot.id });
+      this.bullets.push({ x: mx, y: my, px: mx, py: my, vx: Math.cos(a) * s, vy: Math.sin(a) * s, team: e.team, owner: e, dmg: w.dmg, life: w.range / s, wid: slot.id });
     }
     this.emit('shot', { e, wid: slot.id, x: mx, y: my, silent: !!w.silent });
     // enemy bots hear loud gunfire, turn toward it and tell their team (silenced guns don't give you away)

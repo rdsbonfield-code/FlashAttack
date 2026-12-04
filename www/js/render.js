@@ -55,7 +55,7 @@ export class Renderer {
     this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.lastArmed = new WeakMap(); this.lastShot = new WeakMap(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.iso = true; this.vw = { cx: 0, cy: 0, sx: 0, sy: 0 };
     this.resize(); this.loadMap();
-    this.pxWanted = true; this.pxOn = false; this.blVis = new WeakMap();
+    this.pxWanted = true; this.pxOn = false;
     loadPx().then(ok => { if (ok) this.setPixel(this.pxWanted); });
   }
   // Pixel graphics (the PixelLab art pack) or the classic vector look
@@ -154,10 +154,35 @@ export class Renderer {
     // (their sprites stand on it)
     this.isoBlocks = [];
     const L = this.level;
+    // pitched roofs over houses: the ridge along the long side, rising above the walls; each house tile draws its slice
+    this.isoRoof = new Map();
+    const rtex = this.pxOn && deco(currentMap.id, 'roof'), gtex = this.pxOn && deco(currentMap.id, 'facade');
+    if (L && rtex) {
+      const src = { img: rtex.img, x: rtex.x, y: rtex.y, w: rtex.w, h: rtex.h };
+      // the slope facing the camera lit, the one facing away and the gable in shade
+      const tx = { front: shade(src, null, 0, 0), back: shade(src, null, 0, .38) };
+      if (gtex) { const g = { img: gtex.img, x: gtex.x, y: gtex.y, w: gtex.w, h: gtex.h - 12 }; tx.gs = shade(g, null, 0, .3); tx.ge = shade(g, null, 0, .5); }
+      for (const rc of L.rects) {
+        if (rc.feat !== 'house') continue;
+        const alongX = rc.x1 - rc.x0 >= rc.y1 - rc.y0;
+        let h = 0; for (let y = rc.y0; y <= rc.y1; y++) for (let x = rc.x0; x <= rc.x1; x++) h = Math.max(h, blockH('#', x, y));
+        const span = (alongX ? rc.y1 - rc.y0 + 1 : rc.x1 - rc.x0 + 1) * TILE / 2;
+        const roof = { rc, alongX, h, span, rise: Math.min(84, span * .72), mid: alongX ? (rc.y0 + rc.y1 + 1) * TILE / 2 : (rc.x0 + rc.x1 + 1) * TILE / 2, tx, stand: new Map() };
+        // dormers along the front slope (every other tile on a long house) and a chimney behind the ridge, each drawn
+        // with the roof slice of the tile it stands on
+        if (alongX) {
+          const dm = deco(currentMap.id, 'dormer'), ch = deco(currentMap.id, 'chimney'), at = (wx, u, d, sc) => {
+            const k = Math.floor(u / TILE) * MW + Math.floor(wx / TILE); (roof.stand.get(k) || roof.stand.set(k, []).get(k)).push({ wx, u, d, sc }); };
+          if (dm && rc.x1 - rc.x0 >= 2) for (let x = rc.x0 + 1; x < rc.x1; x += 2) at((x + .5) * TILE, roof.mid + span * .45, dm, 1.8);
+          if (ch) at((rc.x0 + .5 + rc.seed % (rc.x1 - rc.x0 + 1)) * TILE, roof.mid - span * .3, ch, 1.7);
+        }
+        for (let y = rc.y0; y <= rc.y1; y++) for (let x = rc.x0; x <= rc.x1; x++) if (tileAt(x, y) === '#') this.isoRoof.set(y * MW + x, roof);
+      }
+    }
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y); if (t !== '#' && t !== 'c' && t !== 'p' && t !== 'd') continue;
       if (t === '#' && L && L.nat(x, y)) continue;
-      if (t === '#') { let near = false; for (let oy = -3; oy <= 3 && !near; oy++) for (let ox = -3; ox <= 3; ox++) { const q = tileAt(x + ox, y + oy); if (q && (q !== '#' || (L && L.nat(x + ox, y + oy)))) { near = true; break; } } if (!near) continue; }
+      if (t === '#' && !this.isoRoof.has(y * MW + x)) { let near = false; for (let oy = -3; oy <= 3 && !near; oy++) for (let ox = -3; ox <= 3; ox++) { const q = tileAt(x + ox, y + oy); if (q && (q !== '#' || (L && L.nat(x + ox, y + oy)))) { near = true; break; } } if (!near) continue; }
       this.isoBlocks.push({ x, y });
     }
   }
@@ -180,10 +205,17 @@ export class Renderer {
     };
     if (openS) side(tex.s, [ax, by], [bx, by]);
     if (openE) side(tex.e, [bx, by], [bx, ay]);
-    this.face(tex.top, [ax, ay, h], [bx, ay, h], [ax, by, h]);
+    const roof = wall && this.isoRoof && this.isoRoof.get(y * MW + x);
+    if (roof) this.isoRoofSlice(roof, x, y, alpha); else this.face(tex.top, [ax, ay, h], [bx, ay, h], [ax, by, h]);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const line = (p, q) => { const [px, py] = this.toScreen(...p), [qx, qy] = this.toScreen(...q); c.moveTo(px, py); c.lineTo(qx, qy); };
     c.beginPath(); c.strokeStyle = INK; c.lineCap = 'round'; c.lineWidth = Math.max(1, 2.4 * this.scale); c.globalAlpha = alpha * .6;
+    if (roof) { // the eaves along open sides and the walls' corners; the roof outlines itself
+      if (openS) { line([ax, by, h], [bx, by, h]); line([ax, by, h], [ax, by, 0]); }
+      if (openE) { line([bx, ay, h], [bx, by, h]); line([bx, ay, h], [bx, ay, 0]); }
+      if (openS && openE) line([bx, by, h], [bx, by, 0]);
+      c.stroke(); c.globalAlpha = 1; return;
+    }
     if (openS) { line([ax, by, h], [bx, by, h]); line([ax, by, h], [ax, by, 0]); }
     if (openE) { line([bx, ay, h], [bx, by, h]); line([bx, ay, h], [bx, ay, 0]); }
     if (openS && openE) line([bx, by, h], [bx, by, 0]);
@@ -199,6 +231,46 @@ export class Renderer {
       c.stroke(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
     c.globalAlpha = 1;
+  }
+  // the roof's height at a world point
+  roofZ(r, wx, wy) { return r.h + r.rise * Math.max(0, 1 - Math.abs((r.alongX ? wy : wx) - r.mid) / r.span); }
+  // one house tile's slice of its pitched roof: the slope(s) over it (split at the ridge), the gable end if the tile is
+  // at the visible end of the ridge, and ink along the ridge and the gable's edges
+  isoRoofSlice(r, x, y, alpha) {
+    const c = this.c, T = TILE, ax = x * T, ay = y * T, bx = ax + T, by = ay + T, top = r.h + r.rise, rc = r.rc;
+    const a0 = r.alongX ? ay : ax, a1 = a0 + T, cuts = r.mid > a0 && r.mid < a1 ? [a0, r.mid, a1] : [a0, a1];
+    const z = v => r.h + r.rise * Math.max(0, 1 - Math.abs(v - r.mid) / r.span);
+    c.globalAlpha = alpha;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const u0 = cuts[i], u1 = cuts[i + 1], img = u1 <= r.mid ? r.tx.back : r.tx.front, ih = img.height, sy = (u0 - a0) / T * ih, sh = (u1 - u0) / T * ih;
+      if (r.alongX) this.face([img, 0, sy, img.width, sh], [ax, u0, z(u0)], [bx, u0, z(u0)], [ax, u1, z(u1)]);
+      else this.face([img, 0, sy, img.width, sh], [u0, ay, z(u0)], [u0, by, z(u0)], [u1, ay, z(u1)]);
+    }
+    for (const st of r.stand.get(y * MW + x) || []) { this.billboard(c, st.wx, st.u, z(st.u)); drawDeco(c, st.d, st.wx, st.u, st.sc, false, 0, false); }
+    // the gable: wall material in the triangle under the roof at the end facing the camera (east, or south)
+    const gable = r.alongX ? x === rc.x1 : y === rc.y1, pts = [];
+    if (gable) {
+      if (r.alongX) { pts.push([bx, ay, r.h], [bx, by, r.h], [bx, by, z(by)]); if (cuts.length > 2) pts.push([bx, r.mid, top]); pts.push([bx, ay, z(ay)]); }
+      else { pts.push([ax, by, r.h], [bx, by, r.h], [bx, by, z(bx)]); if (cuts.length > 2) pts.push([r.mid, by, top]); pts.push([ax, by, z(ax)]); }
+      const g = r.alongX ? r.tx.ge : r.tx.gs;
+      if (g) {
+        c.save(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.beginPath(); pts.forEach((p, i) => { const [X, Y] = this.toScreen(...p); i ? c.lineTo(X, Y) : c.moveTo(X, Y); }); c.closePath(); c.clip();
+        // the wall texture at its own scale, stacked up from the eaves
+        for (let zz = r.h; zz < top; zz += T * g.height / g.width) {
+          if (r.alongX) this.face(g, [bx, by, zz + T * g.height / g.width], [bx, ay, zz + T * g.height / g.width], [bx, by, zz]);
+          else this.face(g, [ax, by, zz + T * g.height / g.width], [bx, by, zz + T * g.height / g.width], [ax, by, zz]);
+        }
+        c.restore();
+      }
+    }
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const line = (p, q) => { const [px, py] = this.toScreen(...p), [qx, qy] = this.toScreen(...q); c.moveTo(px, py); c.lineTo(qx, qy); };
+    c.beginPath(); c.strokeStyle = INK; c.lineCap = 'round'; c.lineWidth = Math.max(1, 2.4 * this.scale); c.globalAlpha = alpha * .7;
+    if (cuts.length > 2 || r.mid === a1) { if (r.alongX) line([ax, r.mid, top], [bx, r.mid, top]); else line([r.mid, ay, top], [r.mid, by, top]); } // the ridge
+    if (gable) for (let i = 2; i < pts.length; i++) line(pts[i], pts[(i + 1) % pts.length] && i + 1 < pts.length ? pts[i + 1] : pts[0]);
+    // the eave along the roof's front edge, where the slope meets the wall
+    if (r.alongX ? y === rc.y1 : x === rc.x1) { if (r.alongX) line([ax, by, r.h], [bx, by, r.h]); else line([bx, ay, r.h], [bx, by, r.h]); }
+    c.stroke();
   }
   // a trooper standing up in the iso view (classic graphics stay flat, top-down)
   isoTrooper(e, g, a, mine, bare = false) {
@@ -240,7 +312,7 @@ export class Renderer {
       if (it.b) {
         let a = 1;
         if (box && it.d > vd + 10) {
-          const top = it.Y - blockH(it.t, it.b.x, it.b.y) * ISO_Z * sc;
+          const rf = this.isoRoof && this.isoRoof.get(it.b.y * MW + it.b.x), top = it.Y - (rf ? rf.h + rf.rise : blockH(it.t, it.b.x, it.b.y)) * ISO_Z * sc;
           if (it.X + half > box[0] && it.X - half < box[2] && it.Y + half * .5 > box[1] && top - half * .5 < box[3]) a = .32;
         }
         this.isoBlock(it.b.x, it.b.y, it.t, a, g);
@@ -406,11 +478,11 @@ export class Renderer {
               k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
               const fr = seeded(hash(x, y) % 2147483646 + 1);
               if (ft === 'house' || ft === 'hall') { const rc = L.rects[L.R(x, y)]; faceDetail(k, st, px, B - F, B, x, rc.plan || (rc.plan = facePlan(rc, seeded(rc.seed + 7))), fr, door && doors.has(x + ',' + y)); }
-              else if (kd === K_WALL && st.hazard && fr() < .5) hazard(k, px, B - 22, TILE, 12);
+              else if (kd === K_WALL && st.hazard && fr() < .5) hazard(k, px, B - 22, TILE, 12, deco(id, 'hazard'));
               else if (ft === 'grove') { /* the trees standing on the ground line cover it */ }
               else if (kd === K_WILD || nat) { // cracks and strata in the cliff; glowing seams on the volcano
                 k.fillStyle = 'rgba(10,5,25,.22)'; for (let i = 0; i < 3; i++) k.fillRect(px + 6 + fr() * 50, B - F + 10 + fr() * (F - 30), 2 + fr() * 14, 2);
-                if (st.lavaCracks) lavaCrack(k, px + 8 + fr() * 44, B - F + 14, F - 24, fr); }
+                if (st.lavaCracks) lavaCrack(k, px + 8 + fr() * 44, B - F + 14, F - 24, fr, false, deco(id, 'lava')); }
               if (ft !== 'grove') faceTop(k, st, px, B - F, fr);
             }
           }
@@ -418,15 +490,15 @@ export class Renderer {
           if (kd === K_WILD) { const dist = depth(x, y); if (dist > 1) { k.fillStyle = `rgba(14,8,30,${Math.min(.3, .06 + dist * .06)})`; k.fillRect(px, T0, TILE, TH); } }
           if (ft === 'grove') { k.fillStyle = 'rgba(8,24,16,.5)'; k.fillRect(px, T0, TILE, TH); } // the shade under the trees
           if (ft !== 'containers') { const j = jit(); k.fillStyle = j > 0 ? `rgba(255,255,255,${j})` : `rgba(10,5,25,${-j})`; k.fillRect(px, T0, TILE, TH); }
-          if ((kd === K_WILD || nat) && st.lavaCracks && (hash(x, y) & 7) === 0) lavaCrack(k, px + 10 + (hash(y, x) % 40), T0 + 8, TH - 16, seeded(hash(x, y) % 9999 + 1), true);
+          if ((kd === K_WILD || nat) && st.lavaCracks && (hash(x, y) & 7) === 0) lavaCrack(k, px + 10 + (hash(y, x) % 40), T0 + 8, TH - 16, seeded(hash(x, y) % 9999 + 1), true, deco(id, 'lava'));
           // flat roofs: a parapet round the building; walls and pillars: a lighter capstone (houses get their pitched
           // roof shading afterwards, across the whole building)
           const sides = { n: !same(x, y - 1), s: !same(x, y + 1), w: !same(x - 1, y), e: !same(x + 1, y) };
-          if (ft === 'hall') parapet(k, sides, px, T0, TILE, TH, rimCol);
+          if (ft === 'hall') parapet(k, sides, px, T0, TILE, TH, rimCol, deco(id, 'cap'));
           else if (kd === K_WALL || kd === K_PILLAR) wallCap(k, id, px, T0, TILE, TH, sides);
           else if (nat || kd === K_WILD) { k.fillStyle = 'rgba(20,10,35,.32)'; // a seam where a grove / outcrop meets a building or the wild
             if (sides.n && isW(x, y - 1)) k.fillRect(px, T0, TILE, 3); if (sides.w && isW(x - 1, y)) k.fillRect(px, T0, 3, TH); if (sides.e && isW(x + 1, y)) k.fillRect(px + TILE - 3, T0, 3, TH); }
-          if (st.snow && kd !== K_WILD && ft !== 'house' && !isW(x, y - 1)) snowCap(k, px, T0, TILE);
+          if (st.snow && kd !== K_WILD && ft !== 'house' && !isW(x, y - 1)) snowCap(k, px, T0, TILE, deco(id, 'snow'));
           k.fillStyle = 'rgba(255,255,255,.2)';
           if (!isW(x, y - 1)) k.fillRect(px, T0, TILE, 5);
           if (!isW(x - 1, y)) k.fillRect(px, T0, 4, TH);
@@ -1099,30 +1171,6 @@ export class Renderer {
     if (this.iso) return { x: e.x, y: e.y, a, off: [dx, dy - 35] };
     return { x: e.x + dx, y: e.y + dy, a };
   }
-  // where the aim cone starts: the muzzle as a point in the world (x, y at height z); a step ahead of the body without art
-  aimOrigin(e, ang) {
-    const m = this.muzzleAt(e);
-    if (!m) return { x: e.x + Math.cos(ang) * 26, y: e.y + Math.sin(ang) * 26, z: 0 };
-    if (!m.off) return { x: m.x, y: m.y, z: 0 };
-    // the billboard offset (picture px at ISO_SPR) -> its screen spot, then back to the world plane at the muzzle's height
-    const z = Math.max(0, -m.off[1] * ISO_SPR / ISO_Z), [X, Y] = this.toScreen(e.x, e.y);
-    const [x, y] = this.toWorld(X + m.off[0] * ISO_SPR * this.scale, Y + m.off[1] * ISO_SPR * this.scale, z);
-    return { x, y, z };
-  }
-  // a tracer leaves the shooter's barrel tip (the game fires from a point ahead of the body's centre), at the barrel's
-  // height in iso; the offset fades out over the first stretch so it joins the bullet's real path before anything is hit.
-  // -> [dx, dy, height, distance flown]. Replays rebuild their bullets each frame (with the shooter and the spawn point
-  // when recorded), so theirs is worked out afresh each frame; older replays without a shooter draw as before.
-  tracer(bl) {
-    let o = this.blVis.get(bl);
-    if (!o) {
-      const e = bl.owner, m = e && this.muzzleAt(e) && this.aimOrigin(e, Math.atan2(bl.vy, bl.vx)), x0 = bl.sx != null ? bl.sx : bl.px != null ? bl.px : bl.x, y0 = bl.sy != null ? bl.sy : bl.py != null ? bl.py : bl.y;
-      o = m ? { dx: m.x - x0, dy: m.y - y0, z: m.z || ISO_GUN, x0, y0 } : { dx: 0, dy: 0, z: ISO_GUN, x0, y0, old: true };
-      this.blVis.set(bl, o);
-    }
-    const flown = Math.hypot(bl.x - o.x0, bl.y - o.y0), k = Math.max(0, 1 - flown / 400);
-    return [o.dx * k, o.dy * k, o.z, o.old ? 1e9 : flown + Math.hypot(o.dx, o.dy) * (1 - k)];
-  }
   thrown(e) { this.thr.set(e, this.t); }
   body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t, wid: e.slots && e.slots[e.cur] && e.slots[e.cur].id, sk: hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null }); }
   drawBodies(g) {
@@ -1586,30 +1634,24 @@ export class Renderer {
     c.lineCap = 'round';
     if (iso) this.worldXf(c, ISO_GUN);
     for (const bl of g.bullets) {
-      const l = Math.hypot(bl.vx, bl.vy), nx = bl.vx / l, ny = bl.vy / l, [ox, oy, z, flown] = this.tracer(bl);
-      const len = Math.min(bl.wid === 'longshot' ? 70 : 34, flown), x = bl.x + ox, y = bl.y + oy;
-      if (iso && z !== ISO_GUN) this.worldXf(c, z);
-      c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(x - nx * len, y - ny * len); c.lineTo(x, y); c.stroke();
+      const l = Math.hypot(bl.vx, bl.vy), nx = bl.vx / l, ny = bl.vy / l, len = bl.wid === 'longshot' ? 70 : 34;
+      c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(bl.x - nx * len, bl.y - ny * len); c.lineTo(bl.x, bl.y); c.stroke();
       c.strokeStyle = TEAM[bl.team].shot; c.lineWidth = 5; c.stroke();
-      if (iso && z !== ISO_GUN) this.worldXf(c, ISO_GUN);
     }
     if (iso) this.worldXf(c);
 
     // aim previews (under the walls so they tuck behind them)
     const pv = g.player;
     if (pv && pv.alive && ui.aimLine) {
-      // aim cone: as wide as the gun's current spread, so you can see spraying open it up. It starts at the gun's
-      // muzzle; in iso the gun is held up in the billboard, so the cone is drawn on a plane lifted to the muzzle's height
-      const a = ui.aimLine, dx = Math.cos(a.ang), dy = Math.sin(a.ang), o = this.aimOrigin(pv, a.ang), sp = Math.max(.012, a.spread || 0);
-      const len = Math.max(0, raycast(pv.x, pv.y, dx, dy, a.len) - Math.hypot(o.x - pv.x, o.y - pv.y));
-      const col = this.aimColor === 'team' ? TEAM[pv.team].light : this.aimColor || '#fff';
-      if (o.z) this.worldXf(c, o.z);
-      c.save(); c.translate(o.x, o.y); c.rotate(a.ang);
+      // aim cone: as wide as the gun's current spread, so you can see spraying open it up. It comes from the trooper
+      // (not the gun sprite: that only turns in 8 directions), the same line the bullets fly along
+      const a = ui.aimLine, dx = Math.cos(a.ang), dy = Math.sin(a.ang), len = raycast(pv.x, pv.y, dx, dy, a.len);
+      const sp = Math.max(.012, a.spread || 0), col = this.aimColor === 'team' ? TEAM[pv.team].light : this.aimColor || '#fff';
+      c.save(); c.translate(pv.x, pv.y); c.rotate(a.ang);
       c.globalAlpha = a.firing ? .2 : .13; c.fillStyle = col;
-      c.beginPath(); c.moveTo(0, 0); c.lineTo(len, -Math.tan(sp) * len); c.lineTo(len, Math.tan(sp) * len); c.closePath(); c.fill();
-      c.globalAlpha = a.firing ? .45 : .3; c.fillRect(0, -1.5, len, 3);
+      c.beginPath(); c.moveTo(26, 0); c.lineTo(len, -Math.tan(sp) * len); c.lineTo(len, Math.tan(sp) * len); c.closePath(); c.fill();
+      c.globalAlpha = a.firing ? .45 : .3; c.fillRect(26, -1.5, Math.max(0, len - 26), 3);
       c.restore(); c.globalAlpha = 1;
-      if (o.z) this.worldXf(c);
     }
     if (pv && pv.alive && ui.nadeAim) {
       // run the grenade's real flight (game.js stepNade: the arc over crates, bounces off walls, the fuse) so the
