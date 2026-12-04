@@ -168,8 +168,20 @@ export function facePlan(rc, r) {
   return { step: n >= 4 && r() < .55 ? 2 : 1, off: r() < .5 ? 0 : 1, awn: r() < .5, shut: r() < .5, sign: n >= 3 && r() < .45 ? rc.x0 + 1 + ((r() * (n - 2)) | 0) : -1, wide: r() < .35 };
 }
 // windows, doors, signs, pipes... on one tile of a building's front face. The face runs from y0 to y1 (the ground).
+// the map a style belongs to (its PixelLab door / window sprites are in that map's deco)
+const styleMap = st => Object.keys(STYLE).find(m => STYLE[m] === st);
+// a deco sprite at 2x (one art pixel = P), its top-left at x, y
+const spr = (k, d, x, y) => k.drawImage(d.img, d.x, d.y, d.w, d.h, Math.round(x / P) * P, Math.round(y / P) * P, d.w * P, d.h * P);
 export function faceDetail(k, st, x, y0, y1, tx, plan, r, door) {
-  const F = y1 - y0, cx = x + 32;
+  const F = y1 - y0, cx = x + 32, map = styleMap(st);
+  const dDoor = deco(map, 'door'), dWin = deco(map, 'window');
+  if (door && dDoor) {
+    // a PixelLab door standing on the ground line, with a step in front of it
+    spr(k, dDoor, cx - dDoor.w * P / 2, y1 - 2 - dDoor.h * P);
+    px(k, cx - dDoor.w * P / 2 - 4, y1 - 4, (dDoor.w * P + 8) / P, 2, 'rgba(255,255,255,.2)');
+    if (st.awning) awning(k, st, cx - dDoor.w * P / 2 - 6, y1 - 12 - dDoor.h * P, dDoor.w * P + 12);
+    return;
+  }
   if (door) {
     // a door at the bottom of the face, with a step, a frame and (on night maps) a lamp over it
     const dw = 44, dh = 84, dx = cx - dw / 2, dy = y1 - dh - 4;
@@ -186,7 +198,14 @@ export function faceDetail(k, st, x, y0, y1, tx, plan, r, door) {
     for (let j = 0; j < 6; j++) px(k, sx + 5 + j * 8, sy + 6, 2, 3, '#f3e4c4');
     return;
   }
-  if ((tx + plan.off) % plan.step === 0) {
+  if ((tx + plan.off) % plan.step === 0 && dWin) {
+    // a PixelLab window high on the face; on lit maps some are dark (nobody home)
+    const lit = st.lit && r() < .7, d = !st.lit || lit ? dWin : deco(map, 'window_dark') || dWin, ww = d.w * P, wh = d.h * P, wx = cx - ww / 2, wy = y0 + 10;
+    if (plan.shut && !st.lit && !st.arch) { px(k, wx - 10, wy, 4, wh / P, st.door); px(k, wx + ww + 2, wy, 4, wh / P, st.door); }
+    spr(k, d, wx, wy);
+    px(k, wx, wy + wh + 2, ww / P, 1, 'rgba(0,0,0,.3)');                // sill shadow
+    if (st.awning && plan.awn) awning(k, st, wx - 6, wy - 10, ww + 12);
+  } else if ((tx + plan.off) % plan.step === 0) {
     // a window, high on the face
     const ww = st.arch ? 30 : plan.wide ? 52 : 36, wh = st.arch ? 42 : 36, wx = cx - ww / 2, wy = y0 + 12;
     px(k, wx - 4, wy - 4, (ww + 8) / P, (wh + 8) / P, st.frame);
