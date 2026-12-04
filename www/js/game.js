@@ -532,6 +532,12 @@ export class Game {
     }
   }
   // how many teammates (not counting e) already have a main gun / grenade of this kind
+  // shotguns are a niche pick: each team rolls how many it allows this round (none, one, rarely two)
+  shotgunOk(e) {
+    const k = this.round + ':' + e.team; this.sgCap = this.sgCap || {};
+    if (!(k in this.sgCap)) { const r = random(); this.sgCap[k] = r < .35 ? 0 : r < .85 ? 1 : 2; }
+    return this.teamOwns(e, 'thumper') < this.sgCap[k];
+  }
   teamOwns(e, id) { return this.ents.filter(o => o !== e && o.team === e.team && (o.slots[0] && o.slots[0].id === id || o[id] > 0)).length; }
   // bot-to-bot drops: on a full or force call the richest bot buys a gun for a teammate bot that still has no main
   // gun (Lancer, else Triad, else Buzzer), as long as it keeps $650 for itself. One gift per receiver.
@@ -645,21 +651,27 @@ export class Game {
       return;
     }
     if (eco === 'force') {
-      // everything on the table: the best gun this money buys, then armour, then whatever's left
-      if (gunPart && !e.slots[0]) for (const w of ['lancer', 'triad', 'thumper', 'buzzer']) if (this.buy(e, w)) break;
+      // everything on the table, but armour first: the best gun that still leaves money for a vest (a rifle if it fits,
+      // else an SMG, else a Whisper), then armour, then utility with what's left. Shotguns stay rare (shotgunOk).
+      if (gunPart && !e.slots[0]) {
+        const m = e.money - ITEMS.vest.price;
+        const w = m >= WEAPONS.lancer.price && random() < .6 ? 'lancer' : m >= WEAPONS.triad.price ? 'triad'
+          : m >= WEAPONS.buzzer.price ? (this.shotgunOk(e) && random() < .3 ? 'thumper' : 'buzzer') : null;
+        if (w) this.buy(e, w);
+      }
       if (!restPart) return;
-      if (!e.slots[0] && e.money >= 500) this.buy(e, 'whisper');
+      if (!e.slots[0] && e.money >= WEAPONS.whisper.price + ITEMS.vest.price) this.buy(e, 'whisper');
       this.buy(e, 'vest');
-      for (const it of ['flash', 'frag', 'smoke', 'flash']) this.buy(e, it);
+      for (const it of ['flash', 'smoke', 'frag', 'flash']) this.buy(e, it);
       return;
     }
     if (gunPart && !e.slots[0]) {
       const m = e.money;
-      const smg = ['buzzer', 'thumper', 'buzzer'];
       const r = random(), r2 = random();
+      const smg = this.shotgunOk(e) && random() < .25 ? ['thumper'] : ['buzzer'];
       // at most one Longshot per team; against a team on an eco, non-snipers go for cheap kill-reward guns half the time
       const ls = !this.teamOwns(e, 'longshot'), cheap = foe === 'eco' && e.persona !== 'sniper' && r2 < .5 && m >= 1500;
-      const opts = cheap ? ['buzzer', 'thumper'] : eco === 'partial' ? (m >= 2150 ? smg : [])
+      const opts = cheap ? smg : eco === 'partial' ? (m >= 2150 ? smg : [])
         : e.persona === 'sniper' && ls && m >= 4700 && r < .8 ? ['longshot'] : e.persona === 'entry' && m >= 3350 ? ['lancer', 'triad', 'lancer']
         : ls && m >= 4850 && r < .2 ? ['longshot'] : m >= 4350 && r < .3 ? ['hammer'] : m >= 3350 ? ['lancer', 'lancer', 'triad'] : m >= 2950 ? ['triad'] : m >= 1500 ? smg : [];
       if (opts.length) this.buy(e, pick(opts));
