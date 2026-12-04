@@ -1111,12 +1111,11 @@ export class Renderer {
   }
   // a tracer leaves the shooter's barrel tip (the game fires from a point ahead of the body's centre), at the barrel's
   // height in iso; the offset fades out over the first stretch so it joins the bullet's real path before anything is hit.
-  // -> [dx, dy, height, distance flown]. Replays rebuild their bullets each frame (with the shooter and the spawn point
-  // when recorded), so theirs is worked out afresh each frame; older replays without a shooter draw as before.
+  // -> [dx, dy, height, distance flown]. Replays rebuild their bullets each frame without a shooter: drawn as before.
   tracer(bl) {
     let o = this.blVis.get(bl);
     if (!o) {
-      const e = bl.owner, m = e && this.muzzleAt(e) && this.aimOrigin(e, Math.atan2(bl.vy, bl.vx)), x0 = bl.sx != null ? bl.sx : bl.px != null ? bl.px : bl.x, y0 = bl.sy != null ? bl.sy : bl.py != null ? bl.py : bl.y;
+      const e = bl.owner, m = e && this.muzzleAt(e) && this.aimOrigin(e, Math.atan2(bl.vy, bl.vx)), x0 = bl.px != null ? bl.px : bl.x, y0 = bl.py != null ? bl.py : bl.y;
       o = m ? { dx: m.x - x0, dy: m.y - y0, z: m.z || ISO_GUN, x0, y0 } : { dx: 0, dy: 0, z: ISO_GUN, x0, y0, old: true };
       this.blVis.set(bl, o);
     }
