@@ -46,6 +46,7 @@ let game = null, viewer = null, buyOpen = false, sideSwapped = false, tickAcc = 
 const TICK = 1 / 60;
 const ui = { viewer: null, sticks: [input.move, input.aim], fire: input.aim, safeTop: 0, safeLeft: 0, safeRight: 0, safeBottom: 0, fireHome: null, aimLine: null, nadeAim: null, nadeStick: null, touch: false };
 input.toWorldDir = (x, y) => R.dirToWorld(x, y); input.toWorldDist = (x, y) => R.distToWorld(x, y);
+input.cancelEl = $('b-knife'); // shows CANCEL while a grenade is held or the Longshot is scoped
 input.bindNade($('b-flash'), 'flash');
 input.bindNade($('b-frag'), 'frag');
 input.bindNade($('b-molly'), 'molly');
@@ -423,7 +424,7 @@ function finishTraining() {
 function goMenu() {
   summaryMode = 'end'; recorder = null;
   if (game && !game.over && !tut) { recordQuit(); if (game.ranked) finishRanked({ won: false, perf: -4 }); if (game.cup) reportMine(false, [game.score[0], Math.max(5, game.score[1])]); } // left a match part-way (a ranked quit is a loss)
-  tut = null; setHint(null); killcam = null; watchId = null; scopeT = 0; ui.camZoom = null; $('deadcam').classList.add('hidden');
+  tut = null; setHint(null); killcam = null; watchId = null; scopeT = 0; ui.camZoom = null; input.scoping = false; input.nade = null; input.showCancel(); $('deadcam').classList.add('hidden');
   $('tut').classList.add('hidden'); $('tut-skip').classList.add('hidden');
   openBuy(false); closeVote();
   $('btns').classList.add('hidden'); $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); refreshHome();
@@ -1241,10 +1242,15 @@ function frame(now) {
     // Longshot: hold fire to scope (the camera eases out, nothing fires), let go to take the shot along the aim
     // you were holding; the zoom ends with the shot. A quick tap is just a shot.
     const scoped = p.alive && p.slots[p.cur] && p.slots[p.cur].id === 'longshot';
-    if (scoped && c.tap && !c.fire) scopeT = 0;                                       // a quick tap: the game fires it as it is
+    // Let go over CANCEL (the knife button while scoped), or right-click, and the shot is called off.
+    if (scoped && scopeT > 0 && input.scopeCancel) { scopeT = -1; c.fire = false; c.tap = false; }    // -1: wait for the trigger to come up
+    else if (scopeT < 0) { c.fire = false; c.tap = false; if (!input.aim.on && !input.mouse.down) scopeT = 0; }
+    else if (scoped && c.tap && !c.fire) scopeT = 0;                                  // a quick tap: the game fires it as it is
     else if (scoped && c.fire) { scopeT += dt; scopeAim = c.aimAng; c.fire = false; c.tap = false; }
     else if (scoped && scopeT > 0) { c.fire = true; c.tap = false; c.aimAng = scopeAim; scopeT = 0; }
     else scopeT = 0;
+    input.scopeCancel = false;
+    const scoping = scoped && scopeT > 0; if (scoping !== input.scoping) { input.scoping = scoping; if (!scoping) input.aimOver = false; input.showCancel(); }
     ui.camZoom = scoped && scopeT > .25 ? SCOPE_ZOOM : null;
     // (the command is submitted per tick below)
     // aim + throw previews for touch play

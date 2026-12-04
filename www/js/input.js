@@ -25,6 +25,8 @@ export class Input {
     this.touchMode = false; this.radius = 52;
     this.pendingTap = 0;     // a tapped single shot waiting for the gun to be ready
     this.nade = null;        // grenade button currently held
+    // the knife button turns into CANCEL while a grenade is held or the Longshot is scoped: let go over it to call it off
+    this.cancelEl = null; this.scoping = false; this.aimOver = false; this.scopeCancel = false;
     this.nadeThrow = null;   // grenade throw waiting to happen
     this.lastCtrl = null;
     this.toWorldDir = ident;   // screen direction -> world direction (same length)
@@ -37,7 +39,7 @@ export class Input {
     canvas.addEventListener('touchend', e => this.onTouch(e, 2), opt);
     canvas.addEventListener('touchcancel', e => this.onTouch(e, 2), opt);
     canvas.addEventListener('mousemove', e => { this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.used = true; });
-    canvas.addEventListener('mousedown', e => { if (this.minimapTap && this.minimapTap(e.clientX, e.clientY)) return; if (e.button === 0) this.mouse.down = true; this.mouse.used = true; });
+    canvas.addEventListener('mousedown', e => { if (this.minimapTap && this.minimapTap(e.clientX, e.clientY)) return; if (e.button === 0) this.mouse.down = true; if (e.button === 2 && this.scoping) this.scopeCancel = true; this.mouse.used = true; });
     window.addEventListener('mouseup', () => { this.mouse.down = false; });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('keydown', e => {
@@ -69,7 +71,10 @@ export class Input {
             s.ox += (dx - dx / l) * R; s.oy += (dy - dy / l) * R; dx /= l; dy /= l;
           }
           s.dx = dx; s.dy = dy;
+          if (s === this.aim) { this.aimOver = this.scoping && this.overCancel(t.clientX, t.clientY); this.showCancel(); }
         } else {
+          if (s === this.aim && this.scoping && this.overCancel(t.clientX, t.clientY)) this.scopeCancel = true;
+          if (s === this.aim) { this.aimOver = false; this.showCancel(); }
           if (s === this.aim && now - s.t0 < TAP_MS && s.moved < DEAD) this.pendingTap = .5; // tap = one shot
           s.on = false; s.dx = s.dy = 0; s.hot = false; s.id = null;
         }
@@ -86,31 +91,40 @@ export class Input {
       try { el.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ }
       const r = el.getBoundingClientRect();
       this.nade = { type, el, id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: r.left + r.width / 2, cy: r.top + r.height / 2, dx: 0, dy: 0, t0: performance.now(), moved: 0, over: false };
+      this.showCancel();
     });
     el.addEventListener('pointermove', e => {
       const n = this.nade; if (!n || n.id !== e.pointerId) return;
       let dx = (e.clientX - n.sx) / R(), dy = (e.clientY - n.sy) / R(); const l = Math.hypot(dx, dy);
       if (l > 1) { dx /= l; dy /= l; }
       n.dx = dx; n.dy = dy; n.moved = Math.max(n.moved, l);
-      // cancel: only once you've dragged right off the button, by coming back near its middle. Short throws (a small drag
-      // that never leaves the button) still throw.
-      const r = el.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2, d = Math.hypot(e.clientX - mx, e.clientY - my);
-      if (d > r.width * .75) n.left = true;
-      n.over = !!n.left && d < r.width * .38; el.classList.toggle('cancel', n.over);
+      // cancel: drag onto the knife button (it shows CANCEL while you hold a grenade) and let go there
+      n.over = this.overCancel(e.clientX, e.clientY); this.showCancel();
     });
     const release = e => {
       const n = this.nade; if (!n || n.id !== e.pointerId) return;
-      this.nade = null; el.classList.remove('cancel');
-      if (e.type === 'pointercancel' || n.over) return; // let go back on the button: cancelled
+      this.nade = null; this.showCancel();
+      if (e.type === 'pointercancel' || n.over) return; // let go on CANCEL: no throw
       const l = Math.hypot(n.dx, n.dy);
       if (n.moved < DEAD) this.nadeThrow = { type, ang: null, power: TAP_POWER, t: .6 };
       else if (l >= DEAD) { const [wx, wy] = this.toWorldDir(n.dx, n.dy); this.nadeThrow = { type, ang: Math.atan2(wy, wx), power: dragPower(l), t: .6 }; }
-      // dragged out and back to the middle: cancelled
     };
     el.addEventListener('pointerup', release);
     el.addEventListener('pointercancel', release);
   }
 
+  // the CANCEL button (the knife button while a grenade is held or the Longshot is scoped)
+  overCancel(x, y) {
+    const el = this.cancelEl; if (!el || !el.offsetParent) return false;
+    const r = el.getBoundingClientRect(), p = r.width * .25;   // a little bigger than it looks, for thumbs
+    return x > r.left - p && x < r.right + p && y > r.top - p && y < r.bottom + p;
+  }
+  showCancel() {
+    const el = this.cancelEl; if (!el) return;
+    const on = !!this.nade || this.scoping, hot = (this.nade && this.nade.over) || (this.scoping && this.aimOver);
+    if (on !== el.classList.contains('canx')) { el.classList.toggle('canx', on); el.innerHTML = on ? '<b>✕</b>CANCEL' : '<b>✕</b>KNIFE'; }
+    el.classList.toggle('cancel', !!(on && hot));
+  }
   // What the held grenade button would do right now (for the aim preview)
   nadePreview(player) {
     const n = this.nade; if (!n || n.over) return null;

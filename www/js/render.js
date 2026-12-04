@@ -3,7 +3,7 @@ import { TILE, WEAPONS, RULES } from './config.js';
 import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
-import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand, newNade, stepNade, unstickNade } from './game.js';
+import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand, newNade, stepNade, unstickNade, wallTier } from './game.js';
 import { analyze, tileTex, texColor, STYLE, K_WILD, K_ROOF, K_WALL, K_PILLAR, containerLayout, containerTile, hedgeFace, lavaCrack, house, facadeTile, wallCap, fence, faceDetail, facePlan, faceTop, snowCap, hazard, parapet, deco, decoNames, drawDeco, hash } from './levelart.js';
 import { paintHalf } from './px.js';
 import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin, skinReady } from './px.js';
@@ -23,6 +23,10 @@ const WALL_FACE = 96; // pixel mode: the wall's front face height; the extra ove
 // rise ISO_Z px per unit. Characters and effects stay upright (billboards), drawn ISO_SPR as big as top-down.
 const ISO_K = .75, ISO_Z = ISO_K * 1.15, ISO_SPR = .85, ISO_GUN = 34;
 const ISO_H = { '#': 94, c: 46, p: 40, d: 44 }; // block heights: walls, crates, planks, closed doors
+const ISO_WALL = [62, 94, 140];   // wall heights by tier (game.js wallTier): low cover wall, wall, tall building
+const ISO_NZ = 1.45;
+const CAM_ZOOM = 1.12;             // the match camera, a little closer than the fitted view (the Longshot scope eases out past it)              // game grenade height -> iso height (so a grenade clears a wall where it looks like it does)
+const blockH = (t, x, y) => t === '#' ? ISO_WALL[wallTier(x, y)] : ISO_H[t];
 const UPRIGHT = new Set(['square', 'star', 'heart', 'sprite', 'coin', 'flake', 'ghost', 'skull', 'muzzle']); // particles drawn standing up in iso
 const KICK = w => w === 'hammer' || w === 'thumper' || w === 'longshot' ? 6 : w === 'pip' || w === 'whisper' ? 2.5 : 3.5;
 const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumper: '#c07a3a', triad: '#9b5de5', lancer: '#3aa8ff', hammer: '#ff7a1a', longshot: '#5cf08a' };
@@ -146,14 +150,23 @@ export class Renderer {
   }
   // one raised block (wall, crate, planks, closed door): the sides you can see, the top, and an ink rim on open edges
   isoBlock(x, y, t, alpha, g) {
-    const c = this.c, T = TILE, x0 = x * T, y0 = y * T, h = ISO_H[t], ins = t === 'c' ? 5 : t === 'p' ? 2 : 0, wall = t === '#';
+    const c = this.c, T = TILE, x0 = x * T, y0 = y * T, h = blockH(t, x, y), ins = t === 'c' ? 5 : t === 'p' ? 2 : 0, wall = t === '#';
     const art = wall && this.isoArt.get(y * MW + x), tex = art || this.isoTex[t], L = this.level;
     const W = (xx, yy) => tileAt(xx, yy) === '#' && !(L && L.nat(xx, yy));
+    const WH = (xx, yy) => W(xx, yy) ? blockH('#', xx, yy) : 0;   // a neighbouring wall's height (0: none)
     const ax = x0 + ins, ay = y0 + ins, bx = x0 + T - ins, by = y0 + T - ins;
-    const openS = !wall || !W(x, y + 1), openE = !wall || !W(x + 1, y);
+    const openS = !wall || WH(x, y + 1) < h, openE = !wall || WH(x + 1, y) < h;
     c.globalAlpha = alpha;
-    if (openS) this.face(tex.s, [ax, by, h], [bx, by, h], [ax, by, 0]);
-    if (openE) this.face(tex.e, [bx, by, h], [bx, ay, h], [bx, by, 0]);
+    // a wall face keeps the art's scale: a low wall shows the bottom of it, a tall one adds the top of it again above
+    const side = (tx, p, q) => {
+      if (!wall || h === ISO_WALL[1]) { this.face(tx, [...p, h], [...q, h], [...p, 0]); return; }
+      const [src, sx, sy, sw, sh] = Array.isArray(tx) ? tx : [tx, 0, 0, tx.width, tx.height], H0 = ISO_WALL[1];
+      if (h < H0) { const k = h / H0; this.face([src, sx, sy + sh * (1 - k), sw, sh * k], [...p, h], [...q, h], [...p, 0]); return; }
+      this.face(tx, [...p, H0], [...q, H0], [...p, 0]);
+      const k = (h - H0) / H0; this.face([src, sx, sy, sw, sh * k], [...p, h], [...q, h], [...p, H0]);
+    };
+    if (openS) side(tex.s, [ax, by], [bx, by]);
+    if (openE) side(tex.e, [bx, by], [bx, ay]);
     this.face(tex.top, [ax, ay, h], [bx, ay, h], [ax, by, h]);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const line = (p, q) => { const [px, py] = this.toScreen(...p), [qx, qy] = this.toScreen(...q); c.moveTo(px, py); c.lineTo(qx, qy); };
@@ -161,8 +174,8 @@ export class Renderer {
     if (openS) { line([ax, by, h], [bx, by, h]); line([ax, by, h], [ax, by, 0]); }
     if (openE) { line([bx, ay, h], [bx, by, h]); line([bx, ay, h], [bx, ay, 0]); }
     if (openS && openE) line([bx, by, h], [bx, by, 0]);
-    if (!wall || !W(x, y - 1)) line([ax, ay, h], [bx, ay, h]);
-    if (!wall || !W(x - 1, y)) line([ax, ay, h], [ax, by, h]);
+    if (!wall || WH(x, y - 1) !== h) line([ax, ay, h], [bx, ay, h]);
+    if (!wall || WH(x - 1, y) !== h) line([ax, ay, h], [ax, by, h]);
     c.stroke();
     // planks crack as they take damage
     const hp = t === 'p' && g.tileHp && g.tileHp.has(x + ',' + y) ? g.tileHp.get(x + ',' + y) / RULES.plankHp : 1;
@@ -203,7 +216,7 @@ export class Renderer {
     };
     if (this.pxOn) {
       for (const s of this.decoStands || []) prop(s, 0, s.x + s.y);
-      for (const s of this.roofProps || []) prop(s, ISO_H['#'], (Math.floor(s.x / T) + Math.floor(s.y / T) + 1.5) * T + 1);
+      for (const s of this.roofProps || []) prop(s, blockH('#', Math.floor(s.x / T), Math.floor(s.y / T)), (Math.floor(s.x / T) + Math.floor(s.y / T) + 1.5) * T + 1);
     }
     items.sort((p, q) => p.d - q.d);
     // blocks in front of the viewer that would hide them fade out
@@ -214,7 +227,7 @@ export class Renderer {
       if (it.b) {
         let a = 1;
         if (box && it.d > vd + 10) {
-          const top = it.Y - ISO_H[it.t] * ISO_Z * sc;
+          const top = it.Y - blockH(it.t, it.b.x, it.b.y) * ISO_Z * sc;
           if (it.X + half > box[0] && it.X - half < box[2] && it.Y + half * .5 > box[1] && top - half * .5 < box[3]) a = .32;
         }
         this.isoBlock(it.b.x, it.b.y, it.t, a, g);
@@ -1338,7 +1351,7 @@ export class Renderer {
   draw(g, ui, dt) {
     this.t += dt;
     // zoom (kill cam) works by scaling this.scale for the whole frame
-    const base = this.scale; this.zoom += ((ui.killcam ? 1.3 : ui.camZoom || 1) - this.zoom) * Math.min(1, dt * (ui.camZoom ? 2.5 : 5)); this.scale = base * this.zoom;
+    const base = this.scale; this.zoom += ((ui.killcam ? 1.45 : ui.camZoom || CAM_ZOOM) - this.zoom) * Math.min(1, dt * (ui.camZoom ? 2.5 : 5)); this.scale = base * this.zoom;
     const c = this.c, W = this.W, H = this.H, sc = this.scale, v = ui.viewer;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.fillStyle = INK; c.fillRect(0, 0, W, H);
@@ -1450,7 +1463,7 @@ export class Renderer {
       // in the air: a shadow on the floor, and the grenade drawn higher up and a little bigger the higher it flies
       const z = n.z || 0;
       if (z > 1) { c.save(); c.globalAlpha = Math.max(.12, .35 - z / 400); c.fillStyle = INK; c.beginPath(); c.ellipse(n.x, n.y + 4, 9, 4.5, 0, 0, 7); c.fill(); c.restore(); }
-      c.save(); this.billboard(c, n.x, n.y, iso ? z + 8 : z, 0, 0, SPR); c.scale(1 + z / 260, 1 + z / 260); c.rotate(n.spin);
+      c.save(); this.billboard(c, n.x, n.y, iso ? z * ISO_NZ + 8 : z, 0, 0, SPR); c.scale(1 + z / 260, 1 + z / 260); c.rotate(n.spin);
       if (this.pxOn && item(c, 'nade_' + n.type, 26)) { c.restore(); return; }
       c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#b5651d' : n.type === 'smoke' ? '#9aa3b5' : '#5fd068';
       rr(c, -7, -9, 14, 18, 5); c.fill(); c.stroke(); c.fillStyle = '#39344f'; c.fillRect(-4, -12, 8, 4);
