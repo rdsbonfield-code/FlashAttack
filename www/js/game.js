@@ -47,6 +47,7 @@ export const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math
 // coming down onto a wall, it drops back off the side it came from. Horizontal speed and drag are the same in the air and on the ground, so a throw goes as far
 // as it always did; the arc only decides what it clears. Game.stepNades and the bots' throw predictor
 // (ai.js predictNade) both run stepNade, so a bot's prediction is exactly what will happen.
+export const isSidearm = id => !!WEAPONS[id] && (WEAPONS[id].kind === 'Sidearm' || !!WEAPONS[id].sidearm);   // Pip, Whisper
 export const CRATE_H = 30;
 // walls come in three heights (per tile, set when a map loads): thin cover walls are low, buildings are normal or,
 // now and then, tall. Grenades clear a wall while flying higher than it; render.js draws the same three heights.
@@ -792,7 +793,17 @@ export class Game {
     if (this.drops.length && this.phase !== 'vote' && this.phase !== 'buy') {
       let near = null, nd = 46;
       for (const d of this.drops) { if (d.by === e && this.time - d.t < 2) continue; const dd = Math.hypot(d.x - e.x, d.y - e.y); if (dd < nd) { nd = dd; near = d; } }
-      if (near) {
+      if (near && isSidearm(near.id)) {
+        // a pistol goes in the pistol slot: grabbed automatically when yours is out of ammo, swapped with E otherwise
+        // (bots take it when it's a better pistol or has a lot more ammo than theirs)
+        const mine = e.slots[1], left = mine ? mine.mag + mine.res : 0, got = near.mag + near.res;
+        if (!left) this.takeSidearm(e, near);
+        else if (!e.isPlayer) { if (WEAPONS[near.id].price > WEAPONS[mine.id].price || got > left * 2) this.takeSidearm(e, near); }
+        else {
+          e.lootPrompt = near;
+          if (c.action && !e.prevAction && !this.canPlant(e) && !this.canDefuse(e)) this.takeSidearm(e, near);
+        }
+      } else if (near) {
         const cur = e.slots[0];
         if (!cur) this.takeGun(e, near);
         else if (!e.isPlayer) { if (WEAPONS[near.id].price > WEAPONS[cur.id].price) this.takeGun(e, near); }
@@ -885,6 +896,14 @@ export class Game {
     this.drops.splice(this.drops.indexOf(d), 1);
     if (e.slots[0]) this.dropGun(e.slots[0], e.x, e.y);
     e.slots[0] = { id: d.id, mag: d.mag, res: d.res }; e.cur = 0; e.reloadT = 0; e.swapT = .35; e.spray = 0; e.lootPrompt = null;
+    this.emit('pickup_gun', { e, id: d.id });
+  }
+
+  takeSidearm(e, d) {
+    this.drops.splice(this.drops.indexOf(d), 1);
+    const old = e.slots[1]; if (old && old.mag + old.res > 0) this.dropGun(old, e.x, e.y);   // an empty one is just left behind
+    e.slots[1] = { id: d.id, mag: d.mag, res: d.res }; if (!e.slots[0] || e.cur === 1) { e.cur = 1; e.swapT = .35; }
+    e.reloadT = 0; e.spray = 0; e.lootPrompt = null;
     this.emit('pickup_gun', { e, id: d.id });
   }
 
@@ -1075,6 +1094,7 @@ export class Game {
     e.alive = false; e.hp = 0; e.deaths++; e.acting = null; e.actT = 0;
     this.deathLog.push({ team: e.team, x: e.x, y: e.y, round: this.round }); // bots learn from where they died
     if (e.slots[0]) { this.dropGun(e.slots[0], e.x, e.y); e.slots[0] = null; e.cur = 1; } // the dead drop their main gun
+    else if (e.slots[1] && e.slots[1].mag + e.slots[1].res > 0) { this.dropGun(e.slots[1], e.x, e.y); e.slots[1].mag = e.slots[1].res = 0; } // ...or, with only a pistol, the pistol (they get a new one next round)
     if (by && by !== e && by.team !== e.team) { by.kills++; by.rk++; by.wkills[wid] = (by.wkills[wid] || 0) + 1; this.pay(by, RULES.killReward); }
     // clutch watch: the moment a team is down to its last player while the other side still has people
     for (const t of [0, 1]) {
