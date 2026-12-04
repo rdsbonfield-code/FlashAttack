@@ -55,7 +55,7 @@ export class Renderer {
     this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.lastArmed = new WeakMap(); this.lastShot = new WeakMap(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.iso = true; this.vw = { cx: 0, cy: 0, sx: 0, sy: 0 };
     this.resize(); this.loadMap();
-    this.pxWanted = true; this.pxOn = false;
+    this.pxWanted = true; this.pxOn = false; this.blVis = new WeakMap();
     loadPx().then(ok => { if (ok) this.setPixel(this.pxWanted); });
   }
   // Pixel graphics (the PixelLab art pack) or the classic vector look
@@ -1109,6 +1109,19 @@ export class Renderer {
     const [x, y] = this.toWorld(X + m.off[0] * ISO_SPR * this.scale, Y + m.off[1] * ISO_SPR * this.scale, z);
     return { x, y, z };
   }
+  // a tracer leaves the shooter's barrel tip (the game fires from a point ahead of the body's centre), at the barrel's
+  // height in iso; the offset fades out over the first stretch so it joins the bullet's real path before anything is hit.
+  // -> [dx, dy, height, distance flown]. Replays rebuild their bullets each frame without a shooter: drawn as before.
+  tracer(bl) {
+    let o = this.blVis.get(bl);
+    if (!o) {
+      const e = bl.owner, m = e && this.muzzleAt(e) && this.aimOrigin(e, Math.atan2(bl.vy, bl.vx)), x0 = bl.px != null ? bl.px : bl.x, y0 = bl.py != null ? bl.py : bl.y;
+      o = m ? { dx: m.x - x0, dy: m.y - y0, z: m.z || ISO_GUN, x0, y0 } : { dx: 0, dy: 0, z: ISO_GUN, x0, y0, old: true };
+      this.blVis.set(bl, o);
+    }
+    const flown = Math.hypot(bl.x - o.x0, bl.y - o.y0), k = Math.max(0, 1 - flown / 400);
+    return [o.dx * k, o.dy * k, o.z, o.old ? 1e9 : flown + Math.hypot(o.dx, o.dy) * (1 - k)];
+  }
   thrown(e) { this.thr.set(e, this.t); }
   body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t, wid: e.slots && e.slots[e.cur] && e.slots[e.cur].id, sk: hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null }); }
   drawBodies(g) {
@@ -1572,9 +1585,12 @@ export class Renderer {
     c.lineCap = 'round';
     if (iso) this.worldXf(c, ISO_GUN);
     for (const bl of g.bullets) {
-      const l = Math.hypot(bl.vx, bl.vy), nx = bl.vx / l, ny = bl.vy / l, len = bl.wid === 'longshot' ? 70 : 34;
-      c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(bl.x - nx * len, bl.y - ny * len); c.lineTo(bl.x, bl.y); c.stroke();
+      const l = Math.hypot(bl.vx, bl.vy), nx = bl.vx / l, ny = bl.vy / l, [ox, oy, z, flown] = this.tracer(bl);
+      const len = Math.min(bl.wid === 'longshot' ? 70 : 34, flown), x = bl.x + ox, y = bl.y + oy;
+      if (iso && z !== ISO_GUN) this.worldXf(c, z);
+      c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(x - nx * len, y - ny * len); c.lineTo(x, y); c.stroke();
       c.strokeStyle = TEAM[bl.team].shot; c.lineWidth = 5; c.stroke();
+      if (iso && z !== ISO_GUN) this.worldXf(c, ISO_GUN);
     }
     if (iso) this.worldXf(c);
 
