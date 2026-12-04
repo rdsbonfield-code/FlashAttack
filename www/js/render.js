@@ -22,7 +22,7 @@ const WALL_FACE = 96; // pixel mode: the wall's front face height; the extra ove
 // isometric camera: one world unit along x / y moves ISO_K px across and ISO_K / 2 px down (2:1 diamonds); heights
 // rise ISO_Z px per unit. Characters and effects stay upright (billboards), drawn ISO_SPR as big as top-down.
 const ISO_K = .75, ISO_Z = ISO_K * 1.15, ISO_SPR = .85, ISO_GUN = 34;
-const ISO_H = { '#': 62, c: 46, p: 40, d: 44 }; // block heights: walls, crates, planks, closed doors
+const ISO_H = { '#': 94, c: 46, p: 40, d: 44 }; // block heights: walls, crates, planks, closed doors
 const UPRIGHT = new Set(['square', 'star', 'heart', 'sprite', 'coin', 'flake', 'ghost', 'skull', 'muzzle']); // particles drawn standing up in iso
 const KICK = w => w === 'hammer' || w === 'thumper' || w === 'longshot' ? 6 : w === 'pip' || w === 'whisper' ? 2.5 : 3.5;
 const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumper: '#c07a3a', triad: '#9b5de5', lancer: '#3aa8ff', hammer: '#ff7a1a', longshot: '#5cf08a' };
@@ -424,18 +424,19 @@ export class Renderer {
       this.dressWalls(k, L, id, isW);
       // iso: bake each visible block's top, south face and east face (same art, a square face) at the art's own
       // 32px resolution: [top | south | east] side by side
-      const S = 64, half = document.createElement('canvas'); half.width = S; half.height = S * 2; const hk = half.getContext('2d');
+      // the face is baked as tall as the top-down art's own front face (WALL_FACE), and ISO_H['#'] matches it on screen
+      const S = 64, FH = WALL_FACE, fo = FH / 2, half = document.createElement('canvas'); half.width = S; half.height = S + FH; const hk = half.getContext('2d');
       for (const b of this.isoBlocks) {
         if (tileAt(b.x, b.y) !== '#') continue;
-        const out = document.createElement('canvas'); out.width = 96; out.height = 32; const ok = out.getContext('2d'); ok.imageSmoothingEnabled = false;
+        const out = document.createElement('canvas'); out.width = 96; out.height = Math.max(32, fo); const ok = out.getContext('2d'); ok.imageSmoothingEnabled = false;
         for (const [i, door] of [[0, true], [1, false]]) {
-          hk.setTransform(1, 0, 0, 1, 0, 0); hk.clearRect(0, 0, S, S * 2); hk.imageSmoothingEnabled = false; hk.lineJoin = 'round'; hk.lineCap = 'round';
-          art(hk, b.x, b.y, 0, 0, S, true, S * 2, S, door);
+          hk.setTransform(1, 0, 0, 1, 0, 0); hk.clearRect(0, 0, S, S + FH); hk.imageSmoothingEnabled = false; hk.lineJoin = 'round'; hk.lineCap = 'round';
+          art(hk, b.x, b.y, 0, 0, S, true, S + FH, FH, door);
           if (!i) ok.drawImage(half, 0, 0, S, S, 0, 0, 32, 32);
-          ok.drawImage(half, 0, S, S, S, 32 + i * 32, 0, 32, 32);
+          ok.drawImage(half, 0, S, S, FH, 32 + i * 32, 0, 32, fo);
         }
-        ok.globalCompositeOperation = 'source-atop'; ok.fillStyle = 'rgba(20,8,40,.08)'; ok.fillRect(32, 0, 32, 32); ok.fillStyle = 'rgba(20,8,40,.28)'; ok.fillRect(64, 0, 32, 32);
-        this.isoArt.set(b.y * MW + b.x, { top: [out, 0, 0, 32, 32], s: [out, 32, 0, 32, 32], e: [out, 64, 0, 32, 32] });
+        ok.globalCompositeOperation = 'source-atop'; ok.fillStyle = 'rgba(20,8,40,.08)'; ok.fillRect(32, 0, 32, fo); ok.fillStyle = 'rgba(20,8,40,.28)'; ok.fillRect(64, 0, 32, fo);
+        this.isoArt.set(b.y * MW + b.x, { top: [out, 0, 0, 32, 32], s: [out, 32, 0, 32, fo], e: [out, 64, 0, 32, fo] });
       }
       this.wallsEmpty = true; return;
     }
