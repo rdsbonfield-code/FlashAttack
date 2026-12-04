@@ -134,15 +134,24 @@ export function decoNames(mapId, where) {
 // ---------- drawing (onto the raised-walls canvas; the caller has translated it by the wall lift) ----------
 const P = 2; // one art pixel of the 32px tiles drawn at 64px
 const px = (k, x, y, w, h, col) => { k.fillStyle = col; k.fillRect(Math.round(x / P) * P, Math.round(y / P) * P, w * P, h * P); };
+// cover the world rect x, y, w, h with a deco texture at 2x, repeating it from (x, y) and cutting it off at the edges
+function tileDeco(k, d, x, y, w, h) {
+  const tw = d.w * P, th = d.h * P;
+  for (let yy = 0; yy < h; yy += th) for (let xx = 0; xx < w; xx += tw) {
+    const cw = Math.min(tw, w - xx), ch = Math.min(th, h - yy);
+    k.drawImage(d.img, d.x, d.y, cw / P, ch / P, x + xx, y + yy, cw, ch);
+  }
+}
 
 // a parapet along the open sides of one building tile's roof: a lit rim on top/left, a shadow on bottom/right,
 // and the roof itself sunk a little inside it
-export function parapet(k, sides, x, y, w, h, roofed) {
+export function parapet(k, sides, x, y, w, h, roofed, cap) {
   const B = 6;
   k.fillStyle = 'rgba(20,10,35,.28)';                       // the roof sits lower than its rim: inner shadow
   if (sides.n) k.fillRect(x, y + B, w, 6); if (sides.w) k.fillRect(x + B, y, 6, h);
-  k.fillStyle = roofed; // the rim, in the building's wall colour
-  if (sides.n) k.fillRect(x, y, w, B); if (sides.s) k.fillRect(x, y + h - B, w, B); if (sides.w) k.fillRect(x, y, B, h); if (sides.e) k.fillRect(x + w - B, y, B, h);
+  // the rim: the map's PixelLab wall-cap stone, or the building's wall colour
+  const rim = cap ? (rx, ry, rw, rh) => tileDeco(k, cap, rx, ry, rw, rh) : (rx, ry, rw, rh) => { k.fillStyle = roofed; k.fillRect(rx, ry, rw, rh); };
+  if (sides.n) rim(x, y, w, B); if (sides.s) rim(x, y + h - B, w, B); if (sides.w) rim(x, y, B, h); if (sides.e) rim(x + w - B, y, B, h);
   k.fillStyle = 'rgba(255,255,255,.28)';
   if (sides.n) k.fillRect(x, y, w, 2); if (sides.w) k.fillRect(x, y, 2, h); if (sides.s) k.fillRect(x, y + h - B, w, 2); if (sides.e) k.fillRect(x + w - B, y, 2, h);
   k.fillStyle = 'rgba(20,10,35,.35)';
@@ -226,6 +235,9 @@ export function faceDetail(k, st, x, y0, y1, tx, plan, r, door) {
     px(k, wx - 4, wy + wh + 4, (ww + 8) / P, 2, 'rgba(0,0,0,.3)');                // sill shadow
     if (st.awning && plan.awn) awning(k, st, wx - 6, wy - 10, ww + 12);
     if (st.snow) px(k, wx - 4, wy - 6, (ww + 8) / P, 1, '#f4f9ff');
+  } else if (st.pipes && r() < .5 && deco('all', 'pipe')) {
+    // a PixelLab wall pipe with its brackets, run from the top of the face to the ground
+    const d = deco('all', 'pipe'), pxx = Math.round((x + 4 + r() * 24) / P) * P; tileDeco(k, d, pxx, y0, d.w * P, F);
   } else if (st.pipes && r() < .5) {
     const pxx = x + 10 + ((r() * 40) | 0); px(k, pxx, y0, 3, F / P, '#5d6475'); px(k, pxx, y0, 1, F / P, '#9aa2b4');
     for (let yy = y0 + 14; yy < y1 - 8; yy += 26) px(k, pxx - 2, yy, 5, 2, '#3b404d');
@@ -245,19 +257,32 @@ export function faceDetail(k, st, x, y0, y1, tx, plan, r, door) {
   if (r() < .35) { const gx = x + 6 + r() * 44, gy = y1 - 20 - r() * 20; for (let j = 0; j < 4; j++) px(k, gx + j * 2, gy + ((j * 7) % 3) * 2, 1, 1, 'rgba(0,0,0,.35)'); }
 }
 function awning(k, st, x, y, w) {
+  const d = deco(styleMap(st), 'awning');
+  if (d) {
+    // the PixelLab canopy: its two end columns either side, the striped middle repeated to the width wanted
+    const n = Math.max(4, Math.round(w / P)), mid = d.w - 4, X = Math.round(x / P) * P, Y = Math.round(y / P) * P;
+    k.drawImage(d.img, d.x, d.y, 2, d.h, X, Y, 2 * P, d.h * P);
+    for (let i = 2; i < n - 2; i += mid) { const c = Math.min(mid, n - 2 - i); k.drawImage(d.img, d.x + 2, d.y, c, d.h, X + i * P, Y, c * P, d.h * P); }
+    k.drawImage(d.img, d.x + d.w - 2, d.y, 2, d.h, X + (n - 2) * P, Y, 2 * P, d.h * P);
+    return;
+  }
   const [a, b] = st.awning; for (let i = 0; i < w; i += 8) px(k, x + i, y, 4, 5, (i / 8) % 2 ? b : a);
   px(k, x, y + 10, w / P, 1, 'rgba(0,0,0,.3)');
 }
 // hanging vines from the top edge of a face (jungle), icicles (snow)
 export function faceTop(k, st, x, y0, r) {
-  if (st.vines) for (let i = 0; i < 3; i++) { if (r() < .45) continue; const vx = x + 6 + r() * 50, len = 6 + ((r() * 14) | 0);
+  const map = styleMap(st), dv = st.vines && deco(map, 'vines'), di = st.snow && deco(map, 'icicles');
+  if (dv) { if (r() < .6) { const fl = r() < .5, vx = x + ((r() * (64 - dv.w * P)) | 0); k.save(); k.translate(vx + (fl ? dv.w * P : 0), y0); k.scale(fl ? -1 : 1, 1); k.drawImage(dv.img, dv.x, dv.y, dv.w, dv.h, 0, 0, dv.w * P, dv.h * P); k.restore(); } }
+  else if (st.vines) for (let i = 0; i < 3; i++) { if (r() < .45) continue; const vx = x + 6 + r() * 50, len = 6 + ((r() * 14) | 0);
     for (let j = 0; j < len; j++) px(k, vx + (j % 3 === 1 ? 2 : 0), y0 + j * 2, 1, 1, j % 4 ? '#3f7d2a' : '#5fae3a'); px(k, vx, y0 + len * 2, 2, 2, '#6cc24a'); }
-  if (st.snow) { px(k, x, y0, 32, 2, '#f4f9ff'); for (let i = 0; i < 4; i++) if (r() < .6) { const ix = x + 4 + r() * 54, l = 2 + ((r() * 4) | 0); for (let j = 0; j < l; j++) px(k, ix, y0 + 4 + j * 2, 1, 1, j < 2 ? '#e6f2ff' : '#b8d8f5'); } }
+  if (di) tileDeco(k, di, x, y0, 64, di.h * P); // a lip of snow with icicles along the whole top edge
+  else if (st.snow) { px(k, x, y0, 32, 2, '#f4f9ff'); for (let i = 0; i < 4; i++) if (r() < .6) { const ix = x + 4 + r() * 54, l = 2 + ((r() * 4) | 0); for (let j = 0; j < l; j++) px(k, ix, y0 + 4 + j * 2, 1, 1, j < 2 ? '#e6f2ff' : '#b8d8f5'); } }
 }
 // a cap on the top of a snowy roof edge or wall
-export function snowCap(k, x, y, w) { k.fillStyle = '#f4f9ff'; k.fillRect(x, y, w, 6); k.fillStyle = '#c9dcf2'; k.fillRect(x, y + 6, w, 2); }
+export function snowCap(k, x, y, w, d) { if (d) { tileDeco(k, d, x, y, w, d.h * P); return; } k.fillStyle = '#f4f9ff'; k.fillRect(x, y, w, 6); k.fillStyle = '#c9dcf2'; k.fillRect(x, y + 6, w, 2); }
 // hazard stripes along a thin foundry wall's face
-export function hazard(k, x, y, w, h) {
+export function hazard(k, x, y, w, h, d) {
+  if (d) { tileDeco(k, d, x, y, w, Math.min(h, d.h * P)); k.fillStyle = 'rgba(0,0,0,.25)'; k.fillRect(x, y, w, 2); return; }
   k.save(); k.beginPath(); k.rect(x, y, w, h); k.clip();
   for (let i = -h; i < w; i += 16) { k.fillStyle = '#f2c230'; k.beginPath(); k.moveTo(x + i, y + h); k.lineTo(x + i + 8, y + h); k.lineTo(x + i + 8 + h, y); k.lineTo(x + i + h, y); k.fill(); }
   k.restore(); k.fillStyle = 'rgba(0,0,0,.25)'; k.fillRect(x, y, w, 2);
@@ -361,7 +386,11 @@ export function hedgeFace(k, x, y0, y1, r, leaf) {
   k.fillStyle = 'rgba(0,0,0,.25)'; k.fillRect(x, y0 + 16, 64, 3);
 }
 // a glowing seam of lava in volcanic rock
-export function lavaCrack(k, x, y, h, r, top = false) {
+export function lavaCrack(k, x, y, h, r, top = false, d = null) {
+  if (d) { // the PixelLab glowing seam, cut to the height (short on the ground, longer down a cliff)
+    const hh = Math.min(d.h, Math.max(6, Math.floor((top ? Math.min(h, 24) : h) / P)));
+    k.drawImage(d.img, d.x, d.y, d.w, hh, Math.round(x / P) * P, Math.round(y / P) * P, d.w * P, hh * P); return;
+  }
   let cx = x, cy = y; const n = top ? 5 : 6 + ((r() * 6) | 0);
   for (let i = 0; i < n && cy < y + h; i++) {
     k.fillStyle = 'rgba(255,120,30,.35)'; k.fillRect(cx - 2, cy - 2, 6, 8);
@@ -551,18 +580,33 @@ function chimney(k, x, y, H0) {
 
 // the top of a free-standing wall or pillar: its material's capstone
 export function wallCap(k, mapId, x, y, w, h, sides) {
-  const H0 = HOUSE[mapId] || HOUSE.dustbowl, m = H0.thin || H0.wall;
-  k.fillStyle = m.base; k.fillRect(x, y, w, h); k.fillStyle = m.dark;
-  if (m.kind === 'stone' || m.kind === 'plaster') for (let yy = y + 10; yy < y + h; yy += 16) k.fillRect(x, yy, w, 2);
-  if (m.kind === 'brick') for (let yy = y + 6; yy < y + h; yy += 8) k.fillRect(x, yy, w, 2);
-  if (m.kind === 'metal' || m.kind === 'timber') for (let xx = x + 6; xx < x + w; xx += 10) k.fillRect(xx, y, 3, h);
+  const H0 = HOUSE[mapId] || HOUSE.dustbowl, m = H0.thin || H0.wall, cap = deco(mapId, 'cap');
+  if (cap) tileDeco(k, cap, x, y, w, h); // the map's PixelLab capstones
+  else { k.fillStyle = m.base; k.fillRect(x, y, w, h); }
+  k.fillStyle = m.dark;
+  if (cap) { /* the texture has its own joints */ }
+  else if (m.kind === 'stone' || m.kind === 'plaster') for (let yy = y + 10; yy < y + h; yy += 16) k.fillRect(x, yy, w, 2);
+  if (!cap && m.kind === 'brick') for (let yy = y + 6; yy < y + h; yy += 8) k.fillRect(x, yy, w, 2);
+  if (!cap && (m.kind === 'metal' || m.kind === 'timber')) for (let xx = x + 6; xx < x + w; xx += 10) k.fillRect(xx, y, 3, h);
   k.fillStyle = 'rgba(255,255,255,.3)'; if (sides.n) k.fillRect(x, y, w, 4); if (sides.w) k.fillRect(x, y, 4, h);
   k.fillStyle = 'rgba(20,10,35,.3)'; if (sides.s) k.fillRect(x, y + h - 4, w, 4); if (sides.e) k.fillRect(x + w - 4, y, 4, h);
 }
 
 // a low garden fence from (x0,y0) to (x1,y1), standing on that line: wooden rails, an adobe wall or dry stone
+const FENCE_MAP = { adobe: 'dustbowl', wood: 'frostbite', stone: 'ruins' };
 export function fence(k, kind, x0, y0, x1, y1) {
-  const H = kind === 'wood' ? 22 : 16, horiz = y0 === y1;
+  const H = kind === 'wood' ? 22 : 16, horiz = y0 === y1, d = deco(FENCE_MAP[kind], 'fence');
+  if (d) {
+    const fh = d.h * P;
+    if (horiz) { k.fillStyle = 'rgba(20,10,35,.28)'; k.fillRect(x0 + 2, y0 - 2, x1 - x0, 5); tileDeco(k, d, x0, y0 - fh, x1 - x0, fh); return; }
+    if (kind === 'wood') { // posts standing along the line (the rails run away from the camera)
+      const pw = 6; for (let y = y0; y <= y1; y += 16) { k.fillStyle = 'rgba(20,10,35,.25)'; k.fillRect(x0 - 3, y - 2, pw * P, 4); k.drawImage(d.img, d.x + (d.w - pw) / 2, d.y, pw, d.h, x0 - pw, y - fh, pw * P, fh); }
+      return;
+    }
+    // a low wall running north-south: its top seen from above, in the map's capstone (or the fence's own stone)
+    const cap = deco(FENCE_MAP[kind], 'cap') || d; k.fillStyle = 'rgba(20,10,35,.3)'; k.fillRect(x0 + 4, y0 - H, 4, y1 - y0 + H);
+    tileDeco(k, { ...cap, w: 4 }, x0 - 4, y0 - H, 8, y1 - y0 + 6); return;
+  }
   if (kind === 'wood') {
     k.fillStyle = 'rgba(20,10,35,.25)'; horiz ? k.fillRect(x0, y0 - 2, x1 - x0, 4) : k.fillRect(x0 - 2, y0, 4, y1 - y0);
     const post = (px, py) => { k.fillStyle = '#5b3a24'; k.fillRect(px - 2, py - H, 5, H); k.fillStyle = '#8a5e3a'; k.fillRect(px - 2, py - H, 2, H); k.fillStyle = '#f4f9ff'; k.fillRect(px - 2, py - H - 2, 5, 3); };

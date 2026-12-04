@@ -406,11 +406,11 @@ export class Renderer {
               k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
               const fr = seeded(hash(x, y) % 2147483646 + 1);
               if (ft === 'house' || ft === 'hall') { const rc = L.rects[L.R(x, y)]; faceDetail(k, st, px, B - F, B, x, rc.plan || (rc.plan = facePlan(rc, seeded(rc.seed + 7))), fr, door && doors.has(x + ',' + y)); }
-              else if (kd === K_WALL && st.hazard && fr() < .5) hazard(k, px, B - 22, TILE, 12);
+              else if (kd === K_WALL && st.hazard && fr() < .5) hazard(k, px, B - 22, TILE, 12, deco(id, 'hazard'));
               else if (ft === 'grove') { /* the trees standing on the ground line cover it */ }
               else if (kd === K_WILD || nat) { // cracks and strata in the cliff; glowing seams on the volcano
                 k.fillStyle = 'rgba(10,5,25,.22)'; for (let i = 0; i < 3; i++) k.fillRect(px + 6 + fr() * 50, B - F + 10 + fr() * (F - 30), 2 + fr() * 14, 2);
-                if (st.lavaCracks) lavaCrack(k, px + 8 + fr() * 44, B - F + 14, F - 24, fr); }
+                if (st.lavaCracks) lavaCrack(k, px + 8 + fr() * 44, B - F + 14, F - 24, fr, false, deco(id, 'lava')); }
               if (ft !== 'grove') faceTop(k, st, px, B - F, fr);
             }
           }
@@ -418,15 +418,15 @@ export class Renderer {
           if (kd === K_WILD) { const dist = depth(x, y); if (dist > 1) { k.fillStyle = `rgba(14,8,30,${Math.min(.3, .06 + dist * .06)})`; k.fillRect(px, T0, TILE, TH); } }
           if (ft === 'grove') { k.fillStyle = 'rgba(8,24,16,.5)'; k.fillRect(px, T0, TILE, TH); } // the shade under the trees
           if (ft !== 'containers') { const j = jit(); k.fillStyle = j > 0 ? `rgba(255,255,255,${j})` : `rgba(10,5,25,${-j})`; k.fillRect(px, T0, TILE, TH); }
-          if ((kd === K_WILD || nat) && st.lavaCracks && (hash(x, y) & 7) === 0) lavaCrack(k, px + 10 + (hash(y, x) % 40), T0 + 8, TH - 16, seeded(hash(x, y) % 9999 + 1), true);
+          if ((kd === K_WILD || nat) && st.lavaCracks && (hash(x, y) & 7) === 0) lavaCrack(k, px + 10 + (hash(y, x) % 40), T0 + 8, TH - 16, seeded(hash(x, y) % 9999 + 1), true, deco(id, 'lava'));
           // flat roofs: a parapet round the building; walls and pillars: a lighter capstone (houses get their pitched
           // roof shading afterwards, across the whole building)
           const sides = { n: !same(x, y - 1), s: !same(x, y + 1), w: !same(x - 1, y), e: !same(x + 1, y) };
-          if (ft === 'hall') parapet(k, sides, px, T0, TILE, TH, rimCol);
+          if (ft === 'hall') parapet(k, sides, px, T0, TILE, TH, rimCol, deco(id, 'cap'));
           else if (kd === K_WALL || kd === K_PILLAR) wallCap(k, id, px, T0, TILE, TH, sides);
           else if (nat || kd === K_WILD) { k.fillStyle = 'rgba(20,10,35,.32)'; // a seam where a grove / outcrop meets a building or the wild
             if (sides.n && isW(x, y - 1)) k.fillRect(px, T0, TILE, 3); if (sides.w && isW(x - 1, y)) k.fillRect(px, T0, 3, TH); if (sides.e && isW(x + 1, y)) k.fillRect(px + TILE - 3, T0, 3, TH); }
-          if (st.snow && kd !== K_WILD && ft !== 'house' && !isW(x, y - 1)) snowCap(k, px, T0, TILE);
+          if (st.snow && kd !== K_WILD && ft !== 'house' && !isW(x, y - 1)) snowCap(k, px, T0, TILE, deco(id, 'snow'));
           k.fillStyle = 'rgba(255,255,255,.2)';
           if (!isW(x, y - 1)) k.fillRect(px, T0, TILE, 5);
           if (!isW(x - 1, y)) k.fillRect(px, T0, 4, TH);
