@@ -14,6 +14,15 @@ const d = path.join(skinDir(skin), 'download'); fs.rmSync(d, { recursive: true, 
 const zip = path.join(skinDir(skin), 'download.zip');
 execFileSync('curl', ['-s', '--fail', '-o', zip, `https://api.pixellab.ai/mcp/characters/${st[GUN_IDS.find(w => st[w])]}/download`]);
 execFileSync('unzip', ['-o', '-q', zip, '-d', d]);
+// a re-rolled gun comes back as <skin>_<gun>_2 next to the old one: use the folder of the id in states.json
+const meta = JSON.parse(fs.readFileSync(path.join(d, 'metadata.json'), 'utf8'));
+for (const w of GUN_IDS.filter(w => st[w])) {
+  const s = meta.states.find(s => s.character.id === st[w]); const want = `${skin}_${w}`;
+  if (!s || s.folder === want) continue;
+  fs.rmSync(path.join(d, want), { recursive: true, force: true }); fs.renameSync(path.join(d, s.folder), path.join(d, want));
+  log(`using ${s.folder} as ${want}`);
+}
+for (const f of fs.readdirSync(d)) if (/_\d+$/.test(f) && f.startsWith(skin + '_')) fs.rmSync(path.join(d, f), { recursive: true, force: true });
 // requests made one direction at a time come back as separate clips named <anim>-<id>: merge them into <anim>/<dir>
 for (const part of fs.readdirSync(d)) {
   const ad = path.join(d, part, 'animations'); if (!fs.existsSync(ad)) continue;
