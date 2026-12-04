@@ -78,7 +78,7 @@ for sk, s_ in pack.items():
                 b = cell(p, a, d, f); im = A.crop(b); px = im.load(); ch = False; mim = M.crop(b); mk = mim.load()
                 for y in range(im.height):
                     for x in range(im.width):
-                        if px[x, y][3] and (px[x, y][:3] in SMOKE[:2] if a == 'idle' else True) and not any(0 <= x + dx < im.width and 0 <= y + dy < im.height and p0[x + dx, y + dy][3] for dx in rng for dy in rng):
+                        if px[x, y][3] and (px[x, y][:3] in SMOKE[:2] if a == 'idle' else not (mk[x, y][3] and mk[x, y][0] > 128)) and not any(0 <= x + dx < im.width and 0 <= y + dy < im.height and p0[x + dx, y + dy][3] for dx in rng for dy in rng):
                             px[x, y] = (0, 0, 0, 0); ch = True; nw += 1
                             if a == 'shoot': mk[x, y] = (0, 0, 0, 0)
                 if a == 'shoot':   # green puffs (split muzzle smoke) not in frame 0, then the outline ring they leave
