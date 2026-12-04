@@ -1091,9 +1091,13 @@ export class Renderer {
   // where to put the muzzle flash for a shot: the barrel tip of the held-gun sprite (null in classic graphics)
   shot(e) { this.lastShot.set(e, this.t); }
   muzzleAt(e) {
-    const l = this.pxOn && !this.iso && this.lastArmed.get(e); if (!l) return null;
-    const [mx, my] = muzzleOf(l.fr), fa = l.fr.dir * Math.PI / 4;
-    return { x: e.x + (mx - l.fr.s / 2) * l.S, y: e.y + (my - l.fr.s / 2) * l.S + l.oy, a: fa + Math.max(-.4, Math.min(.4, Math.atan2(Math.sin(e.ang - fa), Math.cos(e.ang - fa)))) };
+    const l = this.pxOn && this.lastArmed.get(e); if (!l) return null;
+    const [mx, my] = muzzleOf(l.fr), fa = l.fr.dir * Math.PI / 4, dx = (mx - l.fr.s / 2) * l.S, dy = (my - l.fr.s / 2) * l.S + l.oy;
+    const ang = this.iso ? this.sprAng(e.ang) : e.ang, a = fa + Math.max(-.4, Math.min(.4, Math.atan2(Math.sin(ang - fa), Math.cos(ang - fa))));
+    // iso: the trooper is a billboard (isoTrooper), so the gun tip is an offset in its picture, not a point on the floor;
+    // the flash is drawn in that same billboard (off) and turned in picture space (a is already a screen angle)
+    if (this.iso) return { x: e.x, y: e.y, a, off: [dx, dy - 35] };
+    return { x: e.x + dx, y: e.y + dy, a };
   }
   thrown(e) { this.thr.set(e, this.t); }
   body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t, wid: e.slots && e.slots[e.cur] && e.slots[e.cur].id, sk: hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null }); }
@@ -1649,7 +1653,7 @@ export class Renderer {
       if (p.grav) p.vy += p.grav * dt;
       p.vx *= dr; p.vy *= dr; p.x += p.vx * dt; p.y += p.vy * dt;
       const up = iso && UPRIGHT.has(p.kind);
-      if (up) { k.save(); this.billboard(k, p.x0, p.y0, p.kind === 'muzzle' ? ISO_GUN : 26, p.x0, p.y0, ISO_SPR); }
+      if (up) { k.save(); if (p.off) this.billboard(k, p.x0, p.y0, 0, p.x0 - p.off[0], p.y0 - p.off[1], ISO_SPR); else this.billboard(k, p.x0, p.y0, p.kind === 'muzzle' ? ISO_GUN : 26, p.x0, p.y0, ISO_SPR); }
       if (p.kind === 'orbit') { const t = 1 - f, r = p.r0 * f; p.x = p.cx + Math.cos(p.a0 + p.turn * t * t) * r; p.y = p.cy + Math.sin(p.a0 + p.turn * t * t) * r * .8; }
       if (p.kind === 'ring') {
         const r = p.size * (1 - f * f); k.globalAlpha = f; k.lineWidth = p.width * f + 2; k.strokeStyle = p.color; k.beginPath(); k.arc(p.x, p.y, r, 0, 7); k.stroke();
@@ -1692,9 +1696,9 @@ export class Renderer {
       } else if (p.kind === 'muzzle' && fxFrames('muzzle')) {
         // PixelLab muzzle flash: centred on the muzzle (its frames are padded so the barrel end is the middle),
         // turned to the shot; size is how far the flame reaches
-        k.save(); k.translate(p.x, p.y); k.rotate(this.scrAng(p.a)); fxSprite(k, 'muzzle', 0, 0, p.size * 2.7, f > .5 ? 0 : 1); k.restore();
+        k.save(); k.translate(p.x, p.y); k.rotate(p.off ? p.a : this.scrAng(p.a)); fxSprite(k, 'muzzle', 0, 0, p.size * 4.5, f > .5 ? 0 : 1); k.restore();
       } else if (p.kind === 'muzzle') {
-        k.globalAlpha = f; k.save(); k.translate(p.x, p.y); k.rotate(this.scrAng(p.a)); k.fillStyle = '#fff6a8'; k.strokeStyle = '#ff9d2e'; k.lineWidth = 3;
+        k.globalAlpha = f; k.save(); k.translate(p.x, p.y); k.rotate(p.off ? p.a : this.scrAng(p.a)); k.fillStyle = '#fff6a8'; k.strokeStyle = '#ff9d2e'; k.lineWidth = 3;
         k.beginPath(); k.moveTo(0, -7); k.lineTo(p.size, 0); k.lineTo(0, 7); k.lineTo(6, 0); k.closePath(); k.fill(); k.stroke(); k.restore();
       } else {
         k.globalAlpha = Math.min(1, f * 2); k.fillStyle = p.color; k.beginPath(); k.arc(p.x, p.y, p.size * (p.grow ? 1 + (1 - f) * p.grow : f), 0, 7); k.fill();

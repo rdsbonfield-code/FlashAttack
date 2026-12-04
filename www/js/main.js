@@ -158,7 +158,7 @@ function onEvent(type, d) {
       sfx.shot(d.wid, v * (e === p ? 1 : .7));
       R.shot(e);
       const mz = R.muzzleAt(e) || d;
-      R.add({ kind: 'muzzle', x: mz.x, y: mz.y, a: mz.a != null ? mz.a : e.ang, size: d.silent ? 9 : d.wid === 'longshot' || d.wid === 'thumper' || d.wid === 'hammer' ? 34 : 22, life: .07 });
+      R.add({ kind: 'muzzle', x: mz.x, y: mz.y, off: mz.off, a: mz.a != null ? mz.a : e.ang, size: d.silent ? 9 : d.wid === 'longshot' || d.wid === 'thumper' || d.wid === 'hammer' ? 34 : 22, life: .07 });
       if (e === p) R.shake = Math.max(R.shake, d.wid === 'longshot' ? 9 : d.wid === 'thumper' ? 7 : 2.5);
       break;
     }

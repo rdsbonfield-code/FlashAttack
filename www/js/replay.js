@@ -310,7 +310,7 @@ export class ReplayPlayer {
     const cam = v.player || R.cam, vol = (x, y) => Math.max(0, 1 - Math.hypot(x - cam.x, y - cam.y) / 1500);
     const TEAMCOL = [['#3aa8ff', '#9fdcff', '#1f6fd1'], ['#ff4d6a', '#ffa3b1', '#c4264a']];
     switch (type) {
-      case 'shot': { const e = E(d[0]), w = WEPS[d[1]]; if (!e) break; this.director.event('shot', e); e.recoil = 1; R.shot(e); const mz = R.muzzleAt(e) || { x: d[2], y: d[3] }; R.add({ kind: 'muzzle', x: mz.x, y: mz.y, a: mz.a != null ? mz.a : e.ang, size: d[4] ? 9 : w === 'longshot' || w === 'thumper' || w === 'hammer' ? 34 : 22, life: .07 }); sfx.shot(w, (d[4] ? .4 : 1) * vol(e.x, e.y)); break; }
+      case 'shot': { const e = E(d[0]), w = WEPS[d[1]]; if (!e) break; this.director.event('shot', e); e.recoil = 1; R.shot(e); const mz = R.muzzleAt(e) || { x: d[2], y: d[3] }; R.add({ kind: 'muzzle', x: mz.x, y: mz.y, off: mz.off, a: mz.a != null ? mz.a : e.ang, size: d[4] ? 9 : w === 'longshot' || w === 'thumper' || w === 'hammer' ? 34 : 22, life: .07 }); sfx.shot(w, (d[4] ? .4 : 1) * vol(e.x, e.y)); break; }
       case 'hit': { const e = E(d[0]); if (!e) break; this.director.event('hit', e, E(d[3])); e.hitT = .12; R.burst(e.x, e.y, 5, TEAMCOL[e.team][1], 200, 5, .3); if ((R.vis.get(e.id) ?? 1) > .3) R.text(e.x, e.y - 34, (d[2] ? 'CRIT ' : '') + d[1], d[2] ? '#ffd23f' : '#fff', d[2] ? 30 : 22); break; }
       case 'kill': { const e = E(d[0]), by = E(d[1]); if (!e) break; this.director.event('kill', e, by); this.countKill(d[0], d[1]); const tc = TEAMCOL[e.team];
         R.burst(e.x, e.y, 16, tc[0], 320, 9, .55); R.burst(e.x, e.y, 8, '#fff', 260, 6, .4); R.ring(e.x, e.y, 70, tc[1], .35, 12);
