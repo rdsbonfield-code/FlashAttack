@@ -72,6 +72,10 @@ Two looks, switched with **Settings → PIXEL ART**:
   aim and tinted by your gun skin. Crates, planks, doors, vents, grenades and the charge are sprites too.
 - **Classic**: the original drawn-in-code cartoon look.
 
+**Isometric test level** (experiment): ISO TEST on the menu, or `www/iso.html?map=ruins`. It plays a real map with the pixel
+art through an isometric camera against 4 hunting bots; V flips to a top-down camera on the same level for comparison,
+H changes the wall height, F turns wall fading off.
+
 `tools/pack_px.py <pixellab output>` rebuilds `www/assets/px` (atlases plus `pack.json`) from PixelLab downloads.
 
 New character skins: follow the `character-skin` skill (`.claude/skills/character-skin/SKILL.md`), which runs the
