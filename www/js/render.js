@@ -55,7 +55,7 @@ export class Renderer {
     this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.lastArmed = new WeakMap(); this.lastShot = new WeakMap(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
     this.iso = true; this.vw = { cx: 0, cy: 0, sx: 0, sy: 0 };
     this.resize(); this.loadMap();
-    this.pxWanted = true; this.pxOn = false;
+    this.pxWanted = true; this.pxOn = false; this.blVis = new WeakMap();
     loadPx().then(ok => { if (ok) this.setPixel(this.pxWanted); });
   }
   // Pixel graphics (the PixelLab art pack) or the classic vector look
@@ -1099,6 +1099,30 @@ export class Renderer {
     if (this.iso) return { x: e.x, y: e.y, a, off: [dx, dy - 35] };
     return { x: e.x + dx, y: e.y + dy, a };
   }
+  // where the aim cone starts: the muzzle as a point in the world (x, y at height z); a step ahead of the body without art
+  aimOrigin(e, ang) {
+    const m = this.muzzleAt(e);
+    if (!m) return { x: e.x + Math.cos(ang) * 26, y: e.y + Math.sin(ang) * 26, z: 0 };
+    if (!m.off) return { x: m.x, y: m.y, z: 0 };
+    // the billboard offset (picture px at ISO_SPR) -> its screen spot, then back to the world plane at the muzzle's height
+    const z = Math.max(0, -m.off[1] * ISO_SPR / ISO_Z), [X, Y] = this.toScreen(e.x, e.y);
+    const [x, y] = this.toWorld(X + m.off[0] * ISO_SPR * this.scale, Y + m.off[1] * ISO_SPR * this.scale, z);
+    return { x, y, z };
+  }
+  // a tracer leaves the shooter's barrel tip (the game fires from a point ahead of the body's centre), at the barrel's
+  // height in iso; the offset fades out over the first stretch so it joins the bullet's real path before anything is hit.
+  // -> [dx, dy, height, distance flown]. Replays rebuild their bullets each frame (with the shooter and the spawn point
+  // when recorded), so theirs is worked out afresh each frame; older replays without a shooter draw as before.
+  tracer(bl) {
+    let o = this.blVis.get(bl);
+    if (!o) {
+      const e = bl.owner, m = e && this.muzzleAt(e) && this.aimOrigin(e, Math.atan2(bl.vy, bl.vx)), x0 = bl.sx != null ? bl.sx : bl.px != null ? bl.px : bl.x, y0 = bl.sy != null ? bl.sy : bl.py != null ? bl.py : bl.y;
+      o = m ? { dx: m.x - x0, dy: m.y - y0, z: m.z || ISO_GUN, x0, y0 } : { dx: 0, dy: 0, z: ISO_GUN, x0, y0, old: true };
+      this.blVis.set(bl, o);
+    }
+    const flown = Math.hypot(bl.x - o.x0, bl.y - o.y0), k = Math.max(0, 1 - flown / 400);
+    return [o.dx * k, o.dy * k, o.z, o.old ? 1e9 : flown + Math.hypot(o.dx, o.dy) * (1 - k)];
+  }
   thrown(e) { this.thr.set(e, this.t); }
   body(e) { if (this.pxOn) this.bodies.push({ e, team: e.team, x: e.x, y: e.y, ang: e.ang, t0: this.t, wid: e.slots && e.slots[e.cur] && e.slots[e.cur].id, sk: hasSkin(e.char || 'trooper') ? (e.char || 'trooper') : null }); }
   drawBodies(g) {
@@ -1278,6 +1302,10 @@ export class Renderer {
   explosion(x, y, size) { const n = fxFrames('explosion'); if (n) this.add({ kind: 'sprite', key: 'explosion', n, x, y, size, life: .7, drag: 0 }); }
   // kill effects: extra flourish when this player gets a kill
   killFx(id, x, y) {
+    // PixelLab strips: [art px -> world scale, play time in s]
+    const KFX = { confetti: [2.3, 1.07], stars: [2.3, .8], hearts: [2.3, .8], pixels: [2.3, .8], lightning: [1.4, .7], coins: [2.3, .94], frost: [2.3, .83], nova: [2.6, .44], ghost: [2.3, .8], skull: [2.3, .8], vortex: [2.3, 1.4], fireworks: [2.3, 1.14] };
+    const sk = 'kill_' + id, n = this.pxOn && KFX[id] && fxFrames(sk);
+    if (n) { const s = PX.pack.fx[sk]; this.add({ kind: 'sprite', key: sk, n, x, y, size: s.w * KFX[id][0], life: KFX[id][1] / .75, drag: 0 }); if (id === 'coins') this.add({ kind: 'text', x, y: y - 40, vy: -40, text: '+$', color: '#8dffb0', size: 22, life: .9, drag: 1 }); return; }
     const rnd = (a, b) => a + Math.random() * (b - a);
     const cols = ['#ff4d6a', '#ffd23f', '#5cf08a', '#3aa8ff', '#b388ff', '#ff9d2e'];
     if (id === 'confetti') for (let i = 0; i < 26; i++) { const a = rnd(0, 7), s = rnd(120, 420); this.add({ kind: 'square', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 120, color: cols[i % 6], size: rnd(5, 9), life: rnd(.6, 1), drag: 2.2, spin: rnd(-12, 12) }); }
@@ -1558,23 +1586,30 @@ export class Renderer {
     c.lineCap = 'round';
     if (iso) this.worldXf(c, ISO_GUN);
     for (const bl of g.bullets) {
-      const l = Math.hypot(bl.vx, bl.vy), nx = bl.vx / l, ny = bl.vy / l, len = bl.wid === 'longshot' ? 70 : 34;
-      c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(bl.x - nx * len, bl.y - ny * len); c.lineTo(bl.x, bl.y); c.stroke();
+      const l = Math.hypot(bl.vx, bl.vy), nx = bl.vx / l, ny = bl.vy / l, [ox, oy, z, flown] = this.tracer(bl);
+      const len = Math.min(bl.wid === 'longshot' ? 70 : 34, flown), x = bl.x + ox, y = bl.y + oy;
+      if (iso && z !== ISO_GUN) this.worldXf(c, z);
+      c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(x - nx * len, y - ny * len); c.lineTo(x, y); c.stroke();
       c.strokeStyle = TEAM[bl.team].shot; c.lineWidth = 5; c.stroke();
+      if (iso && z !== ISO_GUN) this.worldXf(c, ISO_GUN);
     }
     if (iso) this.worldXf(c);
 
     // aim previews (under the walls so they tuck behind them)
     const pv = g.player;
     if (pv && pv.alive && ui.aimLine) {
-      // aim cone: as wide as the gun's current spread, so you can see spraying open it up
-      const a = ui.aimLine, dx = Math.cos(a.ang), dy = Math.sin(a.ang), len = raycast(pv.x, pv.y, dx, dy, a.len);
-      const sp = Math.max(.012, a.spread || 0);
-      c.save(); c.translate(pv.x, pv.y); c.rotate(a.ang);
-      c.globalAlpha = a.firing ? .2 : .13; c.fillStyle = '#fff';
-      c.beginPath(); c.moveTo(26, 0); c.lineTo(len, -Math.tan(sp) * len); c.lineTo(len, Math.tan(sp) * len); c.closePath(); c.fill();
-      c.globalAlpha = a.firing ? .45 : .3; c.fillRect(26, -1.5, Math.max(0, len - 26), 3);
+      // aim cone: as wide as the gun's current spread, so you can see spraying open it up. It starts at the gun's
+      // muzzle; in iso the gun is held up in the billboard, so the cone is drawn on a plane lifted to the muzzle's height
+      const a = ui.aimLine, dx = Math.cos(a.ang), dy = Math.sin(a.ang), o = this.aimOrigin(pv, a.ang), sp = Math.max(.012, a.spread || 0);
+      const len = Math.max(0, raycast(pv.x, pv.y, dx, dy, a.len) - Math.hypot(o.x - pv.x, o.y - pv.y));
+      const col = this.aimColor === 'team' ? TEAM[pv.team].light : this.aimColor || '#fff';
+      if (o.z) this.worldXf(c, o.z);
+      c.save(); c.translate(o.x, o.y); c.rotate(a.ang);
+      c.globalAlpha = a.firing ? .2 : .13; c.fillStyle = col;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(len, -Math.tan(sp) * len); c.lineTo(len, Math.tan(sp) * len); c.closePath(); c.fill();
+      c.globalAlpha = a.firing ? .45 : .3; c.fillRect(0, -1.5, len, 3);
       c.restore(); c.globalAlpha = 1;
+      if (o.z) this.worldXf(c);
     }
     if (pv && pv.alive && ui.nadeAim) {
       // run the grenade's real flight (game.js stepNade: the arc over crates, bounces off walls, the fuse) so the

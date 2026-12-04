@@ -1,5 +1,6 @@
 // Flash Attack — shop and collection screens (demo store: coins only, no real money)
 import { CATALOG, CATS, RARITY, INV, byId, owns, buy, equip, unequipGun, isEquipped, lookOf, featured, msToNextDay, addCoins } from './cosmetics.js';
+import { PX } from './px.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -30,6 +31,13 @@ export function initStore({ R, sfx, unlock, onChange }) {
   function fxIcon(canvas, key) {
     const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
+    // the PixelLab kill effect's showiest frame, cropped to what it draws: [frame, x0, y0, x1, y1]
+    const PEAK = { confetti: [6, 28, 18, 132, 62], stars: [2, 26, 49, 78, 101], hearts: [2, 26, 50, 78, 101], pixels: [2, 26, 50, 78, 101], lightning: [7, 20, 3, 168, 224], coins: [4, 42, 27, 110, 98], frost: [3, 12, 44, 98, 130], nova: [3, 8, 3, 107, 103], ghost: [2, 26, 48, 78, 101], skull: [2, 26, 49, 78, 101], vortex: [3, 9, 16, 117, 107], fireworks: [9, 5, 4, 141, 112] };
+    const st = PEAK[key] && PX.pack && PX.pack.fx && PX.pack.fx['kill_' + key], img = st && PX.img[st.file];
+    if (img && img.complete) {
+      const [f, x0, y0, x1, y1] = PEAK[key], bw = x1 - x0, bh = y1 - y0, z = Math.min(w * .9 / bw, h * .9 / bh);
+      c.imageSmoothingEnabled = false; c.drawImage(img, f * st.w + x0, y0, bw, bh, (w - bw * z) / 2, (h - bh * z) / 2, bw * z, bh * z); return;
+    }
     const cols = ['#ff4d6a', '#ffd23f', '#5cf08a', '#3aa8ff', '#b388ff', '#ff9d2e'];
     let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
     const cx = w / 2, cy = h / 2, R0 = w * .36;

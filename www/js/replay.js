@@ -113,6 +113,7 @@ export class Recorder {
       t: r100(g.time), ph: PHASES.indexOf(g.phase), r: g.round, ot: g.ot || 0, tm: r10(g.timer), s: [g.score[0], g.score[1]], at: g.atkTeam, e, eq: g.ents.map(equipValue),
       b: [BOMB.indexOf(b.state), r1(b.x), r1(b.y), r10(b.t || 0), this.idx(b.carrier), b.site || ''],
       bl: g.bullets.flatMap(x => [r1(x.x), r1(x.y), r100(Math.atan2(x.vy, x.vx)), x.team, WEPS.indexOf(x.wid)]),
+      bo: g.bullets.flatMap(x => [this.idx(x.owner), r1(x.sx != null ? x.sx : x.x), r1(x.sy != null ? x.sy : x.y)]), // who fired each bullet, from where (a separate list so older replays still read)
       n: g.nades.flatMap(x => [NADES.indexOf(x.type), r1(x.x), r1(x.y)]),
       nz: g.nades.map(x => r1(x.z || 0)), // grenade heights (a separate list so older replays still read)
       f: fires,
@@ -284,7 +285,8 @@ export class ReplayPlayer {
     const ahead = this.t - f0.t / 100;
     v.bullets = []; for (let j = 0; j < f0.bl.length; j += 5) {
       const ang = f0.bl[j + 2] / 100, w = WEAPONS[WEPS[f0.bl[j + 4]]] || WEAPONS.pip, sp = w.speed;
-      v.bullets.push({ x: f0.bl[j] + Math.cos(ang) * sp * ahead, y: f0.bl[j + 1] + Math.sin(ang) * sp * ahead, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, team: f0.bl[j + 3], wid: WEPS[f0.bl[j + 4]] });
+      v.bullets.push({ x: f0.bl[j] + Math.cos(ang) * sp * ahead, y: f0.bl[j + 1] + Math.sin(ang) * sp * ahead, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, team: f0.bl[j + 3], wid: WEPS[f0.bl[j + 4]] }); const bo = f0.bo, k = j / 5 * 3;
+      if (bo && v.ents[bo[k]]) Object.assign(v.bullets[v.bullets.length - 1], { owner: v.ents[bo[k]], sx: bo[k + 1], sy: bo[k + 2] });
     }
     v.nades = []; for (let j = 0; j < f0.n.length; j += 3) v.nades.push({ type: NADES[f0.n[j]], x: f0.n[j + 1], y: f0.n[j + 2], z: f0.nz ? f0.nz[j / 3] || 0 : 0, spin: this.t * 8 });
     v.fires = []; for (let j = 0; j < f0.f.length; j += 2) { const F0 = h.fires[f0.f[j]]; if (F0) v.fires.push({ x: F0.x, y: F0.y, max: F0.max, seed: F0.seed / 10, t: f0.f[j + 1] / 10 - a * span, list: F0.cells.map(([x, y]) => ({ x, y })) }); }

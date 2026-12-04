@@ -624,6 +624,8 @@ $('b-mute').addEventListener('click', () => { S.sfx = !S.sfx; saveSettings(); se
 
 // ---------- settings ----------
 const SIZE_NAMES = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' };
+// aim line / cone colours (team = your side's colour)
+const AIM_COLS = { white: '#ffffff', team: 'team', cyan: '#5ce8ff', green: '#5cf08a', yellow: '#ffd23f', orange: '#ff9d2e', pink: '#ff6bd6', red: '#ff4d6a' };
 function applySettings() {
   setSfxVolume(S.sfxVol / 100); setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4;
   setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake; R.setPixel(true); R.iso = S.iso !== false; setAnnouncer(S.announcer !== false);
@@ -631,12 +633,17 @@ function applySettings() {
   for (const b of document.querySelectorAll('.tog')) { const on = !!S[b.dataset.key]; b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
   const mmss = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   for (const b of document.querySelectorAll('.cyc[data-key]')) b.querySelector('b').textContent = b.dataset.key === 'fps' ? `${S.fps} FPS` : b.dataset.key === 'roundTime' ? mmss(S.roundTime || 120) : SIZE_NAMES[S[b.dataset.key]] || 'MEDIUM';
+  const ac = AIM_COLS[S.aimColor] ? S.aimColor : 'white'; R.aimColor = AIM_COLS[ac];
+  $('opt-aimcol').querySelector('b').innerHTML = `<i style="display:inline-block;width:.9em;height:.9em;border-radius:3px;vertical-align:-.1em;margin-right:6px;background:${ac === 'team' ? 'linear-gradient(90deg,#3aa8ff 50%,#ff4d6a 50%)' : AIM_COLS[ac]}"></i>${ac.toUpperCase()}`;
   for (const r of document.querySelectorAll('.slide input')) { r.value = S[r.dataset.key]; r.nextElementSibling.textContent = S[r.dataset.key] ? S[r.dataset.key] + '%' : 'OFF'; }
   resize();
 }
 for (const b of document.querySelectorAll('.cyc[data-key]')) b.addEventListener('click', () => {
   unlock(); const o = b.dataset.opts ? b.dataset.opts.split(',').map(Number) : ['s', 'm', 'l'];
   S[b.dataset.key] = o[(o.indexOf(S[b.dataset.key]) + 1) % o.length]; saveSettings(); applySettings(); sfx.click();
+});
+$('opt-aimcol').addEventListener('click', () => {
+  unlock(); const o = Object.keys(AIM_COLS); S.aimColor = o[(o.indexOf(S.aimColor) + 1) % o.length]; saveSettings(); applySettings(); sfx.click();
 });
 for (const r of document.querySelectorAll('.slide input')) r.addEventListener('input', () => {
   unlock(); S[r.dataset.key] = +r.value; saveSettings(); applySettings();
