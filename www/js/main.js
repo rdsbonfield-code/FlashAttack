@@ -45,6 +45,7 @@ if (location.hostname === 'localhost') window.__fa = { get game() { return game;
 let game = null, viewer = null, buyOpen = false, sideSwapped = false, tickAcc = 0, carry = null;
 const TICK = 1 / 60;
 const ui = { viewer: null, sticks: [input.move, input.aim], fire: input.aim, safeTop: 0, safeLeft: 0, safeRight: 0, safeBottom: 0, fireHome: null, aimLine: null, nadeAim: null, nadeStick: null, touch: false };
+input.toWorldDir = (x, y) => R.dirToWorld(x, y); input.toWorldDist = (x, y) => R.distToWorld(x, y);
 input.bindNade($('b-flash'), 'flash');
 input.bindNade($('b-frag'), 'frag');
 input.bindNade($('b-molly'), 'molly');
@@ -216,7 +217,7 @@ function onEvent(type, d) {
       if (dist > 1100) break;
       let loud = Math.pow(1 - dist / 1100, 1.4);
       if (e === viewer) loud *= .4; else if (viewer && e.team === viewer.team) loud *= .6;
-      sfx.step(loud, dx / 700, g.map.theme.surface || SURFACE_OF[g.map.id] || 'sand', d.foot);
+      sfx.step(loud, (R.iso ? (dx - (e.y - v.y)) * .75 : dx) / 700, g.map.theme.surface || SURFACE_OF[g.map.id] || 'sand', d.foot);
       break;
     }
     case 'flash': {
@@ -591,7 +592,7 @@ for (const b of $('rv-modes').children) b.addEventListener('click', () => { if (
   canvas.addEventListener('pointerdown', e => { if (!replayer || replayer.camMode !== 'free') return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); } });
   canvas.addEventListener('pointermove', e => {
     const p = pts.get(e.pointerId); if (!p || !replayer) return;
-    if (pts.size === 1) { replayer.free.pan(e.clientX - p.x, e.clientY - p.y, R.scale); moved += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y); }
+    if (pts.size === 1) { const [ax, ay] = R.toWorld(p.x, p.y), [bx, by] = R.toWorld(e.clientX, e.clientY); replayer.free.pan((bx - ax) * R.scale, (by - ay) * R.scale, R.scale); moved += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y); }
     p.x = e.clientX; p.y = e.clientY;
     if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0) replayer.free.zoomBy(d / pinch0); pinch0 = d; moved += 10; }
   });
@@ -599,7 +600,7 @@ for (const b of $('rv-modes').children) b.addEventListener('click', () => { if (
     if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0;
     if (replayer && replayer.camMode === 'free' && moved < 8 && !pts.size) {
       // tap: follow whoever is under your finger
-      const wx = R.cam.x + (e.clientX - R.W / 2) / R.scale, wy = R.cam.y + (e.clientY - R.H / 2) / R.scale;
+      const [wx, wy] = R.toWorld(e.clientX, e.clientY);
       const hit = replayer.view.ents.find(o => o.alive && Math.hypot(o.x - wx, o.y - wy) < 40);
       if (hit) { replayer.follow = replayer.view.ents.indexOf(hit); replayer.setMode('player'); syncReplayUI(); }
     }
@@ -624,7 +625,7 @@ $('b-mute').addEventListener('click', () => { S.sfx = !S.sfx; saveSettings(); se
 const SIZE_NAMES = { s: 'SMALL', m: 'MEDIUM', l: 'LARGE' };
 function applySettings() {
   setSfxVolume(S.sfxVol / 100); setMuted(!S.sfx); $('b-mute').style.opacity = S.sfx ? 1 : .4;
-  setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake; R.setPixel(true); setAnnouncer(S.announcer !== false);
+  setMusicVolume(S.musicVol / 100); R.shakeOn = S.shake; R.setPixel(true); R.iso = S.iso !== false; setAnnouncer(S.announcer !== false);
   input.aimAssist = S.aimAssist; input.leftHanded = S.leftHanded;
   for (const b of document.querySelectorAll('.tog')) { const on = !!S[b.dataset.key]; b.classList.toggle('off', !on); b.querySelector('b').textContent = on ? 'ON' : 'OFF'; }
   const mmss = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
@@ -1234,7 +1235,7 @@ function frame(now) {
       if (!e.alive || e.team === p.team || (R.vis.get(e.id) || 0) < .5) continue;
       const d = Math.hypot(e.x - p.x, e.y - p.y); if (d < nd) { nd = d; near = Math.atan2(e.y - p.y, e.x - p.x); }
     }
-    const scr = { x: R.W / 2 + (p.x - R.cam.x) * R.scale, y: R.H / 2 + (p.y - R.cam.y) * R.scale, scale: R.scale };
+    const [scx, scy] = R.toScreen(p.x, p.y, R.iso ? 34 : 0), scr = { x: scx, y: scy, scale: R.scale }; // the gun's height: you aim at bodies, not the floor behind them
     const c = input.frame(p, scr, dt, near);
     if (buyOpen) { c.fire = false; c.tap = false; c.throw = null; }
     // Longshot: hold fire to scope (the camera eases out, nothing fires), let go to take the shot along the aim

@@ -65,16 +65,18 @@ New players: tap **TRAINING** on the menu for a 9-step practice session on an em
 
 ## Graphics
 
+The game is drawn with an **isometric camera** (Settings → ISOMETRIC VIEW switches back to the flat top-down camera).
+Only the drawing and the controls change: movement, line of sight, fog of war, bullets, grenades and bots all run on
+the same flat map either way. Walls, crates, planks and doors are raised blocks; characters, flames, smoke and effects
+stand upright; walls in front of you fade so you never lose sight of yourself; up on the stick / W is always up the
+screen.
+
 Two looks, switched with **Settings → PIXEL ART**:
 - **Pixel** (default): art generated with [PixelLab](https://pixellab.ai). Each map has two wang tilesets (floor/wall and
   floor/water or lava) drawn on a dual grid, so wall and water edges join up on their own. Troopers are 8-direction
   animated sprites (idle, walk, crouch while planting or defusing); the gun is a separate sprite turned to the exact
   aim and tinted by your gun skin. Crates, planks, doors, vents, grenades and the charge are sprites too.
 - **Classic**: the original drawn-in-code cartoon look.
-
-**Isometric test level** (experiment): ISO TEST on the menu, or `www/iso.html?map=ruins`. It plays a real map with the pixel
-art through an isometric camera against 4 hunting bots; V flips to a top-down camera on the same level for comparison,
-H changes the wall height, F turns wall fading off.
 
 `tools/pack_px.py <pixellab output>` rebuilds `www/assets/px` (atlases plus `pack.json`) from PixelLab downloads.
 
