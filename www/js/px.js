@@ -233,6 +233,12 @@ export function skinFrame(sk, part, team, ang, anim, f) {
   const col = Math.floor(f) % m.n, row = m.row + dir, rec = skinFiles.get(p.file);
   return { skin: true, real: !!p.mask, n: m.n, file: p.file, img, gun: part === 'base' ? null : rec.gun, head: headAt(p.file, p.size, col, row), s: p.size, sx: col * p.size, sy: row * p.size, dir };
 }
+// is a skin's art for this weapon loaded (menus redraw until it is)
+export function skinReady(sk, part, team = 0) {
+  const s = PX.pack && PX.pack.skins && PX.pack.skins[sk], p = s && (s.parts[part] || s.parts.lancer); if (!p) return true;
+  const rec = skinFiles.get(p.file); if (!rec) { skinAtlas(p.file, team, p.mask); return false; }
+  return !!rec.failed || (!!rec.img && (!rec.needMask || !!rec.maskImg));
+}
 // start loading a skin's art ahead of time (the match's characters, the menu preview)
 export function warmSkin(sk, parts, teams = [0, 1]) {
   const s = PX.pack && PX.pack.skins && PX.pack.skins[sk]; if (!s) return;

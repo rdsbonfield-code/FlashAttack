@@ -1307,7 +1307,7 @@ function frame(now) {
       if (!replayer && ![...document.querySelectorAll('.screen')].some(s => s.id !== 'rotate' && !s.classList.contains('hidden'))) $('menu').classList.remove('hidden');
       if (!$('menu').classList.contains('hidden')) renderLive();
     }
-    if (!replayer && !$('menu').classList.contains('hidden')) { heroAng += dt * .9; R.preview($('home-hero'), lookOf(), 0, heroAng); } // your trooper slowly turns on the home screen
+    if (!replayer && !$('menu').classList.contains('hidden')) { heroAng += dt * .5; R.preview($('home-hero'), lookOf(), 0, Math.PI / 2 - Math.cos(heroAng) * Math.PI / 4); } // your character sways between facing bottom-right and bottom-left
   }
   requestAnimationFrame(frame);
 }
