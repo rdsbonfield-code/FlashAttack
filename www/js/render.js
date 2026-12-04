@@ -34,6 +34,17 @@ const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumpe
 function rr(c, x, y, w, h, r) {
   c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
 }
+// PixelLab duct art (deco 'all'): a side panel (two sections wide, one used per tile) and the grated top, whose gaps
+// are see-through. along: the duct runs east-west (rails top and bottom); otherwise the grate is turned.
+function ductSide(k, x, y, w, h) {
+  const d = deco('all', 'duct_side'); if (!d) return false;
+  k.imageSmoothingEnabled = false; k.drawImage(d.img, d.x, d.y, d.w / 2, d.h, x, y, w, h); return true;
+}
+function ductGrate(k, x, y, w, h, along) {
+  const d = deco('all', 'duct_grate'); if (!d) return false;
+  k.save(); k.imageSmoothingEnabled = false; k.translate(x + w / 2, y + h / 2); if (!along) k.rotate(Math.PI / 2);
+  const W = along ? w : h, H = along ? h : w; k.drawImage(d.img, d.x, d.y, d.w, d.h, -W / 2, -H / 2, W, H); k.restore(); return true;
+}
 function seeded(s) { return () => (s = (s * 16807 + 11) % 2147483647) / 2147483647; }
 
 export class Renderer {
@@ -127,10 +138,12 @@ export class Renderer {
     // sheet-metal duct sides (plain, and with the open mouth) and its see-through grated top
     const steel = (mouth) => { const [t, k] = mk(TILE, DUCT_H);
       k.fillStyle = '#8a94a8'; k.fillRect(0, 0, TILE, DUCT_H); k.fillStyle = '#c3cbdb'; k.fillRect(0, 0, TILE, 2); k.fillStyle = 'rgba(0,0,0,.25)'; k.fillRect(0, DUCT_H - 10, TILE, 10);
+      if (this.pxOn && ductSide(k, 0, 0, TILE, DUCT_H)) { if (mouth) { k.fillStyle = '#0d0c14'; k.fillRect(10, 6, TILE - 20, DUCT_H - 6); } return t; }
       if (mouth) { k.fillStyle = '#0d0c14'; k.fillRect(10, 6, TILE - 20, DUCT_H - 6); }
       else { k.fillStyle = '#4a5262'; for (let i = 6; i < TILE; i += 16) k.fillRect(i, 6, 2, DUCT_H - 14); }
       return t; };
     const grate = (along) => { const [t, k] = mk(TILE, TILE);
+      if (this.pxOn && ductGrate(k, 0, 0, TILE, TILE, along)) return t;
       for (let i = 4; i < TILE; i += 9) { k.fillStyle = 'rgba(150,160,182,.82)'; along ? k.fillRect(i, 10, 4, TILE - 20) : k.fillRect(10, i, TILE - 20, 4); }
       k.fillStyle = '#8a94a8'; if (along) { k.fillRect(0, 0, TILE, 10); k.fillRect(0, TILE - 10, TILE, 10); } else { k.fillRect(0, 0, 10, TILE); k.fillRect(TILE - 10, 0, 10, TILE); }
       return t; };
@@ -541,6 +554,11 @@ export class Renderer {
     const steel = '#8a94a8', hi = '#c3cbdb', lo = '#4a5262', R = 10, top = py - H;
     // the near side (a horizontal duct's south side; a vertical one's open south end)
     const face = (fx, fw, mouth) => {
+      if (this.pxOn && ductSide(c, fx, py + TILE - H, fw, H)) {
+        c.fillStyle = 'rgba(0,0,0,.2)'; c.fillRect(fx, py + TILE - 8, fw, 8);
+        if (mouth) { c.fillStyle = '#0d0c14'; c.fillRect(fx + R, py + TILE - H + 6, fw - R * 2, H - 6); }
+        return;
+      }
       c.fillStyle = steel; c.fillRect(fx, py + TILE - H, fw, H);
       c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(fx, py + TILE - 10, fw, 10);
       c.fillStyle = hi; c.fillRect(fx, py + TILE - H, fw, 2);
@@ -549,12 +567,13 @@ export class Renderer {
     };
     if (along) face(px, TILE, false); else if (!V(0, 1)) face(px, TILE, true);
     // the grated top, with solid rails along its sides
-    for (let i = 4; i < TILE; i += 9) {
+    if (this.pxOn && ductGrate(c, px, top, TILE, TILE, along)) { /* PixelLab grate: rails included */ }
+    else for (let i = 4; i < TILE; i += 9) {
       c.fillStyle = 'rgba(150,160,182,.82)'; along ? c.fillRect(px + i, top + R, 4, TILE - R * 2) : c.fillRect(px + R, top + i, TILE - R * 2, 4);
       c.fillStyle = 'rgba(30,34,46,.7)'; along ? c.fillRect(px + i + 3, top + R, 1, TILE - R * 2) : c.fillRect(px + R, top + i + 3, TILE - R * 2, 1);
     }
     const rail = (rx, ry, rw, rh) => { c.fillStyle = steel; c.fillRect(rx, ry, rw, rh); c.fillStyle = hi; c.fillRect(rx, ry, along ? rw : 2, along ? 2 : rh); c.fillStyle = lo; along ? c.fillRect(rx, ry + rh - 2, rw, 2) : c.fillRect(rx + rw - 2, ry, 2, rh); };
-    if (along) { rail(px, top, TILE, R); rail(px, top + TILE - R, TILE, R); } else { rail(px, top, R, TILE); rail(px + TILE - R, top, R, TILE); }
+    if (!(this.pxOn && deco('all', 'duct_grate'))) { if (along) { rail(px, top, TILE, R); rail(px, top + TILE - R, TILE, R); } else { rail(px, top, R, TILE); rail(px + TILE - R, top, R, TILE); } }
     // flanges where the duct sections join and at the open ends
     c.fillStyle = lo;
     if (along) { c.fillRect(px, top, 3, TILE); if (!V(-1, 0)) { c.fillStyle = steel; c.fillRect(px, top - 3, 7, TILE + H + 3); c.fillStyle = hi; c.fillRect(px, top - 3, 2, TILE + H + 3); } if (!V(1, 0)) { c.fillStyle = steel; c.fillRect(px + TILE - 7, top - 3, 7, TILE + H + 3); c.fillStyle = lo; c.fillRect(px + TILE - 2, top - 3, 2, TILE + H + 3); } }
@@ -566,8 +585,12 @@ export class Renderer {
   }
   // a one-way drop as a short flight of stone steps going down the way you can cross, with a faint arrow
   stairs(c, x, y, north) {
-    const px = x * TILE, py = y * TILE, N = 4, h = TILE / N;
-    for (let i = 0; i < N; i++) {
+    const px = x * TILE, py = y * TILE, N = 4, h = TILE / N, art = this.pxOn && deco(currentMap.id, 'stairs');
+    if (art) {
+      // the PixelLab flight goes down towards the bottom of the picture: flipped for a drop to the north
+      c.save(); c.imageSmoothingEnabled = false; c.translate(px, py + (north ? TILE : 0)); c.scale(1, north ? -1 : 1);
+      c.drawImage(art.img, art.x, art.y, art.w, art.h, 0, 0, TILE, TILE); c.restore();
+    } else for (let i = 0; i < N; i++) {
       const k = north ? N - 1 - i : i, sy = py + i * h;   // k = how far down this step is
       c.fillStyle = `rgba(20,10,35,${.06 + k * .11})`; c.fillRect(px, sy, TILE, h);
       // tread edge (lit) and riser (shadow), the riser on the low side of each step
@@ -681,7 +704,17 @@ export class Renderer {
     for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x0 + w, y0, -1, 1], [x0, y0 + h, 1, -1], [x0 + w, y0 + h, -1, -1]]) { c.beginPath(); c.moveTo(cx + sx * L, cy); c.lineTo(cx, cy); c.lineTo(cx, cy + sy * L); c.stroke(); }
     // the letter painted on the ground in chunky pixels (5x7 glyph), with a darker drop under it
     const G = { A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'] }[s.id];
-    if (G) {
+    const LT = this.pxOn && deco('all', 'letter_' + s.id);
+    if (LT) {
+      // the PixelLab stencil letter, painted in the site colour, with a darker drop under it
+      const u = Math.max(10, Math.min(18, Math.floor(h * .5 / 7))), lh = 7 * u, lw = lh * LT.w / LT.h, gx = s.cx - lw / 2, gy = s.cy - lh / 2;
+      const key = s.id + th.site; this.letterTint = this.letterTint || new Map();
+      let t = this.letterTint.get(key);
+      if (!t) { t = document.createElement('canvas'); t.width = LT.w; t.height = LT.h; const k = t.getContext('2d'); k.drawImage(LT.img, LT.x, LT.y, LT.w, LT.h, 0, 0, LT.w, LT.h); k.globalCompositeOperation = 'multiply'; k.fillStyle = th.site; k.fillRect(0, 0, LT.w, LT.h); k.globalCompositeOperation = 'destination-in'; k.drawImage(LT.img, LT.x, LT.y, LT.w, LT.h, 0, 0, LT.w, LT.h); this.letterTint.set(key, t); }
+      c.imageSmoothingEnabled = false;
+      c.globalAlpha = .22; c.filter = 'brightness(0)'; c.drawImage(t, gx + 4, gy + 4, lw, lh); c.filter = 'none';
+      c.globalAlpha = .6; c.drawImage(t, gx, gy, lw, lh);
+    } else if (G) {
       const u = Math.max(10, Math.min(18, Math.floor(h * .5 / 7))), gx = s.cx - 2.5 * u, gy = s.cy - 3.5 * u;
       for (const [off, col, al] of [[4, '#1a1333', .22], [0, th.site, .55]]) {
         c.globalAlpha = al; c.fillStyle = col;
