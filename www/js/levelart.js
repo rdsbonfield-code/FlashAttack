@@ -193,6 +193,14 @@ export function faceDetail(k, st, x, y0, y1, tx, plan, r, door) {
     if (st.awning) awning(k, st, dx - 8, dy - 10, dw + 16);
     return;
   }
+  const dSign = tx === plan.sign && deco(map, 'sign');
+  if (dSign) {
+    // the map's PixelLab sign (a jug, a beer mug, an anchor, a hazard plate, a carved tablet), high on the face
+    const sx = cx - dSign.w * P / 2, sy = y0 + 10;
+    px(k, sx + 2, sy + dSign.h * P, (dSign.w * P - 4) / P, 1, 'rgba(0,0,0,.3)');
+    spr(k, dSign, sx, sy);
+    return;
+  }
   if (tx === plan.sign && st.sign) {
     const sw = 52, sx = cx - sw / 2, sy = y0 + 16; px(k, sx - 2, sy - 2, sw / P + 2, 11, 'rgba(0,0,0,.35)'); px(k, sx, sy, sw / P, 9, st.sign); px(k, sx, sy, sw / P, 1, 'rgba(255,255,255,.35)');
     for (let j = 0; j < 6; j++) px(k, sx + 5 + j * 8, sy + 6, 2, 3, '#f3e4c4');
@@ -222,9 +230,16 @@ export function faceDetail(k, st, x, y0, y1, tx, plan, r, door) {
     const pxx = x + 10 + ((r() * 40) | 0); px(k, pxx, y0, 3, F / P, '#5d6475'); px(k, pxx, y0, 1, F / P, '#9aa2b4');
     for (let yy = y0 + 14; yy < y1 - 8; yy += 26) px(k, pxx - 2, yy, 5, 2, '#3b404d');
   } else if (r() < .3) {
-    // a vent / AC box on the wall
+    // a PixelLab AC unit or louvre vent on the wall (not on the temple ruins), with a drip stain under the AC
+    const ac = r() < .6, d = !st.arch && deco('all', ac ? 'ac_unit' : 'wall_vent');
+    if (d) {
+      const vx = cx - d.w * P / 2 + (ac ? ((r() * 9) | 0) - 4 : 0), vy = y0 + (ac ? 22 : 16);
+      if (ac) px(k, vx + d.w * P / 2, vy + d.h * P, 1, 6, 'rgba(0,0,0,.18)');
+      spr(k, d, vx, vy);
+    } else if (!st.arch) {
     const vx = cx - 16, vy = y0 + 20; px(k, vx, vy, 16, 13, '#8d93a0'); px(k, vx, vy, 16, 1, '#c4c9d4');
     for (let j = 0; j < 4; j++) px(k, vx + 4, vy + 5 + j * 5, 12, 1, '#4b505c');
+    }
   }
   // cracks and grime low on the wall
   if (r() < .35) { const gx = x + 6 + r() * 44, gy = y1 - 20 - r() * 20; for (let j = 0; j < 4; j++) px(k, gx + j * 2, gy + ((j * 7) % 3) * 2, 1, 1, 'rgba(0,0,0,.35)'); }
