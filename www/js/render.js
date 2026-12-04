@@ -4,6 +4,8 @@ import { planLabel } from './strategy.js';
 import { PERSONAS } from './bots.js';
 import { MODES, ARMS } from './modes.js';
 import { MW, MH, currentMap, tileAt, raycast, los, SITES, siteAt, rand, newNade, stepNade, unstickNade } from './game.js';
+import { analyze, tileTex, texColor, STYLE, K_WILD, K_ROOF, K_WALL, K_PILLAR, containerLayout, containerTile, hedgeFace, lavaCrack, house, facadeTile, wallCap, fence, faceDetail, facePlan, faceTop, snowCap, hazard, parapet, deco, decoNames, drawDeco, hash } from './levelart.js';
+import { paintHalf } from './px.js';
 import { PX, loadPx, item, itemSize, gunCanvas, fxSprite, fxFrames, trooperFrame, paintTiles, hasAnim, animLen, wallTex, armedFrame, muzzleOf, skinFrame, hasSkin } from './px.js';
 
 const INK = '#1a1333';
@@ -15,7 +17,13 @@ const FONT = '"Titan One","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-
 const GRAD_WRAPS = new Set(['gold', 'rainbow', 'aurora', 'master', 'chrome', 'sunset']);
 const WALL_H = 18;   // classic look: how far a wall top is lifted   // how far a block's top is lifted above its tile (= how much it hides behind it)
 const WALL_LIFT = 44;  // pixel mode: how far a wall top is lifted (= how much it hides of whoever stands just behind)
+const DUCT_H = 40;  // pixel mode: how tall a vent duct stands
 const WALL_FACE = 96; // pixel mode: the wall's front face height; the extra over WALL_H comes out of the wall's own tile, so it looks taller without hiding more
+// isometric camera: one world unit along x / y moves ISO_K px across and ISO_K / 2 px down (2:1 diamonds); heights
+// rise ISO_Z px per unit. Characters and effects stay upright (billboards), drawn ISO_SPR as big as top-down.
+const ISO_K = .75, ISO_Z = ISO_K * 1.15, ISO_SPR = .85, ISO_GUN = 34;
+const ISO_H = { '#': 94, c: 46, p: 40, d: 44 }; // block heights: walls, crates, planks, closed doors
+const UPRIGHT = new Set(['square', 'star', 'heart', 'sprite', 'coin', 'flake', 'ghost', 'skull', 'muzzle']); // particles drawn standing up in iso
 const KICK = w => w === 'hammer' || w === 'thumper' || w === 'longshot' ? 6 : w === 'pip' || w === 'whisper' ? 2.5 : 3.5;
 const GUN_TINT = { pip: '#ff9d2e', whisper: '#2fc4b2', buzzer: '#ffd23f', thumper: '#c07a3a', triad: '#9b5de5', lancer: '#3aa8ff', hammer: '#ff7a1a', longshot: '#5cf08a' };
 
@@ -30,6 +38,7 @@ export class Renderer {
     this.fog = document.createElement('canvas'); this.fc = this.fog.getContext('2d');
     this.fx = []; this.decals = []; this.marks = []; this.arcs = []; this.zoom = 1; this.shakeOn = true; this.mvp = null; this.shake = 0; this.cam = { x: MW * TILE / 2, y: MH * TILE / 2 };
     this.vis = new Map(); this.thr = new WeakMap(); this.bodies = []; this.lastArmed = new WeakMap(); this.lastShot = new WeakMap(); this.banner = null; this.hurtT = 0; this.whiteT = 0; this.t = 0;
+    this.iso = true; this.vw = { cx: 0, cy: 0, sx: 0, sy: 0 };
     this.resize(); this.loadMap();
     this.pxWanted = true; this.pxOn = false;
     loadPx().then(ok => { if (ok) this.setPixel(this.pxWanted); });
@@ -48,6 +57,176 @@ export class Renderer {
     this.u = Math.max(.7, Math.min(this.W / 820, this.H / 400, 1.7));
   }
 
+  // ---------- the camera: top-down or isometric ----------
+  // world (x, y, height z) -> screen (CSS px) for this frame's camera
+  toScreen(x, y, z = 0) {
+    const s = this.scale, v = this.vw, dx = x - v.cx, dy = y - v.cy;
+    if (this.iso) return [this.W / 2 + v.sx + (dx - dy) * ISO_K * s, this.H / 2 + v.sy + (dx + dy) * ISO_K * .5 * s - z * ISO_Z * s];
+    return [this.W / 2 + v.sx + dx * s, this.H / 2 + v.sy + dy * s - z * .55 * s];
+  }
+  // screen (CSS px) -> the world point on the plane at height z
+  toWorld(X, Y, z = 0) {
+    const s = this.scale, v = this.vw, u = X - this.W / 2 - v.sx, w = Y - this.H / 2 - v.sy + z * (this.iso ? ISO_Z : .55) * s;
+    if (!this.iso) return [v.cx + u / s, v.cy + w / s];
+    const a = u / (ISO_K * s), b = w / (ISO_K * .5 * s); return [v.cx + (a + b) / 2, v.cy + (b - a) / 2];
+  }
+  // a direction on screen (stick, keys, mouse offset) -> the world direction that looks the same, same length
+  dirToWorld(sx, sy) {
+    if (!this.iso) return [sx, sy];
+    const m = Math.hypot(sx, sy); if (!m) return [0, 0];
+    const x = sx + 2 * sy, y = 2 * sy - sx, l = Math.hypot(x, y); return [x / l * m, y / l * m];
+  }
+  // a screen offset -> the world distance it covers on the ground
+  distToWorld(sx, sy) { const [ax, ay] = this.toWorld(0, 0), [bx, by] = this.toWorld(sx, sy); return Math.hypot(bx - ax, by - ay); }
+  // a world direction as an angle on screen (HUD arrows, muzzle flashes)
+  scrAng(a) { return this.iso ? Math.atan2((Math.cos(a) + Math.sin(a)) * .5, Math.cos(a) - Math.sin(a)) : a; }
+  // the 8-direction sprite for a world facing: the iso camera looks down the world's diagonal
+  sprAng(a) { return this.iso ? a + Math.PI / 4 : a; }
+  // draw world coordinates flat on the ground (or on a plane lifted to height z)
+  worldXf(c, z = 0) {
+    const s = this.scale, d = this.dpr, [X, Y] = this.toScreen(0, 0, z);
+    if (this.iso) c.setTransform(d * ISO_K * s, d * ISO_K * .5 * s, -d * ISO_K * s, d * ISO_K * .5 * s, d * X, d * Y);
+    else c.setTransform(d * s, 0, 0, d * s, d * X, d * Y);
+  }
+  // draw upright, unskewed art: world-space point (ax, ay) lands on the ground spot (x, y) lifted by z, scaled by k
+  billboard(c, x, y, z = 0, ax = x, ay = y, k = 1) {
+    const [X, Y] = this.toScreen(x, y, z), m = this.scale * k, d = this.dpr;
+    c.setTransform(d * m, 0, 0, d * m, d * (X - ax * m), d * (Y - ay * m));
+  }
+  // one side of a block: an image stretched over the plane through three world points (its top-left, top-right, bottom-left)
+  face(img, p0, p1, p2) {
+    const [src, sx, sy, w, h] = Array.isArray(img) ? img : [img, 0, 0, img.width, img.height];
+    const c = this.c, d = this.dpr, [ax, ay] = this.toScreen(...p0), [bx, by] = this.toScreen(...p1), [qx, qy] = this.toScreen(...p2);
+    c.setTransform(d * (bx - ax) / w, d * (by - ay) / w, d * (qx - ax) / h, d * (qy - ay) / h, d * ax, d * ay);
+    c.drawImage(src, sx, sy, w, h, -.35 * w / 32, -.35 * h / 32, w * (1 + .7 / 32), h * (1 + .7 / 32)); // a hair of overlap hides seams between sides
+  }
+  // the textures for iso blocks (each side shaded) and the list of blocks that can ever be seen
+  buildIso() {
+    const th = currentMap.theme, mk = (w, h) => { const t = document.createElement('canvas'); t.width = w; t.height = h; const k = t.getContext('2d'); k.imageSmoothingEnabled = false; return [t, k]; };
+    const shade = (src, wash, washA, dark) => {
+      const [t, k] = mk(src.w, src.h);
+      if (src.img) k.drawImage(src.img, src.x, src.y, src.w, src.h, 0, 0, src.w, src.h); else { k.fillStyle = src.col; k.fillRect(0, 0, src.w, src.h); }
+      k.globalCompositeOperation = 'source-atop';
+      if (wash) { k.globalAlpha = washA; k.fillStyle = wash; k.fillRect(0, 0, src.w, src.h); k.globalAlpha = 1; }
+      if (dark) { k.fillStyle = `rgba(20,8,40,${dark})`; k.fillRect(0, 0, src.w, src.h); }
+      return t;
+    };
+    const set = (src, wash, washA = .3) => ({ top: shade(src, wash, washA * .8, 0), s: shade(src, wash, washA, .3), e: shade(src, wash, washA, .5) });
+    const it = key => { const r = this.pxOn && PX.pack.items[key]; return r ? { img: PX.img['items.png'], x: r[0], y: r[1], w: r[2], h: r[3] } : null; };
+    const wt = this.pxOn && wallTex(currentMap.id);
+    this.isoTex = {
+      '#': wt ? set({ img: wt.img, x: wt.x, y: wt.y, w: wt.s, h: wt.s }, th.wallHi || th.wallTop, .32) : { top: shade({ w: 4, h: 4, col: th.wallTop }), s: shade({ w: 4, h: 4, col: th.wallFace }), e: shade({ w: 4, h: 4, col: th.wallFace }, 0, 0, .25) },
+      c: set(it('crate_' + currentMap.id) || { w: 4, h: 4, col: th.crate }, null),
+      p: set(it('planks') || { w: 4, h: 4, col: '#c98a4b' }, null),
+      d: set(it('door') || { w: 4, h: 4, col: '#a8692f' }, null),
+    };
+    // sheet-metal duct sides (plain, and with the open mouth) and its see-through grated top
+    const steel = (mouth) => { const [t, k] = mk(TILE, DUCT_H);
+      k.fillStyle = '#8a94a8'; k.fillRect(0, 0, TILE, DUCT_H); k.fillStyle = '#c3cbdb'; k.fillRect(0, 0, TILE, 2); k.fillStyle = 'rgba(0,0,0,.25)'; k.fillRect(0, DUCT_H - 10, TILE, 10);
+      if (mouth) { k.fillStyle = '#0d0c14'; k.fillRect(10, 6, TILE - 20, DUCT_H - 6); }
+      else { k.fillStyle = '#4a5262'; for (let i = 6; i < TILE; i += 16) k.fillRect(i, 6, 2, DUCT_H - 14); }
+      return t; };
+    const grate = (along) => { const [t, k] = mk(TILE, TILE);
+      for (let i = 4; i < TILE; i += 9) { k.fillStyle = 'rgba(150,160,182,.82)'; along ? k.fillRect(i, 10, 4, TILE - 20) : k.fillRect(10, i, TILE - 20, 4); }
+      k.fillStyle = '#8a94a8'; if (along) { k.fillRect(0, 0, TILE, 10); k.fillRect(0, TILE - 10, TILE, 10); } else { k.fillRect(0, 0, 10, TILE); k.fillRect(TILE - 10, 0, 10, TILE); }
+      return t; };
+    const dk = (src, a) => shade({ img: src, x: 0, y: 0, w: src.width, h: src.height }, null, 0, a);
+    this.isoDuctTex = { s: dk(steel(false), .1), sm: dk(steel(true), .1), e: dk(steel(false), .3), em: dk(steel(true), .3), ga: grate(true), gv: grate(false) };
+    this.isoArt = new Map();
+    // walls buried deep in the border never show next to a floor: skip them. Trees and rocks stay flat ground
+    // (their sprites stand on it)
+    this.isoBlocks = [];
+    const L = this.level;
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const t = tileAt(x, y); if (t !== '#' && t !== 'c' && t !== 'p' && t !== 'd') continue;
+      if (t === '#' && L && L.nat(x, y)) continue;
+      if (t === '#') { let near = false; for (let oy = -3; oy <= 3 && !near; oy++) for (let ox = -3; ox <= 3; ox++) { const q = tileAt(x + ox, y + oy); if (q && (q !== '#' || (L && L.nat(x + ox, y + oy)))) { near = true; break; } } if (!near) continue; }
+      this.isoBlocks.push({ x, y });
+    }
+  }
+  // one raised block (wall, crate, planks, closed door): the sides you can see, the top, and an ink rim on open edges
+  isoBlock(x, y, t, alpha, g) {
+    const c = this.c, T = TILE, x0 = x * T, y0 = y * T, h = ISO_H[t], ins = t === 'c' ? 5 : t === 'p' ? 2 : 0, wall = t === '#';
+    const art = wall && this.isoArt.get(y * MW + x), tex = art || this.isoTex[t], L = this.level;
+    const W = (xx, yy) => tileAt(xx, yy) === '#' && !(L && L.nat(xx, yy));
+    const ax = x0 + ins, ay = y0 + ins, bx = x0 + T - ins, by = y0 + T - ins;
+    const openS = !wall || !W(x, y + 1), openE = !wall || !W(x + 1, y);
+    c.globalAlpha = alpha;
+    if (openS) this.face(tex.s, [ax, by, h], [bx, by, h], [ax, by, 0]);
+    if (openE) this.face(tex.e, [bx, by, h], [bx, ay, h], [bx, by, 0]);
+    this.face(tex.top, [ax, ay, h], [bx, ay, h], [ax, by, h]);
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const line = (p, q) => { const [px, py] = this.toScreen(...p), [qx, qy] = this.toScreen(...q); c.moveTo(px, py); c.lineTo(qx, qy); };
+    c.beginPath(); c.strokeStyle = INK; c.lineCap = 'round'; c.lineWidth = Math.max(1, 2.4 * this.scale); c.globalAlpha = alpha * .6;
+    if (openS) { line([ax, by, h], [bx, by, h]); line([ax, by, h], [ax, by, 0]); }
+    if (openE) { line([bx, ay, h], [bx, by, h]); line([bx, ay, h], [bx, ay, 0]); }
+    if (openS && openE) line([bx, by, h], [bx, by, 0]);
+    if (!wall || !W(x, y - 1)) line([ax, ay, h], [bx, ay, h]);
+    if (!wall || !W(x - 1, y)) line([ax, ay, h], [ax, by, h]);
+    c.stroke();
+    // planks crack as they take damage
+    const hp = t === 'p' && g.tileHp && g.tileHp.has(x + ',' + y) ? g.tileHp.get(x + ',' + y) / RULES.plankHp : 1;
+    if (hp < .99) {
+      this.worldXf(c, h); c.globalAlpha = alpha; c.strokeStyle = INK; c.lineWidth = 3; c.beginPath();
+      const n = hp < .35 ? 4 : hp < .7 ? 2 : 1;
+      for (let i = 0; i < n; i++) { const sx = x0 + 12 + ((x * 17 + i * 23) % 40), sy = y0 + 8 + ((y * 13 + i * 19) % 36); c.moveTo(sx, sy); c.lineTo(sx + 10, sy + 9); c.lineTo(sx + 4, sy + 18); }
+      c.stroke(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    }
+    c.globalAlpha = 1;
+  }
+  // a trooper standing up in the iso view (classic graphics stay flat, top-down)
+  isoTrooper(e, g, a, mine, bare = false) {
+    const c = this.c;
+    if (!this.pxOn) { this.trooper(e, g, a, mine, bare); return; }
+    const a0 = e.ang; e.ang = this.sprAng(a0);
+    try { c.save(); this.billboard(c, e.x, e.y, 0, e.x, e.y + 35, ISO_SPR); this.trooper(e, g, a, mine, bare); c.restore(); }
+    finally { e.ang = a0; }
+  }
+  // iso: walls, crates, planks, doors, vent grates, troopers, bodies, the charge and grenades, back to front
+  isoPass(g, items, v) {
+    const c = this.c, T = TILE, W = this.W, H = this.H, sc = this.scale;
+    for (const b of this.isoBlocks) {
+      const t = tileAt(b.x, b.y); if (!ISO_H[t]) continue; // planks get broken, doors opened
+      const [X, Y] = this.toScreen((b.x + .5) * T, (b.y + .5) * T);
+      if (X < -160 * sc || X > W + 160 * sc || Y < -160 * sc || Y > H + 260 * sc) continue;
+      items.push({ d: (b.x + b.y + 1.5) * T, b, t, X, Y });
+    }
+    if (this.dyn) for (const d of this.dyn) if (tileAt(d.x, d.y) === 'v') items.push({ d: (d.x + d.y + 2) * T - 2, f: () => { if (this.pxOn) this.isoDuct(d.x, d.y); else { this.worldXf(c, 22); this.drawDynamic(g, d.y, true, d); } } });
+    // trees and rocks stand up; roof clutter sits on its building's top
+    const prop = (s, z, dep) => {
+      const [X, Y] = this.toScreen(s.x, s.y, z), w = s.d.w * s.sc * sc, h = s.d.h * s.sc * sc;
+      if (X < -w || X > W + w || Y < 0 || Y > H + h) return;
+      items.push({ d: dep, X, Y, w, h, f: () => {
+        if (!z) { this.worldXf(c); c.fillStyle = 'rgba(20,10,35,.3)'; c.beginPath(); c.ellipse(s.x + 3, s.y - 3, s.d.w * s.sc * .38, s.d.w * s.sc * .38, 0, 0, 7); c.fill(); }
+        this.billboard(c, s.x, s.y, z); drawDeco(c, s.d, s.x, s.y, s.sc, s.flip, s.tint, false);
+      } });
+    };
+    if (this.pxOn) {
+      for (const s of this.decoStands || []) prop(s, 0, s.x + s.y);
+      for (const s of this.roofProps || []) prop(s, ISO_H['#'], (Math.floor(s.x / T) + Math.floor(s.y / T) + 1.5) * T + 1);
+    }
+    items.sort((p, q) => p.d - q.d);
+    // blocks in front of the viewer that would hide them fade out
+    let box = null, vd = 0;
+    if (v && v.alive) { const [X, Y] = this.toScreen(v.x, v.y); box = [X - 36 * sc, Y - 120 * sc, X + 36 * sc, Y + 8 * sc]; vd = v.x + v.y; }
+    const half = ISO_K * T * sc;
+    for (const it of items) {
+      if (it.b) {
+        let a = 1;
+        if (box && it.d > vd + 10) {
+          const top = it.Y - ISO_H[it.t] * ISO_Z * sc;
+          if (it.X + half > box[0] && it.X - half < box[2] && it.Y + half * .5 > box[1] && top - half * .5 < box[3]) a = .32;
+        }
+        this.isoBlock(it.b.x, it.b.y, it.t, a, g);
+      } else {
+        c.save(); this.worldXf(c);
+        // tall scenery in front of the viewer fades too
+        if (it.w && box && it.d > vd + 10 && it.X + it.w / 2 > box[0] && it.X - it.w / 2 < box[2] && it.Y > box[1] && it.Y - it.h < box[3]) c.globalAlpha = .32;
+        it.f(); c.restore();
+      }
+    }
+  }
+
   // ---------- static map art ----------
   loadMap() {
     this.buildMap(); this.buildMini();
@@ -62,7 +241,13 @@ export class Renderer {
     const wl = this.walls || (this.walls = document.createElement('canvas')); wl.width = w; wl.height = h + Math.max(WALL_H, WALL_LIFT);
     const c = fl.getContext('2d'), rnd = seeded(7);
     c.clearRect(0, 0, w, h);
-    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false);
+    this.level = this.pxOn ? analyze(tileAt, MW, MH, (x, y) => { const t = tileAt(x, y); return (t === 'A' || t === 'B') && !!SITES[t]; }, currentMap.id) : null;
+    this.buildIso();
+    const pix = this.pxOn && paintTiles(c, currentMap.id, MW, MH, TILE, tileAt, false, 2);
+    if (pix) {
+      paintHalf(c, currentMap.id + '_path', MW, MH, TILE, this.level.pv, (x, y) => tileAt(x, y) === 'w');
+      this.natureGround(c);
+    }
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), px = x * TILE, py = y * TILE;
       if (pix) { if (t === 'T' || t === 'D') { c.fillStyle = t === 'T' ? 'rgba(255,140,60,.16)' : 'rgba(60,200,190,.18)'; c.fillRect(px, py, TILE, TILE); } continue; }
@@ -134,47 +319,124 @@ export class Renderer {
       c.stroke();
     }
     // cast shadows
-    c.fillStyle = 'rgba(60,30,90,.22)';
-    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const t = tileAt(x, y); if (t === '#' || t === 'c') c.fillRect(x * TILE + 12, y * TILE + 14, TILE, TILE); }
+    if (pix) {
+      // long shadows: the sun is up and to the left, so every block throws a shadow down and to the right. Drawn as
+      // one mask so overlapping shadows don't stack up darker.
+      const m = this.shadowMask || (this.shadowMask = document.createElement('canvas')); m.width = w; m.height = h;
+      const q = m.getContext('2d'); q.fillStyle = '#000';
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        const t = tileAt(x, y); if ((t !== '#' && t !== 'c') || (t === '#' && this.level.nat(x, y))) continue;
+        const px = x * TILE, py = y * TILE, L0 = t === 'c' ? 16 : 44;
+        q.beginPath(); q.moveTo(px, py); q.lineTo(px + TILE, py); q.lineTo(px + TILE + L0, py + L0 * .45); q.lineTo(px + TILE + L0, py + TILE + L0 * .45); q.lineTo(px + L0, py + TILE + L0 * .45); q.lineTo(px, py + TILE); q.closePath(); q.fill();
+      }
+      c.save(); c.globalAlpha = .26; c.globalCompositeOperation = 'source-atop'; c.drawImage(m, 0, 0); c.restore();
+    } else {
+      c.fillStyle = 'rgba(60,30,90,.22)';
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const t = tileAt(x, y); if (t === '#' || t === 'c') c.fillRect(x * TILE + 12, y * TILE + 14, TILE, TILE); }
+    }
     if (pix) {
       // Brawl Stars style blocks: the wall texture as a lit top lifted by WALL_H, a darker front face below it,
       // and ink outlines on the open edges. Drawn a row at a time later so troopers stand in front of / behind them.
       const k = wl.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, wl.width, wl.height); k.translate(0, WALL_LIFT); this.wallLift = WALL_LIFT;
       k.imageSmoothingEnabled = false; k.lineJoin = 'round'; k.lineCap = 'round';
-      const tx = wallTex(currentMap.id), isW = (x, y) => tileAt(x, y) === '#', wr = seeded(97), jit = () => (wr() - .5) * .08;
+      const id = currentMap.id, L = this.level, st = STYLE[id] || STYLE.dustbowl, wr = seeded(97), jit = () => (wr() - .5) * .08;
+      const wallT = wallTex(id), wildT = tileTex(id + '_wild') || wallT, isW = (x, y) => tileAt(x, y) === '#' && !L.nat(x, y), rimCol = texColor(wallT, .85);
+      const T_ = n => tileTex(n) || wallT, featOf = (x, y) => { const r = L.R(x, y); return r >= 0 ? L.rects[r].feat : null; };
+      const roofTex = rc => { const l = st.tex[rc.feat] || st.tex.house; return T_(Array.isArray(l) ? l[rc.roof % l.length] : l); };
+      const NATURAL = new Set(['grove', 'rocks']);
+      const topTex = (x, y) => { const kd = L.K(x, y); return kd === K_WILD ? wildT : kd === K_ROOF ? roofTex(L.rects[L.R(x, y)]) : wallT; };
       // distance (in tiles, up to 4) from each wall tile to the nearest non-wall tile
       const dmap = new Map(), depth = (x, y) => { const key = x + ',' + y; if (dmap.has(key)) return dmap.get(key); let d = 4;
         for (let r = 1; r < 4 && d === 4; r++) for (let yy = y - r; yy <= y + r && d === 4; yy++) for (let xx = x - r; xx <= x + r; xx++) if (xx >= 0 && yy >= 0 && xx < MW && yy < MH && !isW(xx, yy)) { d = r; break; }
         dmap.set(key, d); return d; };
-      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-        const t = tileAt(x, y), px = x * TILE, py = y * TILE;
-        if (t === '#') {
-          const T0 = py - WALL_LIFT, B = py + TILE;
-          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_LIFT, topH = TILE + WALL_LIFT - F; // the front edge's top is shorter: its face is taller
-          { const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1; // mirror by position so the brick repeat doesn't line up
-            k.save(); k.translate(px + TILE / 2, 0); k.scale(fx, 1); k.drawImage(tx.img, tx.x, tx.y, tx.s, edge ? tx.s * topH / TILE : tx.s, -TILE / 2, T0, TILE, edge ? topH : TILE); k.restore(); }
-          if (edge) {
-            // the face is taller than one texture tile: stack it from the ground up
-            for (let yy = B; yy > B - F; yy -= TILE) { const hh = Math.min(TILE, yy - (B - F)); k.drawImage(tx.img, tx.x, tx.y + tx.s * (1 - hh / TILE), tx.s, tx.s * hh / TILE, px, yy - hh, TILE, hh); }
-            // light from above: the face fades darker toward the ground
-            { const gr = k.createLinearGradient(0, B - F, 0, B); gr.addColorStop(0, 'rgba(26,14,48,.25)'); gr.addColorStop(1, 'rgba(26,14,48,.55)'); k.fillStyle = gr; k.fillRect(px, B - F, TILE, F); }
-            k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
+      // each building's front: where its door goes (a tile of its bottom row that opens onto plain floor)
+      const doors = new Set();
+      for (const rc of L.rects) {
+        if (rc.feat !== 'house' && rc.feat !== 'hall') continue;
+        const fr = seeded(rc.seed), opts = [];
+        for (let x = rc.x0 + (rc.x1 > rc.x0 + 1 ? 1 : 0); x <= rc.x1 - (rc.x1 > rc.x0 + 1 ? 1 : 0); x++) { const below = tileAt(x, rc.y1 + 1); if (!isW(x, rc.y1 + 1) && '.ABTD'.includes(below)) opts.push(x); }
+        if (opts.length && fr() < .85) doors.add(opts[(fr() * opts.length) | 0] + ',' + rc.y1);
+      }
+      const boxes = containerLayout(L);
+      // one wall tile's art: its top (T0, TH tall) and, on an edge, its front face (F tall, ending at B). door: whether
+      // a building's door may go on this face (the iso view also bakes east faces, which never get the door)
+      const art = (k, x, y, px, T0, TH, edge, B, F, door = true) => {
+          const kd = L.K(x, y), ft = kd === K_ROOF ? featOf(x, y) : null, nat = NATURAL.has(ft), tx = topTex(x, y);
+          // which neighbours count as the same block: natural features merge with their own kind, buildings don't
+          const same = (xx, yy) => L.K(xx, yy) === kd && (kd !== K_ROOF || (nat ? featOf(xx, yy) === ft : L.R(xx, yy) === L.R(x, y)));
+          if (ft === 'containers') { containerTile(k, boxes, x, y, px, T0, TH, edge ? B - F : null, B); }
+          else {
+            { const hsh = ((x * 73856093) ^ (y * 19349663)) >>> 0, fx = hsh & 1 ? -1 : 1; // mirror by position so the repeat doesn't line up
+              k.save(); k.translate(px + TILE / 2, 0); k.scale(fx, 1); k.drawImage(tx.img, tx.x, tx.y, tx.s, tx.s * Math.min(1, TH / TILE), -TILE / 2, T0, TILE, TH); k.restore(); }
+            if (edge) {
+              // the face is taller than one texture tile: stack it from the ground up. Wild ground and natural features
+              // show their own rock / snow / foliage as a cliff or hedge; buildings and walls show the map's wall
+              const fT = (kd === K_WILD && st.wildFace) || nat ? tx : wallT;
+              const bld = ft === 'house' || ft === 'hall' || kd === K_WALL || kd === K_PILLAR;
+              if (ft === 'house' || ft === 'hall') { const rc = L.rects[L.R(x, y)]; facadeTile(k, id, px, B - F, B, x === rc.x0, x === rc.x1, seeded(hash(x, y) % 9973 + 1)); }
+              else if (kd === K_WALL || kd === K_PILLAR) facadeTile(k, id, px, B - F, B, !isW(x - 1, y), !isW(x + 1, y), seeded(hash(x, y) % 9973 + 1), true);
+              else for (let yy = B; yy > B - F; yy -= TILE) { const hh = Math.min(TILE, yy - (B - F)); k.drawImage(fT.img, fT.x, fT.y + fT.s * (1 - hh / TILE), fT.s, fT.s * hh / TILE, px, yy - hh, TILE, hh); }
+              { const gr = k.createLinearGradient(0, B - F, 0, B); gr.addColorStop(0, `rgba(26,14,48,${bld ? 0 : ft === 'grove' ? .6 : kd === K_WILD || nat ? .35 : .22})`); gr.addColorStop(1, `rgba(26,14,48,${bld ? .3 : ft === 'grove' ? .8 : .55})`); k.fillStyle = gr; k.fillRect(px, B - F, TILE, F); }
+              k.fillStyle = 'rgba(26,14,48,.25)'; k.fillRect(px, B - 6, TILE, 6); // a little darker where it meets the ground
+              const fr = seeded(hash(x, y) % 2147483646 + 1);
+              if (ft === 'house' || ft === 'hall') { const rc = L.rects[L.R(x, y)]; faceDetail(k, st, px, B - F, B, x, rc.plan || (rc.plan = facePlan(rc, seeded(rc.seed + 7))), fr, door && doors.has(x + ',' + y)); }
+              else if (kd === K_WALL && st.hazard && fr() < .5) hazard(k, px, B - 22, TILE, 12);
+              else if (ft === 'grove') { /* the trees standing on the ground line cover it */ }
+              else if (kd === K_WILD || nat) { // cracks and strata in the cliff; glowing seams on the volcano
+                k.fillStyle = 'rgba(10,5,25,.22)'; for (let i = 0; i < 3; i++) k.fillRect(px + 6 + fr() * 50, B - F + 10 + fr() * (F - 30), 2 + fr() * 14, 2);
+                if (st.lavaCracks) lavaCrack(k, px + 8 + fr() * 44, B - F + 14, F - 24, fr); }
+              if (ft !== 'grove') faceTop(k, st, px, B - F, fr);
+            }
           }
-          // depth: tops darken the further they are from an open edge, each tile a touch lighter or darker, and a
-          // lit rim on every exposed edge
-          const dist = depth(x, y); if (dist > 1) { k.fillStyle = `rgba(14,8,30,${Math.min(.42, .1 + dist * .08)})`; k.fillRect(px, T0, TILE, edge ? topH : TILE); }
-          const j = jit(); k.fillStyle = j > 0 ? `rgba(255,255,255,${j})` : `rgba(10,5,25,${-j})`; k.fillRect(px, T0, TILE, edge ? topH : TILE);
+          // depth: the wild ground darkens the further it is from the arena; each tile a touch lighter or darker
+          if (kd === K_WILD) { const dist = depth(x, y); if (dist > 1) { k.fillStyle = `rgba(14,8,30,${Math.min(.3, .06 + dist * .06)})`; k.fillRect(px, T0, TILE, TH); } }
+          if (ft === 'grove') { k.fillStyle = 'rgba(8,24,16,.5)'; k.fillRect(px, T0, TILE, TH); } // the shade under the trees
+          if (ft !== 'containers') { const j = jit(); k.fillStyle = j > 0 ? `rgba(255,255,255,${j})` : `rgba(10,5,25,${-j})`; k.fillRect(px, T0, TILE, TH); }
+          if ((kd === K_WILD || nat) && st.lavaCracks && (hash(x, y) & 7) === 0) lavaCrack(k, px + 10 + (hash(y, x) % 40), T0 + 8, TH - 16, seeded(hash(x, y) % 9999 + 1), true);
+          // flat roofs: a parapet round the building; walls and pillars: a lighter capstone (houses get their pitched
+          // roof shading afterwards, across the whole building)
+          const sides = { n: !same(x, y - 1), s: !same(x, y + 1), w: !same(x - 1, y), e: !same(x + 1, y) };
+          if (ft === 'hall') parapet(k, sides, px, T0, TILE, TH, rimCol);
+          else if (kd === K_WALL || kd === K_PILLAR) wallCap(k, id, px, T0, TILE, TH, sides);
+          else if (nat || kd === K_WILD) { k.fillStyle = 'rgba(20,10,35,.32)'; // a seam where a grove / outcrop meets a building or the wild
+            if (sides.n && isW(x, y - 1)) k.fillRect(px, T0, TILE, 3); if (sides.w && isW(x - 1, y)) k.fillRect(px, T0, 3, TH); if (sides.e && isW(x + 1, y)) k.fillRect(px + TILE - 3, T0, 3, TH); }
+          if (st.snow && kd !== K_WILD && ft !== 'house' && !isW(x, y - 1)) snowCap(k, px, T0, TILE);
           k.fillStyle = 'rgba(255,255,255,.2)';
           if (!isW(x, y - 1)) k.fillRect(px, T0, TILE, 5);
-          if (!isW(x - 1, y)) k.fillRect(px, T0, 4, edge ? topH : TILE);
-          if (!isW(x + 1, y)) { k.fillStyle = 'rgba(14,8,30,.25)'; k.fillRect(px + TILE - 4, T0, 4, edge ? topH : TILE); }
+          if (!isW(x - 1, y)) k.fillRect(px, T0, 4, TH);
+          if (!isW(x + 1, y)) { k.fillStyle = 'rgba(14,8,30,.25)'; k.fillRect(px + TILE - 4, T0, 4, TH); }
           k.strokeStyle = INK; k.lineWidth = 4; k.beginPath();
           if (!isW(x, y - 1)) { k.moveTo(px, T0); k.lineTo(px + TILE, T0); }
-          if (!isW(x, y + 1)) { k.moveTo(px, B - WALL_FACE); k.lineTo(px + TILE, B - WALL_FACE); k.moveTo(px, B); k.lineTo(px + TILE, B); }
-          if (!isW(x - 1, y)) { k.moveTo(px, T0); k.lineTo(px, isW(x, y + 1) ? B - WALL_LIFT : B); }
-          if (!isW(x + 1, y)) { k.moveTo(px + TILE, T0); k.lineTo(px + TILE, isW(x, y + 1) ? B - WALL_LIFT : B); }
+          if (edge) { k.moveTo(px, B - F); k.lineTo(px + TILE, B - F); k.moveTo(px, B); k.lineTo(px + TILE, B); }
+          if (!isW(x - 1, y)) { k.moveTo(px, T0); k.lineTo(px, !edge ? B - WALL_LIFT : B); }
+          if (!isW(x + 1, y)) { k.moveTo(px + TILE, T0); k.lineTo(px + TILE, !edge ? B - WALL_LIFT : B); }
           k.stroke();
+      };
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        const t = tileAt(x, y), px = x * TILE, py = y * TILE;
+        if (t === '#' && L.nat(x, y)) continue; // ground-level scenery: trees and rocks are planted later
+        if (t === '#') {
+          const edge = !isW(x, y + 1), F = edge ? WALL_FACE : WALL_LIFT; // the front edge's top is shorter: its face is taller
+          art(k, x, y, px, py - WALL_LIFT, edge ? TILE + WALL_LIFT - F : TILE, edge, py + TILE, F);
         } else if (t === 'c') this.pxBlock(k, 'crate_' + currentMap.id, px, py, 4, 14, 'rgba(26,14,48,.45)', 0, (TILE - 8 + 14) / 2); // a cube: front as tall as the top
+      }
+      for (const rc of L.rects) if (rc.feat === 'house') house(k, rc, id, isW, TILE, WALL_LIFT, WALL_FACE);
+      this.dressWalls(k, L, id, isW);
+      // iso: bake each visible block's top, south face and east face (same art, a square face) at the art's own
+      // 32px resolution: [top | south | east] side by side
+      // the face is baked as tall as the top-down art's own front face (WALL_FACE), and ISO_H['#'] matches it on screen
+      const S = 64, FH = WALL_FACE, fo = FH / 2, half = document.createElement('canvas'); half.width = S; half.height = S + FH; const hk = half.getContext('2d');
+      for (const b of this.isoBlocks) {
+        if (tileAt(b.x, b.y) !== '#') continue;
+        const out = document.createElement('canvas'); out.width = 96; out.height = Math.max(32, fo); const ok = out.getContext('2d'); ok.imageSmoothingEnabled = false;
+        for (const [i, door] of [[0, true], [1, false]]) {
+          hk.setTransform(1, 0, 0, 1, 0, 0); hk.clearRect(0, 0, S, S + FH); hk.imageSmoothingEnabled = false; hk.lineJoin = 'round'; hk.lineCap = 'round';
+          art(hk, b.x, b.y, 0, 0, S, true, S + FH, FH, door);
+          if (!i) ok.drawImage(half, 0, 0, S, S, 0, 0, 32, 32);
+          ok.drawImage(half, 0, S, S, FH, 32 + i * 32, 0, 32, fo);
+        }
+        ok.globalCompositeOperation = 'source-atop'; ok.fillStyle = 'rgba(20,8,40,.08)'; ok.fillRect(32, 0, 32, fo); ok.fillStyle = 'rgba(20,8,40,.28)'; ok.fillRect(64, 0, 32, fo);
+        this.isoArt.set(b.y * MW + b.x, { top: [out, 0, 0, 32, 32], s: [out, 32, 0, 32, fo], e: [out, 64, 0, 32, fo] });
       }
       this.wallsEmpty = true; return;
     }
@@ -232,31 +494,62 @@ export class Renderer {
   }
 
   // ---------- vents and one-way drops (pixel mode) ----------
-  // a vent: one continuous metal duct through the wall - riveted side rails, a dark inside, a lip where it opens
+  // A vent is a raised sheet-metal duct, DUCT_H tall, running through the gap in the wall. The floor canvas has its
+  // dark inside; in the row pass the far wall's inner face goes behind whoever is crawling in it (ductBack) and the
+  // grated top, the near side and the open mouths go in front (ductTop), so a crawler shows through the grate.
   ductBase(c, x, y) {
-    const px = x * TILE, py = y * TILE, V = (dx, dy) => tileAt(x + dx, y + dy) === 'v', along = V(-1, 0) || V(1, 0) || !(V(0, -1) || V(0, 1));
-    const R = 12, steel = '#7d8799', hi = '#b6c0d2', lo = '#3c4352', inside = '#15141e';
+    const px = x * TILE, py = y * TILE, along = this.ductAlong(x, y), inside = '#15141e';
     c.fillStyle = inside; c.fillRect(px, py, TILE, TILE);
-    // ribs inside, so it reads as a tube
-    c.fillStyle = 'rgba(120,130,160,.18)';
-    for (let i = 6; i < TILE; i += 16) along ? c.fillRect(px + i, py + R, 3, TILE - R * 2) : c.fillRect(px + R, py + i, TILE - R * 2, 3);
-    const rail = (rx, ry, rw, rh) => { c.fillStyle = steel; c.fillRect(rx, ry, rw, rh); c.fillStyle = hi; along ? c.fillRect(rx, ry, rw, 2) : c.fillRect(rx, ry, 2, rh); c.fillStyle = lo; along ? c.fillRect(rx, ry + rh - 2, rw, 2) : c.fillRect(rx + rw - 2, ry, 2, rh); };
-    if (along) { rail(px, py, TILE, R); rail(px, py + TILE - R, TILE, R); } else { rail(px, py, R, TILE); rail(px + TILE - R, py, R, TILE); }
-    c.fillStyle = '#2a2f3a';
-    for (const o of [10, TILE - 10]) along ? (c.fillRect(px + o - 2, py + R / 2 - 2, 4, 4), c.fillRect(px + o - 2, py + TILE - R / 2 - 2, 4, 4)) : (c.fillRect(px + R / 2 - 2, py + o - 2, 4, 4), c.fillRect(px + TILE - R / 2 - 2, py + o - 2, 4, 4));
-    // the open ends get a thick lip
-    c.fillStyle = steel;
-    if (along) { if (!V(-1, 0)) { c.fillRect(px, py, 8, TILE); c.fillStyle = hi; c.fillRect(px, py, 2, TILE); c.fillStyle = steel; } if (!V(1, 0)) { c.fillRect(px + TILE - 8, py, 8, TILE); c.fillStyle = lo; c.fillRect(px + TILE - 2, py, 2, TILE); } }
-    else { if (!V(0, -1)) { c.fillRect(px, py, TILE, 8); c.fillStyle = hi; c.fillRect(px, py, TILE, 2); c.fillStyle = steel; } if (!V(0, 1)) { c.fillRect(px, py + TILE - 8, TILE, 8); c.fillStyle = lo; c.fillRect(px, py + TILE - 2, TILE, 2); } }
-    c.strokeStyle = INK; c.lineWidth = 3; c.strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
+    c.fillStyle = 'rgba(120,130,160,.16)';
+    for (let i = 6; i < TILE; i += 16) along ? c.fillRect(px + i, py + 6, 3, TILE - 12) : c.fillRect(px + 6, py + i, TILE - 12, 3);
   }
-  // the grate across the duct, drawn over anyone crawling inside
-  ductGrate(c, x, y) {
-    const px = x * TILE, py = y * TILE, V = (dx, dy) => tileAt(x + dx, y + dy) === 'v', along = V(-1, 0) || V(1, 0) || !(V(0, -1) || V(0, 1)), R = 12;
-    for (let i = 5; i < TILE; i += 9) {
-      c.fillStyle = 'rgba(150,160,182,.85)'; along ? c.fillRect(px + i, py + R, 4, TILE - R * 2) : c.fillRect(px + R, py + i, TILE - R * 2, 4);
-      c.fillStyle = 'rgba(30,34,46,.7)'; along ? c.fillRect(px + i + 3, py + R, 1, TILE - R * 2) : c.fillRect(px + R, py + i + 3, TILE - R * 2, 1);
+  // iso: the duct as a low steel box; its grated top lets a crawler show through
+  isoDuct(x, y) {
+    const c = this.c, T = TILE, x0 = x * T, y0 = y * T, h = DUCT_H, tx = this.isoDuctTex, along = this.ductAlong(x, y), V = (dx, dy) => tileAt(x + dx, y + dy) === 'v';
+    if (!V(0, 1)) this.face(along ? tx.s : tx.sm, [x0, y0 + T, h], [x0 + T, y0 + T, h], [x0, y0 + T, 0]);
+    if (!V(1, 0)) this.face(along ? tx.em : tx.e, [x0 + T, y0 + T, h], [x0 + T, y0, h], [x0 + T, y0 + T, 0]);
+    this.face(along ? tx.ga : tx.gv, [x0, y0, h], [x0 + T, y0, h], [x0, y0 + T, h]);
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const line = (p, q) => { const [px, py] = this.toScreen(...p), [qx, qy] = this.toScreen(...q); c.moveTo(px, py); c.lineTo(qx, qy); };
+    c.beginPath(); c.strokeStyle = INK; c.lineCap = 'round'; c.lineWidth = Math.max(1, 2 * this.scale); c.globalAlpha = .6;
+    if (!V(0, 1)) { line([x0, y0 + T, h], [x0 + T, y0 + T, h]); line([x0, y0 + T, h], [x0, y0 + T, 0]); }
+    if (!V(1, 0)) { line([x0 + T, y0, h], [x0 + T, y0 + T, h]); line([x0 + T, y0, h], [x0 + T, y0, 0]); }
+    if (!V(0, 1) && !V(1, 0)) line([x0 + T, y0 + T, h], [x0 + T, y0 + T, 0]);
+    c.stroke(); c.globalAlpha = 1;
+  }
+  ductAlong(x, y) { const V = (dx, dy) => tileAt(x + dx, y + dy) === 'v'; return V(-1, 0) || V(1, 0) || !(V(0, -1) || V(0, 1)); }
+  ductBack(c, x, y) {
+    const px = x * TILE, py = y * TILE, H = DUCT_H;
+    if (this.ductAlong(x, y)) { c.fillStyle = '#3a4150'; c.fillRect(px, py - H, TILE, H + 6); c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(px, py, TILE, 6); }
+    else { c.fillStyle = '#2f3542'; c.fillRect(px, py - H, 8, TILE); c.fillRect(px + TILE - 8, py - H, 8, TILE); }
+  }
+  ductTop(c, x, y) {
+    const px = x * TILE, py = y * TILE, H = DUCT_H, V = (dx, dy) => tileAt(x + dx, y + dy) === 'v', along = this.ductAlong(x, y);
+    const steel = '#8a94a8', hi = '#c3cbdb', lo = '#4a5262', R = 10, top = py - H;
+    // the near side (a horizontal duct's south side; a vertical one's open south end)
+    const face = (fx, fw, mouth) => {
+      c.fillStyle = steel; c.fillRect(fx, py + TILE - H, fw, H);
+      c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(fx, py + TILE - 10, fw, 10);
+      c.fillStyle = hi; c.fillRect(fx, py + TILE - H, fw, 2);
+      if (mouth) { c.fillStyle = '#0d0c14'; c.fillRect(fx + R, py + TILE - H + 6, fw - R * 2, H - 6); c.fillStyle = lo; c.fillRect(fx + R - 3, py + TILE - H + 4, fw - R * 2 + 6, 3); }
+      else { c.fillStyle = lo; for (let i = fx + 6; i < fx + fw; i += 16) c.fillRect(i, py + TILE - H + 6, 2, H - 14); c.fillStyle = '#2a2f3a'; c.fillRect(fx + 8, py + TILE - H + 8, 3, 3); c.fillRect(fx + fw - 11, py + TILE - H + 8, 3, 3); }
+    };
+    if (along) face(px, TILE, false); else if (!V(0, 1)) face(px, TILE, true);
+    // the grated top, with solid rails along its sides
+    for (let i = 4; i < TILE; i += 9) {
+      c.fillStyle = 'rgba(150,160,182,.82)'; along ? c.fillRect(px + i, top + R, 4, TILE - R * 2) : c.fillRect(px + R, top + i, TILE - R * 2, 4);
+      c.fillStyle = 'rgba(30,34,46,.7)'; along ? c.fillRect(px + i + 3, top + R, 1, TILE - R * 2) : c.fillRect(px + R, top + i + 3, TILE - R * 2, 1);
     }
+    const rail = (rx, ry, rw, rh) => { c.fillStyle = steel; c.fillRect(rx, ry, rw, rh); c.fillStyle = hi; c.fillRect(rx, ry, along ? rw : 2, along ? 2 : rh); c.fillStyle = lo; along ? c.fillRect(rx, ry + rh - 2, rw, 2) : c.fillRect(rx + rw - 2, ry, 2, rh); };
+    if (along) { rail(px, top, TILE, R); rail(px, top + TILE - R, TILE, R); } else { rail(px, top, R, TILE); rail(px + TILE - R, top, R, TILE); }
+    // flanges where the duct sections join and at the open ends
+    c.fillStyle = lo;
+    if (along) { c.fillRect(px, top, 3, TILE); if (!V(-1, 0)) { c.fillStyle = steel; c.fillRect(px, top - 3, 7, TILE + H + 3); c.fillStyle = hi; c.fillRect(px, top - 3, 2, TILE + H + 3); } if (!V(1, 0)) { c.fillStyle = steel; c.fillRect(px + TILE - 7, top - 3, 7, TILE + H + 3); c.fillStyle = lo; c.fillRect(px + TILE - 2, top - 3, 2, TILE + H + 3); } }
+    else { c.fillRect(px, top, TILE, 3); if (!V(0, -1)) { c.fillStyle = steel; c.fillRect(px - 3, top, TILE + 6, 7); c.fillStyle = hi; c.fillRect(px - 3, top, TILE + 6, 2); } }
+    c.strokeStyle = INK; c.lineWidth = 3; c.beginPath();
+    if (along) { c.moveTo(px, top); c.lineTo(px + TILE, top); c.moveTo(px, py + TILE); c.lineTo(px + TILE, py + TILE); }
+    else { c.moveTo(px, top); c.lineTo(px, py + TILE - (V(0, 1) ? H : 0)); c.moveTo(px + TILE, top); c.lineTo(px + TILE, py + TILE - (V(0, 1) ? H : 0)); if (!V(0, 1)) { c.moveTo(px, py + TILE); c.lineTo(px + TILE, py + TILE); } }
+    c.stroke();
   }
   // a one-way drop as a short flight of stone steps going down the way you can cross, with a faint arrow
   stairs(c, x, y, north) {
@@ -340,9 +633,27 @@ export class Renderer {
     if (!D) return;
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       if (!floor(x, y) || siteAt((x + .5) * TILE, (y + .5) * TILE) || tileAt(x, y) === 'n' || tileAt(x, y) === 's') continue;
+      if (this.level && this.level.pv(x, y)) { this.pavedDetail(c, x, y, rnd, dot, P); continue; }
       const n = rnd() < .5 ? 0 : rnd() < .7 ? 1 : 2;
       for (let k = 0; k < n; k++) D[(rnd() * D.length) | 0](x * TILE + 8 + rnd() * 40, y * TILE + 10 + rnd() * 40);
     }
+  }
+  // small things on paved ground: cracks, a stain, now and then a drain or a manhole cover
+  pavedDetail(c, x, y, rnd, dot, P) {
+    const px = x * TILE, py = y * TILE, v = rnd();
+    if (v < .05) { // manhole cover
+      const cx = px + 20 + rnd() * 24, cy = py + 20 + rnd() * 24;
+      c.fillStyle = 'rgba(15,10,25,.45)'; c.beginPath(); c.arc(cx + 2, cy + 2, 13, 0, 7); c.fill();
+      c.fillStyle = '#5d5f6b'; c.beginPath(); c.arc(cx, cy, 12, 0, 7); c.fill();
+      c.fillStyle = '#7c7f8c'; for (let i = -9; i <= 9; i += 6) c.fillRect(cx - 9, cy + i - 1, 18, 2);
+      c.strokeStyle = '#3a3b45'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, 12, 0, 7); c.stroke();
+    } else if (v < .1) { // drain grate
+      const gx = px + 14 + rnd() * 30, gy = py + 14 + rnd() * 30;
+      dot(gx, gy, 6, 4, '#3d3f4a'); for (let i = 0; i < 3; i++) dot(gx + P + i * 2 * P, gy + P, 1, 2, '#15141c');
+    } else if (v < .4) { // a crack
+      const cx = px + 8 + rnd() * 40, cy = py + 8 + rnd() * 40; let dx = 0, dy = 0;
+      for (let i = 0; i < 7; i++) { dot(cx + dx, cy + dy, 1, 1, 'rgba(20,12,30,.35)'); dx += P; dy += (rnd() < .5 ? -1 : 1) * (rnd() < .5 ? P : 0); }
+    } else if (v < .5) dot(px + 10 + rnd() * 36, py + 10 + rnd() * 36, 4, 3, 'rgba(20,12,30,.12)'); // a stain
   }
   // a site, painted on the ground: a light tint, a dashed painted border with corner brackets, and the letter
   // stencilled faintly on the floor (was: loud stripes and a giant outlined letter)
@@ -367,6 +678,104 @@ export class Renderer {
     c.restore();
   }
 
+  // scenery on the raised blocks: clutter on building roofs and trees / rocks / boats on the wild ground outside the
+  // arena. Each sprite has to sit wholly on top surfaces of its kind, so nothing pokes out over the floor.
+  // The ground of the wild edge, groves and outcrops (flat, on the floor canvas): the wild blends in with its own
+  // wang tiles, gardens keep the map's floor with a little shade, the sea at the docks gets a stone quay edge
+  natureGround(c) {
+    const L = this.level, id = currentMap.id, st = STYLE[id] || STYLE.dustbowl;
+    const wild = (x, y) => L.K(x, y) === K_WILD, feat = (x, y) => { const r = L.R(x, y); return r >= 0 ? L.rects[r].feat : null; };
+    paintHalf(c, id + '_wild', MW, MH, TILE, wild, (x, y) => tileAt(x, y) === 'w');
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!L.nat(x, y) || wild(x, y)) continue;
+      const g = c.createRadialGradient((x + .5) * TILE, (y + .5) * TILE, 4, (x + .5) * TILE, (y + .5) * TILE, TILE * .8);
+      g.addColorStop(0, feat(x, y) === 'grove' ? 'rgba(10,30,10,.28)' : 'rgba(30,20,10,.12)'); g.addColorStop(1, 'rgba(10,30,10,0)'); c.fillStyle = g; c.fillRect(x * TILE - 20, y * TILE - 20, TILE + 40, TILE + 40);
+    }
+    // small plants and stones scattered on the open ground, thickest beside the scenery (flat: troopers walk over them)
+    const sc = (st.scatter || []).filter(n => deco(id, n)), r = seeded(777 + id.length * 13);
+    if (sc.length) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if ('.ATD'.indexOf(tileAt(x, y)) < 0 || L.pv(x, y)) continue;
+      const near = [[0, -1], [0, 1], [-1, 0], [1, 0]].some(([dx, dy]) => L.nat(x + dx, y + dy));
+      for (let n = near ? 2 : 1; n > 0; n--) {
+        if (r() > (near ? .4 : st.scatterFar ?? .07)) continue;
+        const nm = sc[(r() * sc.length) | 0], d = deco(id, nm);
+        drawDeco(c, d, (x + .15 + r() * .7) * TILE, (y + .35 + r() * .6) * TILE, 1.2 + r() * .5, r() < .5, (r() * 4) | 0, false);
+      }
+    }
+    if (st.quay) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      if (!wild(x, y)) continue; const px = x * TILE, py = y * TILE;
+      for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || L.nat(nx, ny) || tileAt(nx, ny) === '#') continue;
+        // a stone kerb on the floor side, with a shadow falling onto the water
+        const ex = dx > 0 ? px + TILE : dx < 0 ? px - 10 : px, ey = dy > 0 ? py + TILE : dy < 0 ? py - 10 : py, ew = dx ? 10 : TILE, eh = dy ? 10 : TILE;
+        c.fillStyle = '#5d6478'; c.fillRect(ex, ey, ew, eh); c.fillStyle = '#8a92a8'; c.fillRect(ex, ey, dx ? 3 : ew, dy ? 3 : eh);
+        c.fillStyle = 'rgba(0,0,10,.4)'; c.fillRect(dx > 0 ? px + TILE - 8 : dx < 0 ? px : px, dy > 0 ? py + TILE - 8 : dy < 0 ? py : py, dx ? 8 : TILE, dy ? 8 : TILE);
+        if (((x * 7 + y * 3) & 3) === 0) { c.fillStyle = '#2b2f3a'; const bx = ex + (dx ? ew / 2 : TILE / 2) - 5, by = ey + (dy ? eh / 2 : TILE / 2) - 5; c.fillRect(bx, by, 10, 10); c.fillStyle = '#4a5060'; c.fillRect(bx + 2, by + 2, 6, 3); } // bollard
+      }
+    }
+  }
+  dressWalls(k, L, id, isW) {
+    this.roofProps = []; this.decoStands = [];
+    // trees and big rocks stand taller than a trooper; rooftop clutter stays small
+    const decoScale = n => /tree|pine$|^palm$|jungle|spire|basalt|smokestack|acacia|birch|spruce|broadleaf/.test(n) ? 3 : /boulder|palm_small|pine_small|barrels|sandstone|rock_pile|rubble|pillar|slag|cactus/.test(n) ? 2.5 : 2;
+    const T = TILE, st = STYLE[id] || STYLE.dustbowl, featOf = (x, y) => { const r = L.R(x, y); return r >= 0 ? L.rects[r].feat : null; };
+    const tileOk = (X, Y, match) => { const x = Math.floor(X / T), y = Math.floor(Y / T); return x >= 0 && y >= 0 && x < MW && y < MH && tileAt(x, y) === '#' && match(x, y); };
+    // 1. flat roofs: clutter on the top surface only, inside its own building, not overlapping
+    const onTop = (X, Y, rect) => { const x = Math.floor(X / T), y = Math.floor((Y + WALL_LIFT) / T); if (x < 0 || y < 0 || x >= MW || y >= MH || !isW(x, y) || L.R(x, y) !== rect) return false;
+      const edge = !isW(x, y + 1); return !edge || (Y + WALL_LIFT) - y * T < T + WALL_LIFT - WALL_FACE - 4; };
+    const boxes = [], free = b => boxes.every(o => b[0] > o[2] || b[2] < o[0] || b[1] > o[3] || b[3] < o[1]);
+    for (const rc of L.rects) {
+      if (rc.feat !== 'hall') continue;
+      const names = ((st.props || {}).hall || []).filter(n => deco(id, n)); if (!names.length) continue;
+      const r = seeded(rc.seed), area = (rc.x1 - rc.x0 + 1) * (rc.y1 - rc.y0 + 1), want = id === 'foundry' ? 1 : Math.min(4, Math.max(1, Math.floor(area / 5)));
+      for (let n = 0, tries = 0; n < want && tries < want * 25; tries++) {
+        const nm = names[(r() * names.length) | 0], d = deco(id, nm), sc = 2, w = d.w * sc, h = d.h * sc;
+        const x = (rc.x0 + .5 + r() * (rc.x1 - rc.x0)) * T, y = (rc.y0 + r() * (rc.y1 - rc.y0 + 1)) * T - WALL_LIFT + h, bx = [x - w / 2 - 6, y - h - 6, x + w / 2 + 6, y + 6];
+        if (![[bx[0], bx[1]], [bx[2], bx[1]], [bx[0], bx[3]], [bx[2], bx[3]]].every(([X, Y]) => onTop(X, Y, rc.id)) || !free(bx)) continue;
+        boxes.push(bx); drawDeco(k, d, x, y, sc); n++; this.roofProps.push({ d, x, y: y + WALL_LIFT, sc });
+      }
+    }
+    // 2. groves, outcrops and the wild ground: trees and rocks stand at ground level inside the block (which stays
+    // solid: an invisible fence). A sprite may rise above the block's north edge only as far as a wall top would.
+    const stands = [];
+    const plant = (names, match, step, prob, seed, x0, y0, x1, y1) => {
+      const r = seeded(seed);
+      for (let gy = y0; gy < y1; gy += step) for (let gx = x0; gx < x1; gx += step) {
+        if (r() > prob) continue;
+        const nm = names[(r() * names.length) | 0], d = deco(id, nm); if (!d) continue;
+        const j = .82 + r() * .36; // size varies plant to plant
+        for (const sc of [decoScale(nm) * j, decoScale(nm) * .75 * j, 2]) {
+          const w = d.w * sc, h = d.h * sc, x = gx + r() * step, base = gy + 8 + r() * (step - 8);
+          if (!tileOk(x - w * .3, base - 2, match) || !tileOk(x + w * .3, base - 2, match)) continue;
+          const ty = Math.min(base - 2, base - h + WALL_LIFT);
+          if (![x - w * .4, x, x + w * .4].every(X => tileOk(X, ty, match) && tileOk(X, base - 2, match))) continue;
+          if (stands.some(o => o.d && Math.abs(o.x - x) < w * .3 && Math.abs(o.y - base) < 14)) continue;
+          stands.push({ d, x, y: base, sc, flip: r() < .5, tint: r() < .45 ? 0 : 1 + ((r() * 3) | 0) }); break;
+        }
+      }
+    };
+    const P = st.props || {}, names = a => (a || []).filter(n => deco(id, n));
+    for (const rc of L.rects) {
+      if (rc.feat !== 'grove' && rc.feat !== 'rocks') continue;
+      const ft = rc.feat, match = (x, y) => L.K(x, y) === K_ROOF && featOf(x, y) === ft;
+      plant(names(P[ft]), match, ft === 'grove' ? 34 : 40, ft === 'grove' ? 1 : id === 'foundry' ? .6 : 1, rc.seed, rc.x0 * T, rc.y0 * T, (rc.x1 + 1) * T, (rc.y1 + 1) * T);
+      // a low fence round village gardens, on the sides that face open ground
+      if (ft === 'grove' && st.fence) for (let y = rc.y0; y <= rc.y1; y++) for (let x = rc.x0; x <= rc.x1; x++) {
+        const open = (xx, yy) => !L.nat(xx, yy) && tileAt(xx, yy) !== '#' ? true : false;
+        if (open(x, y - 1)) stands.push({ fence: [x * T, y * T + 6, (x + 1) * T, y * T + 6], y: y * T + 6 });
+        if (open(x, y + 1)) stands.push({ fence: [x * T, (y + 1) * T - 4, (x + 1) * T, (y + 1) * T - 4], y: (y + 1) * T - 4 });
+        if (open(x - 1, y)) stands.push({ fence: [x * T + 4, y * T + 6, x * T + 4, (y + 1) * T - 4], y: (y + 1) * T - 4 });
+        if (open(x + 1, y)) stands.push({ fence: [(x + 1) * T - 4, y * T + 6, (x + 1) * T - 4, (y + 1) * T - 4], y: (y + 1) * T - 4 });
+      }
+    }
+    plant(names(P.wild), (x, y) => L.K(x, y) === K_WILD, 46, id === 'foundry' ? .4 : .85, 4242 + id.length * 31, 0, 0, MW * T, MH * T);
+    stands.sort((a, b) => a.y - b.y);
+    this.decoStands = stands.filter(s => !s.fence);
+    for (const s of stands) s.fence ? fence(k, st.fence, ...s.fence) : drawDeco(k, s.d, s.x, s.y, s.sc, s.flip, s.tint);
+  }
+
+
+
   // a raised pixel prop: its sprite as the top, lifted by h, and a darkened slice of it as the front face
   // face (optional): a taller front face than the lift, taken out of the block's own tile (the top is squashed to fit),
   // so it looks taller without covering any more of what's behind it
@@ -381,10 +790,12 @@ export class Renderer {
     k.restore();
     k.strokeStyle = INK; k.lineWidth = 4; k.strokeRect(px + i, py + i - h, s, s + h); k.beginPath(); k.moveTo(px + i, py + i + s - F); k.lineTo(px + i + s, py + i + s - F); k.stroke();
   }
-  drawDynamic(g, row = null, vents = false) {
+  drawDynamic(g, row = null, vents = false, only = null, flat = false) {
     const c = this.c, th = currentMap.theme;
     for (const d of this.dyn) {
-      if (row !== null && (d.y !== row || (tileAt(d.x, d.y) === 'v') !== vents)) continue;
+      if (only && d !== only) continue;
+      if (flat) { const t = tileAt(d.x, d.y); if (t !== ',' && t !== 'o') continue; } // iso: only what lies on the floor; blocks and ducts are drawn in the depth pass
+      if (row !== null && (d.y !== row || ((tileAt(d.x, d.y) === 'v') !== vents && !(this.pxOn && !vents && tileAt(d.x, d.y) === 'v')))) continue;
       const t = tileAt(d.x, d.y), px = d.x * TILE, py = d.y * TILE;
       if (t === 'p' && this.pxOn) {
         const hp = g.tileHp && g.tileHp.has(d.x + ',' + d.y) ? g.tileHp.get(d.x + ',' + d.y) / RULES.plankHp : 1;
@@ -429,7 +840,7 @@ export class Renderer {
           else { c.fillRect(px + 4, py + 2, TILE - 8, 10); c.strokeRect(px + 4, py + 2, TILE - 8, 10); }
         }
       } else if (t === 'v' && this.pxOn) {
-        this.ductGrate(c, d.x, d.y);
+        if (vents || row === null) this.ductTop(c, d.x, d.y); else this.ductBack(c, d.x, d.y);
       } else if (t === 'v') {
         // vent grate over anyone crawling inside
         c.fillStyle = 'rgba(60,58,82,.62)'; c.fillRect(px, py, TILE, TILE);
@@ -453,7 +864,7 @@ export class Renderer {
   }
 
   // ---------- effects ----------
-  add(p) { this.fx.push(Object.assign({ vx: 0, vy: 0, life: .4, size: 6, color: '#fff', kind: 'dot', drag: 3, grow: 0 }, p, { max: p.life || .4 })); }
+  add(p) { this.fx.push(Object.assign({ vx: 0, vy: 0, life: .4, size: 6, color: '#fff', kind: 'dot', drag: 3, grow: 0 }, p, { max: p.life || .4, x0: p.x, y0: p.y })); }
   burst(x, y, n, color, speed = 220, size = 6, life = .4) { for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = rand(.3, 1) * speed; this.add({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color, size: size * rand(.6, 1.2), life: life * rand(.6, 1.2) }); } }
   ring(x, y, r, color, life = .4, width = 10) { this.add({ kind: 'ring', x, y, size: r, color, life, width }); }
   text(x, y, text, color, size = 26) { this.add({ kind: 'text', x, y, vy: -70, text, color, size, life: .8, drag: 1.5 }); }
@@ -634,7 +1045,7 @@ export class Renderer {
   // where to put the muzzle flash for a shot: the barrel tip of the held-gun sprite (null in classic graphics)
   shot(e) { this.lastShot.set(e, this.t); }
   muzzleAt(e) {
-    const l = this.pxOn && this.lastArmed.get(e); if (!l) return null;
+    const l = this.pxOn && !this.iso && this.lastArmed.get(e); if (!l) return null;
     const [mx, my] = muzzleOf(l.fr), fa = l.fr.dir * Math.PI / 4;
     return { x: e.x + (mx - l.fr.s / 2) * l.S, y: e.y + (my - l.fr.s / 2) * l.S + l.oy, a: fa + Math.max(-.4, Math.min(.4, Math.atan2(Math.sin(e.ang - fa), Math.cos(e.ang - fa)))) };
   }
@@ -643,12 +1054,16 @@ export class Renderer {
   drawBodies(g) {
     const c = this.c; c.imageSmoothingEnabled = false;
     this.bodies = this.bodies.filter(b => !b.e.alive);
-    for (const b of this.bodies) {
-      if (b.e.alive) continue;
+    for (const b of this.bodies) this.drawBody(b);
+  }
+  drawBody(b) {
+    const c = this.c; c.imageSmoothingEnabled = false;
+    {
+      if (b.e.alive) return;
       const S = 2.3, real = hasAnim(b.team, 'death'), n = real ? animLen(b.team, 'death') : 1, f = Math.min(n - 1, (this.t - b.t0) * 12);
-      const sfr = b.sk && (skinFrame(b.sk, b.wid, b.team, b.ang, 'death', Math.min(6, (this.t - b.t0) * 12)) || skinFrame(b.sk, 'base', b.team, b.ang, 'death', Math.min(6, (this.t - b.t0) * 12)));
-      const fr = sfr || trooperFrame(b.team, b.ang, real ? 'death' : 'idle', f), size = fr.s * S;
-      c.save(); c.translate(b.x, b.y); c.globalAlpha = .9;
+      const ang = this.sprAng(b.ang), sfr = b.sk && (skinFrame(b.sk, b.wid, b.team, ang, 'death', Math.min(6, (this.t - b.t0) * 12)) || skinFrame(b.sk, 'base', b.team, ang, 'death', Math.min(6, (this.t - b.t0) * 12)));
+      const fr = sfr || trooperFrame(b.team, ang, real ? 'death' : 'idle', f), size = fr.s * S;
+      c.save(); if (this.iso) this.billboard(c, b.x, b.y, 0, b.x, b.y + 35, ISO_SPR); c.translate(b.x, b.y); c.globalAlpha = .9;
       if (!real && !sfr) { c.rotate(Math.PI / 2); c.globalAlpha = .6; }
       c.drawImage(fr.img, fr.sx, fr.sy, fr.s, fr.s, -size / 2, -size / 2 - 10, size, size);
       c.restore();
@@ -932,14 +1347,17 @@ export class Renderer {
     const k = Math.min(1, dt * (ui.camSnap ? 30 : ui.camPoint ? 3.2 : 6)); this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k;
     this.shake = Math.max(0, this.shake - dt * 30);
     const shk = this.shakeOn ? this.shake : 0;
-    const ox = W / 2 - this.cam.x * sc + rand(-1, 1) * shk, oy = H / 2 - this.cam.y * sc + rand(-1, 1) * shk;
+    const shx = rand(-1, 1) * shk, shy = rand(-1, 1) * shk, iso = this.iso, SPR = iso ? ISO_SPR : 1;
+    this.vw = { cx: this.cam.x, cy: this.cam.y, sx: shx, sy: shy };
+    const ox = W / 2 - this.cam.x * sc + shx, oy = H / 2 - this.cam.y * sc + shy;
+    const items = []; // iso: things drawn in the depth-sorted pass with the walls
 
-    c.save(); c.translate(ox, oy); c.scale(sc, sc);
+    c.save(); this.worldXf(c);
     c.imageSmoothingEnabled = !this.pxOn; // crisp pixels for the pixel art
     c.drawImage(this.floor, 0, 0);
 
     { // ground effects (scorch marks, molotov fire): pixelated on the art grid in pixel mode
-      const k = this.pxOn ? this.pxBegin(ox, oy, sc) : c;
+      const pxl = this.pxOn && !iso, k = pxl ? this.pxBegin(ox, oy, sc) : c;
     for (const d of this.decals) {
       if (!this.pxOn) { k.globalAlpha = .5; k.fillStyle = d.color; k.beginPath(); k.ellipse(d.x, d.y, d.r, d.r * .8, d.a, 0, 7); k.fill(); continue; }
       if (d.scorch && fxFrames('scorch')) { k.globalAlpha = .85; fxSprite(k, 'scorch', d.x, d.y, d.r * 2.2); continue; }
@@ -960,7 +1378,12 @@ export class Renderer {
         k.globalAlpha = .35 * life; k.fillStyle = '#ff6a1a'; k.beginPath();
         for (const cell of f.list) { const cx = (cell.x + .5) * TILE, cy = (cell.y + .5) * TILE; k.moveTo(cx + TILE * .62, cy); k.arc(cx, cy, TILE * .62, 0, 7); } k.fill();
         k.globalAlpha = life;
-        for (const cell of f.list) { const h = (cell.x * 31 + cell.y * 17 + f.seed) % 7; fxSprite(k, 'fire', (cell.x + .5) * TILE + (h - 3) * 3, (cell.y + .5) * TILE - 6, TILE * 1.25, this.t * 10 + h); }
+        for (const cell of f.list) {
+          const h = (cell.x * 31 + cell.y * 17 + f.seed) % 7, fx = (cell.x + .5) * TILE + (h - 3) * 3, fy = (cell.y + .5) * TILE;
+          if (iso) { k.save(); this.billboard(k, fx, fy, 0, fx, fy + TILE * .45, ISO_SPR); }
+          fxSprite(k, 'fire', fx, fy - 6, TILE * 1.25, this.t * 10 + h);
+          if (iso) k.restore();
+        }
         k.globalAlpha = 1; continue;
       } else if (this.pxOn) {
         // one ragged burning patch: dark red edge, orange body, yellow hot spots (bands, not soft blur)
@@ -993,8 +1416,9 @@ export class Renderer {
       k.globalAlpha = 1;
     }
 
-      if (this.pxOn) this.pxEnd();
+      if (pxl) this.pxEnd();
     }
+    if (iso && this.dyn && this.dyn.length) this.drawDynamic(g, null, false, null, true); // open doors and broken planks lie on the floor
 
     // guns lying on the floor, gently pulsing so they're easy to spot
     for (const d of g.drops) {
@@ -1008,27 +1432,28 @@ export class Renderer {
       c.fillStyle = '#d9d0ff'; c.fillRect(-w.len / 2 + 5, -2, Math.min(12, w.len * .4), 3);
       }
       c.restore();
-      if (g.player.alive && Math.hypot(d.x - g.player.x, d.y - g.player.y) < 200) this.txt(w.name.toUpperCase(), d.x, d.y - 24, 13, '#fff36b', 'center', .3);
+      if (g.player.alive && Math.hypot(d.x - g.player.x, d.y - g.player.y) < 200) { c.save(); this.billboard(c, d.x, d.y, 0, d.x, d.y, SPR); this.txt(w.name.toUpperCase(), d.x, d.y - 24, 13, '#fff36b', 'center', .3); c.restore(); }
     }
 
-    const b = g.bomb;
-    if (b.state === 'dropped') { this.charge(b.x, b.y + Math.sin(this.t * 4) * 3, 0, false); }
-    if (b.state === 'planted' || b.state === 'defused') this.charge(b.x, b.y, b.pulse || 0, b.state === 'planted');
+    const b = g.bomb, put = (d, f) => iso ? items.push({ d, f }) : f();
+    const upCharge = (x, y, z, pulse, armed) => { c.save(); this.billboard(c, x, y, z, 0, 0, SPR); this.charge(0, 0, pulse, armed); c.restore(); };
+    if (b.state === 'dropped') put(b.x + b.y, () => upCharge(b.x, b.y, iso ? 4 + Math.sin(this.t * 4) * 3 : -Math.sin(this.t * 4) * 5.5, 0, false));
+    if (b.state === 'planted' || b.state === 'defused') put(b.x + b.y, () => upCharge(b.x, b.y, 0, b.pulse || 0, b.state === 'planted'));
 
     // grenades
-    for (const n of g.nades) {
+    for (const n of g.nades) put(n.x + n.y, () => {
       // in the air: a shadow on the floor, and the grenade drawn higher up and a little bigger the higher it flies
       const z = n.z || 0;
       if (z > 1) { c.save(); c.globalAlpha = Math.max(.12, .35 - z / 400); c.fillStyle = INK; c.beginPath(); c.ellipse(n.x, n.y + 4, 9, 4.5, 0, 0, 7); c.fill(); c.restore(); }
-      c.save(); c.translate(n.x, n.y - z * .55); c.scale(1 + z / 260, 1 + z / 260); c.rotate(n.spin);
-      if (this.pxOn && item(c, 'nade_' + n.type, 26)) { c.restore(); continue; }
+      c.save(); this.billboard(c, n.x, n.y, iso ? z + 8 : z, 0, 0, SPR); c.scale(1 + z / 260, 1 + z / 260); c.rotate(n.spin);
+      if (this.pxOn && item(c, 'nade_' + n.type, 26)) { c.restore(); return; }
       c.lineWidth = 3.5; c.strokeStyle = INK; c.fillStyle = n.type === 'flash' ? '#eafcff' : n.type === 'molly' ? '#b5651d' : n.type === 'smoke' ? '#9aa3b5' : '#5fd068';
       rr(c, -7, -9, 14, 18, 5); c.fill(); c.stroke(); c.fillStyle = '#39344f'; c.fillRect(-4, -12, 8, 4);
       c.restore();
-    }
+    });
 
-    if (this.pxOn && this.bodies.length) this.drawBodies(g);
-    const rows = this.pxOn ? new Map() : null;
+    if (this.pxOn && this.bodies.length) { if (iso) { this.bodies = this.bodies.filter(b => !b.e.alive); for (const bd of this.bodies) items.push({ d: bd.x + bd.y - 30, f: () => this.drawBody(bd) }); } else this.drawBodies(g); }
+    const rows = this.pxOn && !iso ? new Map() : null;
     // characters (enemies only when the viewer can actually see them)
     for (const e of g.ents) {
       if (!e.alive) { this.vis.delete(e.id); continue; }
@@ -1039,7 +1464,8 @@ export class Renderer {
         this.vis.set(e.id, a);
       } else this.vis.set(e.id, 1);
       if (a > .02) {
-        if (rows) { const r = Math.floor(e.y / TILE); if (!rows.has(r)) rows.set(r, []); rows.get(r).push([e, a]); }
+        if (iso) items.push({ d: e.x + e.y, f: () => this.isoTrooper(e, g, a, e === g.player) });
+        else if (rows) { const r = Math.floor(e.y / TILE); if (!rows.has(r)) rows.set(r, []); rows.get(r).push([e, a]); }
         else this.trooper(e, g, a, e === g.player);
       }
     }
@@ -1059,14 +1485,25 @@ export class Renderer {
       for (const [e, a, mine] of this.ohq) { c.save(); c.translate(e.x, e.y); c.globalAlpha = a; this.overhead(e, g, a, mine, -58); c.restore(); }
       this.ohq = null; c.globalAlpha = 1;
     }
+    if (iso) {
+      this.ohq = [];
+      c.save(); this.isoPass(g, items, v); c.restore();
+      // you show faintly through anything in front of you
+      if (v && v.alive && this.pxOn) { c.save(); this.isoTrooper(v, g, .22, false, true); c.restore(); }
+      c.save();
+      for (const [e, a, mine] of this.ohq) { this.billboard(c, e.x, e.y, 0, e.x, e.y + 35, ISO_SPR); c.translate(e.x, e.y); c.globalAlpha = a; this.overhead(e, g, a, mine, -58); }
+      c.restore(); this.ohq = null; c.globalAlpha = 1;
+    }
 
     // bullets
     c.lineCap = 'round';
+    if (iso) this.worldXf(c, ISO_GUN);
     for (const bl of g.bullets) {
       const l = Math.hypot(bl.vx, bl.vy), nx = bl.vx / l, ny = bl.vy / l, len = bl.wid === 'longshot' ? 70 : 34;
       c.strokeStyle = INK; c.lineWidth = 9; c.beginPath(); c.moveTo(bl.x - nx * len, bl.y - ny * len); c.lineTo(bl.x, bl.y); c.stroke();
       c.strokeStyle = TEAM[bl.team].shot; c.lineWidth = 5; c.stroke();
     }
+    if (iso) this.worldXf(c);
 
     // aim previews (under the walls so they tuck behind them)
     const pv = g.player;
@@ -1090,20 +1527,20 @@ export class Renderer {
       while (fly.t > 0) {
         stepNade(fly, 1 / 60);
         walked += Math.hypot(fly.x - px, fly.y - py); px = fly.x; py = fly.y;
-        if (walked >= 26) { walked = 0; dots.push({ x: fly.x, y: fly.y - fly.z * .55 }); }
+        if (walked >= 26) { walked = 0; dots.push({ x: fly.x, y: fly.y, z: fly.z }); }
       }
       unstickNade(fly);
       const lx = fly.x, ly = fly.y;
       c.fillStyle = col; c.globalAlpha = .85;
-      for (const p of dots) if (Math.hypot(p.x - pv.x, p.y - pv.y) > 30 && Math.hypot(p.x - lx, p.y - ly) > 12) { c.beginPath(); c.arc(p.x, p.y, 5, 0, 7); c.fill(); }
+      for (const p of dots) if (Math.hypot(p.x - pv.x, p.y - pv.y) > 30 && Math.hypot(p.x - lx, p.y - ly) > 12) { c.save(); this.billboard(c, p.x, p.y, p.z, p.x, p.y); c.beginPath(); c.arc(p.x, p.y, 5, 0, 7); c.fill(); c.restore(); }
       c.globalAlpha = .25; c.beginPath(); c.arc(lx, ly, n.type === 'flash' ? 110 : n.type === 'molly' ? RULES.fireRadius : n.type === 'smoke' ? RULES.smokeRadius : 150, 0, 7); c.fill();
       c.globalAlpha = .9; c.lineWidth = 5; c.strokeStyle = col; c.setLineDash([14, 10]); c.stroke(); c.setLineDash([]);
       c.globalAlpha = 1;
     }
 
     // planks, doors and vent grates: they change during a round, so they're drawn live
-    if (!this.pxOn && this.dyn && this.dyn.length) this.drawDynamic(g);
-    if (!this.wallsEmpty) c.drawImage(this.walls, 0, -(this.wallLift || WALL_H));
+    if (!this.pxOn && !iso && this.dyn && this.dyn.length) this.drawDynamic(g);
+    if (!this.wallsEmpty && !iso) c.drawImage(this.walls, 0, -(this.wallLift || WALL_H));
 
     const texts = [];
     // smoke clouds sit on top of the world: solid pixel-art puffs (dark rim, light body, bright tops), faded as a
@@ -1115,11 +1552,15 @@ export class Renderer {
         const puffs = [];
         // big overlapping puffs so they read as one dense cloud filling the smoke's radius
         for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + s.seed, rr0 = (i % 3 === 0 ? .3 : .6) * R; puffs.push([s.x + Math.cos(a + this.t * .07) * rr0, s.y + Math.sin(a + this.t * .07) * rr0 * .9, R * (i % 3 === 0 ? 1.25 : 1.05), i]); }
-        puffs.push([s.x, s.y - R * .1, R * 1.5, 12]); puffs.sort((p, q) => p[1] - q[1]);
-        for (const [px, py, w, i] of puffs) fxSprite(c, 'smoke', px, py, w, this.t * 6 + i * 1.7);
+        puffs.push([s.x, s.y - R * .1, R * 1.5, 12]); puffs.sort((p, q) => iso ? p[0] + p[1] - q[0] - q[1] : p[1] - q[1]);
+        for (const [px, py, w, i] of puffs) {
+          if (iso) { c.save(); this.billboard(c, px, py, R * .35, px, py, 1); }
+          fxSprite(c, 'smoke', px, py, w, this.t * 6 + i * 1.7);
+          if (iso) c.restore();
+        }
         c.restore();
       }
-    } else if (this.pxOn && g.smokes.length) {
+    } else if (this.pxOn && !iso && g.smokes.length) {
       for (const s of g.smokes) {
         const R = g.smokeR(s), fade = Math.min(1, s.t / 1.5), sk = this.pxBegin(ox, oy, sc), puffs = [];
         for (let i = 0; i < 14; i++) {
@@ -1144,7 +1585,7 @@ export class Renderer {
       c.globalAlpha = .9 * fade; c.fillStyle = '#ebe8f6'; c.beginPath(); c.arc(s.x, s.y - 4, R * .55, 0, 7); c.fill(); c.globalAlpha = 1;
     }
     { // particles: pixelated on the art grid in pixel mode
-      const k = this.pxOn ? this.pxBegin(ox, oy, sc) : c;
+      const pxl = this.pxOn && !iso, k = pxl ? this.pxBegin(ox, oy, sc) : c;
     // particles
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const p = this.fx[i]; p.life -= dt;
@@ -1152,6 +1593,8 @@ export class Renderer {
       const f = p.life / p.max, dr = Math.exp(-p.drag * dt);
       if (p.grav) p.vy += p.grav * dt;
       p.vx *= dr; p.vy *= dr; p.x += p.vx * dt; p.y += p.vy * dt;
+      const up = iso && UPRIGHT.has(p.kind);
+      if (up) { k.save(); this.billboard(k, p.x0, p.y0, p.kind === 'muzzle' ? ISO_GUN : 26, p.x0, p.y0, ISO_SPR); }
       if (p.kind === 'orbit') { const t = 1 - f, r = p.r0 * f; p.x = p.cx + Math.cos(p.a0 + p.turn * t * t) * r; p.y = p.cy + Math.sin(p.a0 + p.turn * t * t) * r * .8; }
       if (p.kind === 'ring') {
         const r = p.size * (1 - f * f); k.globalAlpha = f; k.lineWidth = p.width * f + 2; k.strokeStyle = p.color; k.beginPath(); k.arc(p.x, p.y, r, 0, 7); k.stroke();
@@ -1192,20 +1635,21 @@ export class Renderer {
         k.globalAlpha = f; k.strokeStyle = p.color; k.lineWidth = 7 * f + 2; k.lineCap = 'round';
         k.beginPath(); k.arc(p.x, p.y, p.size, p.a - .9 + (1 - f) * .4, p.a + .9 - (1 - f) * .4); k.stroke();
       } else if (p.kind === 'muzzle') {
-        k.globalAlpha = f; k.save(); k.translate(p.x, p.y); k.rotate(p.a); k.fillStyle = '#fff6a8'; k.strokeStyle = '#ff9d2e'; k.lineWidth = 3;
+        k.globalAlpha = f; k.save(); k.translate(p.x, p.y); k.rotate(this.scrAng(p.a)); k.fillStyle = '#fff6a8'; k.strokeStyle = '#ff9d2e'; k.lineWidth = 3;
         k.beginPath(); k.moveTo(0, -7); k.lineTo(p.size, 0); k.lineTo(0, 7); k.lineTo(6, 0); k.closePath(); k.fill(); k.stroke(); k.restore();
       } else {
         k.globalAlpha = Math.min(1, f * 2); k.fillStyle = p.color; k.beginPath(); k.arc(p.x, p.y, p.size * (p.grow ? 1 + (1 - f) * p.grow : f), 0, 7); k.fill();
       }
+      if (up) k.restore();
       k.globalAlpha = 1;
     }
-      if (this.pxOn) this.pxEnd();
+      if (pxl) this.pxEnd();
     }
-    for (const p of texts) { const f = p.life / p.max; c.globalAlpha = Math.min(1, f * 3); const sz = p.size * (1 + Math.max(0, f - .8) * 2); this.txt(p.text, p.x, p.y, sz, p.color); c.globalAlpha = 1; }
+    for (const p of texts) { const f = p.life / p.max; c.globalAlpha = Math.min(1, f * 3); const sz = p.size * (1 + Math.max(0, f - .8) * 2); c.save(); this.billboard(c, p.x0, p.y0, 0, p.x0, p.y0, SPR); this.txt(p.text, p.x, p.y, sz, p.color); c.restore(); c.globalAlpha = 1; }
     c.restore();
 
     if (v) this.drawFog(v, ox, oy);
-    if (this.botDebug) { c.save(); c.translate(ox, oy); c.scale(sc, sc); this.drawBotDebug(g); c.restore(); } // after the fog so every bot shows
+    if (this.botDebug) { c.save(); this.worldXf(c); this.drawBotDebug(g); c.restore(); } // after the fog so every bot shows
     this.drawHud(g, ui, ox, oy, dt);
     if (this.botDebug) this.drawBotDebugPanel(g, ui);
     this.scale = base;
@@ -1222,7 +1666,7 @@ export class Renderer {
     for (let i = 0; i < N; i++) {
       const a = i / N * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
       const d = Math.min(max, raycast(v.x, v.y, dx, dy, max) + 30);
-      f.lineTo(ox + (v.x + dx * d) * sc, oy + (v.y + dy * d) * sc);
+      const [X, Y] = this.toScreen(v.x + dx * d, v.y + dy * d); f.lineTo(X, Y);
     }
     f.closePath(); f.fillStyle = '#000'; f.fill();
     f.lineJoin = 'round'; f.lineWidth = 14 * sc; f.strokeStyle = 'rgba(0,0,0,.5)'; f.stroke();
@@ -1231,7 +1675,7 @@ export class Renderer {
 
   edgeArrow(wx, wy, ox, oy, label, color) {
     const c = this.c, W = this.W, H = this.H, u = this.u;
-    const sx = ox + wx * this.scale, sy = oy + wy * this.scale, m = 54 * u;
+    const [sx, sy] = this.toScreen(wx, wy), m = 54 * u;
     if (sx > m && sx < W - m && sy > m + 30 * u && sy < H - m) return;
     const a = Math.atan2(sy - H / 2, sx - W / 2);
     const t = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m - 16 * u) / Math.abs(Math.sin(a) || 1e-6));
@@ -1455,7 +1899,7 @@ export class Renderer {
     if (b.state === 'planted' && v && g.role(v) === 'atk') {
       const d = g.ents.find(e => e.alive && e.acting === 'defuse');
       if (d && Math.hypot(v.x - b.x, v.y - b.y) < 900 && Math.sin(this.t * 12) > -.4) {
-        const sx = ox + b.x * this.scale, sy = oy + b.y * this.scale;
+        const [sx, sy] = this.toScreen(b.x, b.y);
         if (sx > 0 && sy > 0 && sx < W && sy < H) this.txt('DEFUSING!', sx, sy - 44 * u, 18 * u, '#ff4d6a');
         else this.edgeArrow(b.x, b.y, ox, oy, '!', '#ff4d6a');
       }
@@ -1467,7 +1911,7 @@ export class Renderer {
       const col = pg.type === 'enemy' ? '#ff4d6a' : pg.type === 'site' ? '#ffb020' : '#3fd0ff';
       const atk = g.role(p) === 'atk';
       const label = pg.type === 'enemy' ? 'ENEMY' : pg.type === 'site' ? (atk ? 'GO ' : 'ROTATE ') + pg.site : 'CHECK HERE';
-      const sx = ox + pg.x * this.scale, sy = oy + pg.y * this.scale, al = Math.min(1, pg.t / .5, (pg.max - pg.t) / .15);
+      const [sx, sy] = this.toScreen(pg.x, pg.y), al = Math.min(1, pg.t / .5, (pg.max - pg.t) / .15);
       if (sx < -20 || sy < -20 || sx > W + 20 || sy > H + 20) { this.edgeArrow(pg.x, pg.y, ox, oy, pg.type === 'site' ? pg.site : '!', col); continue; }
       c.globalAlpha = al;
       const ring = ((pg.max - pg.t) * 1.6) % 1;
@@ -1487,7 +1931,7 @@ export class Renderer {
       if (of.t <= 0 || !of.e.alive) g.orderFx = null;
       else {
         const OC = { go: ['GO GO GO!', '#5cf08a'], wait: ['WAIT!', '#ffd23f'], save: ['SAVE!', '#ff9aa8'], site: [of.label, '#ff9d2e'] }[of.type];
-        const sx = ox + of.e.x * this.scale, sy = oy + of.e.y * this.scale - 52 * u - Math.min(1, (2.2 - of.t) * 6) * 8 * u;
+        const [sx, sy0] = this.toScreen(of.e.x, of.e.y, this.iso ? 40 : 0), sy = sy0 - 52 * u - Math.min(1, (2.2 - of.t) * 6) * 8 * u;
         c.globalAlpha = Math.min(1, of.t / .4);
         c.font = `${15 * u}px ${FONT}`; const tw = c.measureText(OC[0]).width + 18 * u;
         c.fillStyle = OC[1]; c.strokeStyle = INK; c.lineWidth = 3 * u;
@@ -1499,17 +1943,17 @@ export class Renderer {
 
     // damage direction: red arcs around you pointing at whoever hurt you
     if (v && v.alive) {
-      const vx = ox + v.x * this.scale, vy = oy + v.y * this.scale, rad = Math.min(W, H) * .3;
+      const [vx, vy] = this.toScreen(v.x, v.y, this.iso ? 30 : 0), rad = Math.min(W, H) * .3;
       for (let i = this.arcs.length - 1; i >= 0; i--) {
         const a = this.arcs[i]; a.t -= dt; if (a.t <= 0) { this.arcs.splice(i, 1); continue; }
-        const al = Math.min(1, a.t / .6);
+        const al = Math.min(1, a.t / .6), ang = this.scrAng(a.ang);
         c.globalAlpha = al; c.lineCap = 'round';
-        c.strokeStyle = INK; c.lineWidth = 14 * u; c.beginPath(); c.arc(vx, vy, rad, a.ang - .32, a.ang + .32); c.stroke();
-        c.strokeStyle = '#ff3b4f'; c.lineWidth = 8 * u; c.beginPath(); c.arc(vx, vy, rad, a.ang - .3, a.ang + .3); c.stroke();
+        c.strokeStyle = INK; c.lineWidth = 14 * u; c.beginPath(); c.arc(vx, vy, rad, ang - .32, ang + .32); c.stroke();
+        c.strokeStyle = '#ff3b4f'; c.lineWidth = 8 * u; c.beginPath(); c.arc(vx, vy, rad, ang - .3, ang + .3); c.stroke();
         c.fillStyle = '#ff3b4f'; c.beginPath(); // arrowhead pointing outward
-        c.moveTo(vx + Math.cos(a.ang) * (rad + 18 * u), vy + Math.sin(a.ang) * (rad + 18 * u));
-        c.lineTo(vx + Math.cos(a.ang - .09) * (rad + 4 * u), vy + Math.sin(a.ang - .09) * (rad + 4 * u));
-        c.lineTo(vx + Math.cos(a.ang + .09) * (rad + 4 * u), vy + Math.sin(a.ang + .09) * (rad + 4 * u)); c.fill();
+        c.moveTo(vx + Math.cos(ang) * (rad + 18 * u), vy + Math.sin(ang) * (rad + 18 * u));
+        c.lineTo(vx + Math.cos(ang - .09) * (rad + 4 * u), vy + Math.sin(ang - .09) * (rad + 4 * u));
+        c.lineTo(vx + Math.cos(ang + .09) * (rad + 4 * u), vy + Math.sin(ang + .09) * (rad + 4 * u)); c.fill();
       }
       c.globalAlpha = 1;
     } else this.arcs.length = 0;
@@ -1517,7 +1961,7 @@ export class Renderer {
     // hit markers: an X where your shot landed (yellow = crit, red = kill)
     for (let i = this.marks.length - 1; i >= 0; i--) {
       const m = this.marks[i]; m.t -= dt; if (m.t <= 0) { this.marks.splice(i, 1); continue; }
-      const sx = ox + m.x * this.scale, sy = oy + m.y * this.scale, k = m.t / m.max;
+      const [sx, sy] = this.toScreen(m.x, m.y, this.iso ? 30 : 0), k = m.t / m.max;
       const s = (m.kill ? 15 : m.crit ? 12 : 9) * u * (1 + (1 - k) * .4), gap = 4 * u;
       c.globalAlpha = Math.min(1, k * 2); c.lineCap = 'round';
       for (const [w, col] of [[7 * u, INK], [3.5 * u, m.kill ? '#ff3b4f' : m.crit ? '#ffd23f' : '#fff']]) {

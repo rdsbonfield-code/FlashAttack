@@ -65,6 +65,12 @@ New players: tap **TRAINING** on the menu for a 9-step practice session on an em
 
 ## Graphics
 
+The game is drawn with an **isometric camera** (Settings → ISOMETRIC VIEW switches back to the flat top-down camera).
+Only the drawing and the controls change: movement, line of sight, fog of war, bullets, grenades and bots all run on
+the same flat map either way. Walls, crates, planks and doors are raised blocks; characters, flames, smoke and effects
+stand upright; walls in front of you fade so you never lose sight of yourself; up on the stick / W is always up the
+screen.
+
 Two looks, switched with **Settings → PIXEL ART**:
 - **Pixel** (default): art generated with [PixelLab](https://pixellab.ai). Each map has two wang tilesets (floor/wall and
   floor/water or lava) drawn on a dual grid, so wall and water edges join up on their own. Troopers are 8-direction

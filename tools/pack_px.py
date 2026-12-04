@@ -3,7 +3,8 @@ usage: python3 tools/pack_px.py <pixellab out dir>
        python3 tools/pack_px.py <finished dir> --skins-only   (rebuild just the character skins, keep the rest of the pack)
        python3 tools/pack_px.py <out dir> --items-only        (rebuild just items.png: gun icons, grenades, props)
        python3 tools/pack_px.py <dir with tiles/> --tiles-only (rebuild just the map tilesets)
-       python3 tools/pack_px.py <dir with fx/> --fx-only       (rebuild just the effect sprites)"""
+       python3 tools/pack_px.py <dir with fx/> --fx-only       (rebuild just the effect sprites)
+       python3 tools/pack_px.py <dir with props/> --deco-only  (rebuild just deco.png: level scenery, props/<map>/<name>.png)"""
 import json, os, sys
 from PIL import Image
 SRC = [a for a in sys.argv[1:] if not a.startswith('--')][0]; DST = os.path.join(os.path.dirname(__file__), '..', 'www', 'assets', 'px'); os.makedirs(DST, exist_ok=True)
@@ -11,7 +12,8 @@ SKINS_ONLY = '--skins-only' in sys.argv
 ITEMS_ONLY = '--items-only' in sys.argv
 TILES_ONLY = '--tiles-only' in sys.argv
 FX_ONLY = '--fx-only' in sys.argv
-PARTIAL = SKINS_ONLY or ITEMS_ONLY or TILES_ONLY or FX_ONLY
+DECO_ONLY = '--deco-only' in sys.argv
+PARTIAL = SKINS_ONLY or ITEMS_ONLY or TILES_ONLY or FX_ONLY or DECO_ONLY
 pack = {'chars': {}, 'items': {}, 'tiles': {}}
 if PARTIAL: pack = json.load(open(os.path.join(DST, 'pack.json')))
 DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']  # index = angle / 45deg
@@ -147,7 +149,7 @@ ITEMS = {'gun_pip': 'icon_pip', 'gun_whisper': 'icon_whisper', 'gun_buzzer': 'ic
          'crate_docks': 'crate_docks_soft0', 'crate_foundry': 'crate_foundry_soft1'}
 FLIP = set()  # every icon is drawn pointing right
 sheet = []; x = 0
-for k, f in ({} if SKINS_ONLY or TILES_ONLY or FX_ONLY else ITEMS).items():
+for k, f in ({} if SKINS_ONLY or TILES_ONLY or FX_ONLY or DECO_ONLY else ITEMS).items():
     im = trim(Image.open(os.path.join(SRC, 'img', f + '.png')).convert('RGBA'))
     if k in FLIP: im = im.transpose(Image.FLIP_LEFT_RIGHT)  # generated pointing left; every gun must point right
     sheet.append((k, im, x)); x += im.width + 2
@@ -179,6 +181,21 @@ if os.path.isdir(fxdir) and (FX_ONLY or not PARTIAL):
         for i, f in enumerate(frames): strip.paste(f.resize((w, hh), Image.NEAREST) if f.size != (w, hh) else f, (i * w, 0))
         strip.save(os.path.join(DST, f'fx_{key}.png'), optimize=True)
         pack['fx'][key] = {'file': f'fx_{key}.png', 'w': w, 'h': hh, 'n': len(frames)}
+
+# ---- level scenery: props/<map>/<name>.png, trimmed to their pixels, in one sheet -> deco.png + pack['deco'][map][name]
+ddir = os.path.join(SRC, 'props')
+if os.path.isdir(ddir) and (DECO_ONLY or not PARTIAL):
+    pack['deco'] = {}; sheet = []; x = 0
+    for m in sorted(os.listdir(ddir)):
+        if not os.path.isdir(os.path.join(ddir, m)): continue
+        for f in sorted(os.listdir(os.path.join(ddir, m))):
+            if not f.endswith('.png'): continue
+            im = Image.open(os.path.join(ddir, m, f)).convert('RGBA'); bb = im.getbbox()
+            if not bb: continue
+            im = im.crop(bb); sheet.append((m, f[:-4], im, x)); x += im.width + 2
+    H = max(im.height for *_, im, _ in sheet); S3 = Image.new('RGBA', (x, H))
+    for m, n, im, x0 in sheet: S3.paste(im, (x0, 0)); pack['deco'].setdefault(m, {})[n] = [x0, 0, im.width, im.height]
+    S3.save(os.path.join(DST, 'deco.png'), optimize=True)
 
 import hashlib, time
 h = hashlib.sha1()
