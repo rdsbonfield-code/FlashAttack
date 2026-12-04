@@ -1278,6 +1278,10 @@ export class Renderer {
   explosion(x, y, size) { const n = fxFrames('explosion'); if (n) this.add({ kind: 'sprite', key: 'explosion', n, x, y, size, life: .7, drag: 0 }); }
   // kill effects: extra flourish when this player gets a kill
   killFx(id, x, y) {
+    // PixelLab strips: [art px -> world scale, play time in s]
+    const KFX = { confetti: [2.3, 1.07], stars: [2.3, .8], hearts: [2.3, .8], pixels: [2.3, .8], lightning: [1.4, .7], coins: [2.3, .94], frost: [2.3, .83], nova: [2.6, .44], ghost: [2.3, .8], skull: [2.3, .8], vortex: [2.3, 1.4], fireworks: [2.3, 1.14] };
+    const sk = 'kill_' + id, n = this.pxOn && KFX[id] && fxFrames(sk);
+    if (n) { const s = PX.pack.fx[sk]; this.add({ kind: 'sprite', key: sk, n, x, y, size: s.w * KFX[id][0], life: KFX[id][1] / .75, drag: 0 }); if (id === 'coins') this.add({ kind: 'text', x, y: y - 40, vy: -40, text: '+$', color: '#8dffb0', size: 22, life: .9, drag: 1 }); return; }
     const rnd = (a, b) => a + Math.random() * (b - a);
     const cols = ['#ff4d6a', '#ffd23f', '#5cf08a', '#3aa8ff', '#b388ff', '#ff9d2e'];
     if (id === 'confetti') for (let i = 0; i < 26; i++) { const a = rnd(0, 7), s = rnd(120, 420); this.add({ kind: 'square', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 120, color: cols[i % 6], size: rnd(5, 9), life: rnd(.6, 1), drag: 2.2, spin: rnd(-12, 12) }); }
