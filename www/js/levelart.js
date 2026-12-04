@@ -421,8 +421,11 @@ export const HOUSE = {
 // The front wall of a building tile, y0..y1, in the map's material. first / last: the building's corner tiles.
 export function facadeTile(k, mapId, x, y0, y1, first, last, r, thin = false) {
   const H0 = HOUSE[mapId] || HOUSE.dustbowl, w = thin ? H0.thin || H0.wall : H0.wall, F = y1 - y0, T = 64;
-  k.fillStyle = w.base; k.fillRect(x, y0, T, F);
-  if (w.kind === 'plaster') {
+  const tex = (thin && deco(mapId, 'facade_thin')) || deco(mapId, 'facade');
+  if (tex) facadeTex(k, tex, x, y0, y1, last && w.kind === 'timber');
+  else { k.fillStyle = w.base; k.fillRect(x, y0, T, F); }
+  if (tex) { /* the PixelLab wall carries its own material and plinth */ }
+  else if (w.kind === 'plaster') {
     for (let i = 0; i < 14; i++) { k.fillStyle = i % 2 ? w.dark : 'rgba(255,255,255,.25)'; k.fillRect(x + ((r() * 30) | 0) * 2, y0 + ((r() * (F / 2 - 2)) | 0) * 2, 4, 2); }
     if (first) { k.fillStyle = w.dark; for (let y = y0 + 6; y < y1 - 14; y += 16) k.fillRect(x, y, (y / 16) % 2 ? 10 : 6, 12); }
     if (last) { k.fillStyle = w.dark; for (let y = y0 + 6; y < y1 - 14; y += 16) k.fillRect(x + T - ((y / 16) % 2 ? 10 : 6), y, (y / 16) % 2 ? 10 : 6, 12); }
@@ -439,11 +442,27 @@ export function facadeTile(k, mapId, x, y0, y1, first, last, r, thin = false) {
   } else if (w.kind === 'brick') {
     for (let y = y0, row = 0; y < y1; y += 8, row++) { k.fillStyle = w.dark; k.fillRect(x, y + 6, T, 2); for (let xx = x + (row % 2) * 8; xx < x + T; xx += 16) k.fillRect(xx, y, 2, 6); }
   }
-  // plinth along the ground and the shadow of the eaves at the top
-  k.fillStyle = w.plinth; k.fillRect(x, y1 - 12, T, 12); k.fillStyle = 'rgba(255,255,255,.15)'; k.fillRect(x, y1 - 12, T, 2);
+  // plinth along the ground (the PixelLab walls have their own) and the shadow of the eaves at the top
+  if (!tex) { k.fillStyle = w.plinth; k.fillRect(x, y1 - 12, T, 12); k.fillStyle = 'rgba(255,255,255,.15)'; k.fillRect(x, y1 - 12, T, 2); }
   k.fillStyle = 'rgba(20,10,35,.35)'; k.fillRect(x, y0, T, 10);
   if (first) { k.fillStyle = 'rgba(255,255,255,.12)'; k.fillRect(x, y0, 3, F); }
   if (last) { k.fillStyle = 'rgba(20,10,35,.25)'; k.fillRect(x + T - 4, y0, 4, F); }
+}
+
+// a PixelLab wall texture (32 x 48 art px, plinth at the bottom) over one 64-wide face from y0 down to the ground y1 at
+// 2x: it stands on the ground; a shorter face shows its bottom, a taller one repeats the wall above the plinth upward.
+// post: copy its left edge (a timber post) onto the right, closing off a building's last tile
+const PLINTH = 12; // art px of plinth (and a little wall) kept at the bottom when the face is taller than the art
+function facadeTex(k, d, x, y0, y1, post) {
+  const F = y1 - y0, H = d.h * P;
+  const put = (sy, sh, dy) => k.drawImage(d.img, d.x, d.y + sy, d.w, sh, x, dy, d.w * P, sh * P);
+  if (F <= H) put(d.h - F / P, F / P, y0);
+  else {
+    put(0, d.h, y1 - H);
+    const up = d.h - PLINTH; // the wall part above the plinth, repeated upward
+    for (let top = y1 - H; top > y0; top -= up * P) { const h = Math.min(up * P, top - y0); put(up - h / P, h / P, top - h); }
+  }
+  if (post) k.drawImage(d.img, d.x, d.y + Math.max(0, d.h - F / P), 3, Math.min(d.h, F / P), x + 64 - 3 * P, Math.max(y0, y1 - H), 3 * P, Math.min(H, F));
 }
 
 // roof covering, finely: courses of small tiles / slates (each one a touch lighter or darker, a lit top edge and a
