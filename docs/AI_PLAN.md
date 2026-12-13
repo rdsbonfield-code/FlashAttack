@@ -595,6 +595,23 @@ New A/B switches: `noLineups`, `noPopFlash`, `noUtilReact`, `noWallbang`.
     range keeps doing its job while aiming at them.
   - **Effect:** rounds that ran out the clock fell from 6.3% to 1.2%, the average round from 43.9s to
     38.6s, and plants rose from 56% to 63%.
+- **Raiders peeling off a push:**
+  - **Symptom:** halfway to the site on PUSH A, before any contact the player could see, one bot turned
+    round, walked back, then turned round again and rejoined. The team arrived strung out and got outnumbered.
+  - **Cause 1:** a teammate's callout gives every free bot within 1100 a 3 s "go and check" on that spot. On
+    the walk out, the "don't get dragged off your job" test allowed almost anything, because the job was still
+    far away. The entry player skipped the test entirely. So a call from mid or behind pulled one bot
+    back for 3 s.
+  - **Fix 1:** `offPush` in `ai.js`. While heading to a site with the team, pre-plant (walking out, staged or
+    on the hit, the charge carrier included), a raider ignores a sighting that isn't near that site and isn't
+    roughly on the way (more than a 400 detour). Enemies in view still get shot at. Lurkers, the mid player and
+    fakes are unaffected. Walking-away chase time fell from 71 to 12 raider-seconds per ~230 rounds.
+  - **Cause 2:** the lurker rule only checked "hit not called yet and under 40 s". After FAKE (19 of 43 rounds)
+    and MID → A/B (21 of 34 rounds), the lurker left the grouped team. After a fake it walked straight back
+    to the site the team had just left.
+  - **Fix 2:** no lurking after a FAKE or MID → A/B.
+  - **Effect:** match-win A/B over 300 matches each is neutral: `oldChase` 153 vs 147, `oldLurk` 150 vs 150.
+    Bot-only games rarely hit these cases. Games with a human, where the bots wait for the player, hit them more.
 - **RUSH A / RUSH B tactics:** the GO GO GO hit from the start of the round. Everyone sprints straight
   onto the site, with no gathering, lurking or faking. Bot attacking teams pick one about 12% of the time.
 

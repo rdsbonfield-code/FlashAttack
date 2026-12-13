@@ -605,6 +605,19 @@ function ninjaPlant(g, e) {
   if (here.n >= 1 && !there.n && g.timer > eta + RULES.plantTime + 6) { ai.ninjaPlant = true; P.site = other; ai.path = null; }
 }
 
+// A raider on its way to a site with the team (walking out, waiting short of it, or going in on the hit) before the
+// charge is down: a sighting or callout that isn't on or near that site and isn't roughly on the way to it (going via
+// it would add more than a short detour: behind the team, or off to the side in mid) is off the push. The raider keeps
+// going with the team instead of turning round to walk back after it for a few seconds and then turning round again, which strung the team out and got them caught in ones and twos. Someone actually
+// in view still gets shot at (the fight code doesn't check this). Lurkers, the mid player and fakes aren't heading to a
+// site with the team (their holdSite isn't a site), so they still check calls near them. (oldChase: A/B switch)
+function offPush(g, e, L) {
+  const s = SITES[e.ai.holdSite] || (g.bomb.carrier === e ? SITES[e.ai.plantSite] : null); // (the carrier heads for a plant spot)
+  if (!s || g.bomb.state === 'planted' || (g.plan && g.plan.fakeOn)) return false;
+  const dL = Math.hypot(L.x - s.cx, L.y - s.cy);
+  return dL > 600 && Math.hypot(L.x - e.x, L.y - e.y) + dL > Math.hypot(e.x - s.cx, e.y - s.cy) + 400; // more than a short detour
+}
+
 function pickGoal(g, e) {
   const ai = e.ai, b = g.bomb, role = g.role(e);
   // standing orders from a teammate (ping wheel)
@@ -697,9 +710,12 @@ function pickGoal(g, e) {
       if (ms.length) { const s = holdSpotFor(g, e, 'amid', ms); return { x: s.x, y: s.y, mode: 'hold' }; }
     }
     // lurker: wait quietly a few tiles short of the other site, catch rotations, then flank in after the plant or at 40s
-    // (not when the team called PUSH A / B together, and not once the lurker is the only one left)
+    // (not when the team called PUSH A / B together, and not once the lurker is the only one left). Not after a FAKE or
+    // MID -> A / B either: the team has already grouped up, and peeling off then looks like the lurker turning round and
+    // walking away from the hit (after a fake, straight back to the site the team just left). (oldLurk: A/B switch)
     const pushCall = (P.tac === 'pushA' || P.tac === 'pushB') && g.ents.some(o => o.isPlayer && o.team === e.team);
-    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && !pushCall && g.ents.some(o => o !== e && o.alive && o.team === e.team) && SITES[P.site === 'A' ? 'B' : 'A'] && g.cfg.roundTime - g.timer < 40 * roundScale(g)) {
+    const grouped = !ai.oldLurk && (P.fake || P.viaMid);
+    if (e.persona === 'lurker' && c !== e && !P.go && !ai.group && !pushCall && !grouped && g.ents.some(o => o !== e && o.alive && o.team === e.team) && SITES[P.site === 'A' ? 'B' : 'A'] && g.cfg.roundTime - g.timer < 40 * roundScale(g)) {
       const other = P.site === 'A' ? 'B' : 'A', st = stageSpots(other);
       if (st.length) { const s = holdSpotFor(g, e, 'lurk' + other, st); return { x: s.x, y: s.y, mode: 'lurk' }; }
     }
@@ -996,7 +1012,7 @@ function think(g, e, dt) {
     const ok = g.role(e) === 'def'
       ? g.retake || fromGoal < (ai.rot || ai.float || ai.mid ? 520 : 380)
       : g.bomb.state === 'planted' ? fromGoal < 380 || g.time - (ai.heardDefuse ?? -99) < 3 // stay put and play the timer, unless you hear a defuse
-      : e.persona === 'entry' || fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250;
+      : (e.persona === 'entry' || fromGoal < Math.hypot(e.x - goal.x, e.y - goal.y) + 250) && !(!ai.oldChase && offPush(g, e, ai.lastSeen));
     // a bot holding an angle doesn't swing straight back out after losing sight of someone: it waits a beat
     // (its own peek delay) so it isn't re-peeking the same angle the enemy is now aiming at
     const settle = goal.mode === 'hold' && Math.hypot(goal.x - e.x, goal.y - e.y) < 60 && g.time - (ai.lostT ?? -99) < ai.peekDelay;
