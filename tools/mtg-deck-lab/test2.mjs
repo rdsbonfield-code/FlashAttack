@@ -1,0 +1,6 @@
+import fs from'node:fs';import{free,decks,edh}from'./test.mjs';const E=globalThis.Engine;const[,,a,i,k]=process.argv;
+if(a==='c')for(const d of decks){const x=E.combosIn(d);console.log(d.name,x.length);x.forEach(y=>console.log('  ',y.win?'WIN':'   ',y.c.join(' + '),'=>',y.r.join('; '),y.m));
+ for(const o of[{},{buy:true,max:15}]){console.log(' UP',o.buy?'BUY':'OWN');E.upgrades(d,free,o).slice(0,8).forEach(u=>console.log('   +',u.add,'-',u.cut,u.gain,u.e,'|',u.why,'|',u.cutWhy))}}
+if(a==='g'){const L=E.leaders(free).sort((a,b)=>(b.cov||0)-(a.cov||0)).filter((_,j)=>j%k==i),out=[];for(const l of L){const t=Date.now(),d=E.buildDeck(l.n,free),s=E.simulate(d,200);const st=E.stats(d),b=E.bracket(d,s),ch=E.check(d);out.push([l.n,l.ci,(l.cov*100|0)+'%',l.decks,'med',s.med,'B'+b.b,'L'+st.lands,st.avg.toFixed(2),JSON.stringify(st.roles),Date.now()-t+'ms',ch.join(';')].join(' '))}fs.writeFileSync('/tmp/g'+i,out.join('\n')+'\n')}
+if(a==='c')for(const d of decks){console.log(d.name,E.themes(d))}
+if(a==='b2'){for(const n of["Godo, Bandit Warlord",'Auntie Ool, Cursewretch','Brago, King Eternal']){const d=E.buildDeck(n,free,{maxGC:0,casual:true}),s=E.simulate(d,300);const b=E.bracket(d,s);console.log(n,b.b,s.med,b.why.slice(0,2),E.check(d),E.missing(d,free).slice(0,4));if(n[0]=='A')console.log(Object.keys(d.cards).join(', '))}}
