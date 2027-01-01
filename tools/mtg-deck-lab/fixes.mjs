@@ -3,7 +3,8 @@ export default {
   'Rendmaw, Creaking Nest':c=>{c.f=[['E','tok',1,[2,1]],['E','goad',3],['C:multi','tok',1,[2,1]],['C:multi','goad',3]]},
   'The Master of Keys':c=>{c.f=[]}, // X, mill and escape are handled in the engine
   'All That Glitters':c=>{c.ge[0]='#enchantment'},
-  'Mantle of the Ancients':c=>{c.ge[0]='#gear'},
+  'Unfinished Business':c=>{c.f=[['E','rean','creature'],['E','gear',2]]},
+  'Mantle of the Ancients':c=>{c.f=[['E','gear',99]];c.ge[0]='#gear'},
   'Thran Power Suit':c=>{c.ge[0]='#gear'},
   "Sage's Reverie":c=>{c.ge[0]='#aura'},
   'Beastmaster Ascension':c=>{c.an=5;c.R=['threat']},

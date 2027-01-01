@@ -49,7 +49,9 @@ const keep=new Set(names);for(const e of Object.values(edh))Object.keys(e.c).for
 for(const c of all.values())if((c.r||1e9)<=14000||c.lg)keep.add(c.n);
 const lines=a=>'[\n'+a.map(x=>JSON.stringify(x)).join(',\n')+'\n]\n';
 const text=c=>(c.oracle_text??(c.card_faces||[]).map(f=>f.name+': '+(f.oracle_text||'')).join('\n//\n'));
-for(const n of keep)if(rawBy.has(n)&&all.has(n)){const p=pay(text(rawBy.get(n)));if(p.length)all.get(n).pay=p}
+for(const n of keep)if(rawBy.has(n)&&all.has(n)){const p=pay(text(rawBy.get(n)),all.get(n).c);if(p.length)all.get(n).pay=p;
+  // winning off an empty library, as opposed to other alternative wins such as Approach of the Second Sun
+  if(all.get(n).lab&&(/combat damage/i.test(text(rawBy.get(n)))||!/library (has|with) no cards|no cards in (your|it)|number of cards in your library/i.test(text(rawBy.get(n)))))delete all.get(n).lab}
 fs.writeFileSync(O+'cards.json',lines([...keep].map(n=>all.get(n)).filter(Boolean)));
 fs.writeFileSync(O+'edhrec.json',lines(Object.entries(edh).map(([n,e])=>({n,d:e.d,c:e.c}))));
 fs.writeFileSync(O+'edhrec2.json',lines(Object.entries(more).map(([n,e])=>({n,d:e.d,c:e.c}))));

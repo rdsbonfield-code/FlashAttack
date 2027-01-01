@@ -148,6 +148,13 @@ function near(deck){const has=n=>n===deck.cmd||deck.cards[n]>0,ci=get(deck.cmd).
   const had=key(inn);for(const g of G.values()){const more=paid(g.L,{cmd:deck.cmd,cards:{...deck.cards,[g.n]:1}},had);g.wins+=more.length;g.L.push(...more)}
   inn.sort((a,b)=>b.win-a.win||!!a.x.q-!!b.x.q);for(const g of G.values())g.L.sort((a,b)=>b.win-a.win||!!a.x.q-!!b.x.q);
   return{inn,add:[...G.values()].sort((a,b)=>b.wins*3+b.L.length-a.wins*3-a.L.length)}}
+// Cards that would turn a loop already in the deck into a win. open: loops with no such card yet.
+function payoffs(deck,inn=near(deck).inn){const cmd=get(deck.cmd),key=c=>c.slice().sort().join(),raw=inn.filter(y=>!y.win&&!y.x.q&&!y.x.via&&y.x.r.some(r=>/^infinite/i.test(r))).map(y=>({...y.x,win:false}));if(!raw.length)return{loops:0,open:0,add:[]};
+  const done=new Set(inn.filter(y=>y.x.via).map(y=>key(y.x.of))),th=themes(deck),add=[];
+  for(const c of E.all().values()){if(c.ban||c.n===deck.cmd||deck.cards[c.n]>0||!subset(c.ci,cmd.ci)||!(c.pay||c.lab||c.f.some(e=>e[0]==='L'&&/^(drain|hit|draw)$/.test(e[1])||e[1]==='draw'&&e[2]==='X')))continue;
+    const L=E.withPayoffs(raw.slice(),{cmd:deck.cmd,cards:{...deck.cards,[c.n]:1}}).filter(x=>x.via?.includes(c.n)).map(x=>({x:{...x,of:x.c.filter(n=>!x.via.includes(n)),r:[`Wins through ${x.via.join(' and ')}`]},win:true}));if(!L.length)continue;
+    const own=new Map(L.map(y=>[key(y.x.of),y]));add.push({n:c.n,L:[...own.values()],wins:own.size,fresh:[...own.keys()].filter(k=>!done.has(k)).length,s:fit(c,cmd)+themeFit(c,th)})}
+  return{loops:raw.length,open:raw.filter(x=>!done.has(key(x.c))).length,add:add.sort((a,b)=>b.fresh-a.fresh||b.wins-a.wins||b.s-a.s)}}
 // The weakest cards to take out for a newcomer: never a combo piece, a locked card, or the last of your ramp, draw or removal.
 function cuts(deck,add){const c=get(deck.cmd),a=get(add),th=themes(deck),keep=new Set([...(deck.keep||[]),...near(deck).inn.flatMap(x=>x.x.c),...E.combos().filter(x=>x.c.includes(add)).filter(x=>x.c.every(n=>n===add||n===deck.cmd||deck.cards[n])).flatMap(x=>x.c)]),L=[...new Set(expand(deck))],count={};for(const k of L)for(const r of k.R)count[r]=(count[r]||0)+1;
   return L.filter(k=>isLand(k)===isLand(a)&&!keep.has(k.n)&&(!isBasic(k.n)||deck.cards[k.n]>3)&&(isLand(k)||k.R.every(r=>!MIN[r]||a.R.includes(r)||count[r]>MIN[r]))).map(k=>[k.n,isBasic(k.n)?5:fit(k,c)+themeFit(k,th)+(k.R.includes('tutor')?8:0)]).sort((x,y)=>x[1]-y[1]).slice(0,10).map(x=>x[0])}
@@ -173,5 +180,5 @@ function report(deck,{ms=22000,max=1600}={},tick=()=>{}){
 function hand(deck,{hand:h,bottom=[],mull=0,n=900}){const H={hand:h.map(get),bottom:bottom.map(get),mull};
   const mix=opt=>{const a=simulate(deck,n/2,false,21,opt),b=simulate(deck,n/2,true,22,opt);return{avg:(a.avg+b.avg)/2,win:a.win.map((x,i)=>(x+b.win[i])/2),short:(a.short+b.short)/2,cmdT:a.cmdT}};
   return{keep:mix(H),mull:mull<3?mix({mull:mull+1}):null}}
-Object.assign(E,{near,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
+Object.assign(E,{near,payoffs,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
 })(Engine);

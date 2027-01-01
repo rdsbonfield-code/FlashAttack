@@ -58,7 +58,8 @@ function play(deck,cmd,combos,rng,hard,opt={}){
       case'goad':S.goad+=n;break;case'mill':for(let i=0;i<val(n)&&L.length;i++)S.gy.push(L.pop());break;
       case'tutor':{let c=x==='gy'?null:wantPiece();if(c&&!(n==='any'||match(c,n)))c=null;if(!c){let b=-1;for(const q of L)if(!isLand(q)&&(n==='any'||match(q,n))&&(x!=='gy'||isCr(q)||/Artifact/.test(q.t))){const w=x==='gy'||x==='bf'?q.v+worth(q):worth(q)-Math.max(0,q.v-S.lands-2)*3;if(w>b){b=w;c=q}}}
         if(c){L.splice(L.indexOf(c),1);if(x==='gy')S.gy.push(c);else if(x==='bf'&&isPerm(c)&&c.v<=S.lands+3)perm(c);else if(x==='top')L.push(c);else S.hand.push(c)}break}
-      case'rean':{let c=null,b=-1;for(const q of S.gy)if(isPerm(q)&&!isLand(q)&&match(q,n)&&q.v>b){b=q.v;c=q}if(c&&c!==p?.c){S.gy.splice(S.gy.indexOf(c),1);perm(c)}break}}
+      case'rean':{let c=null,b=-1;for(const q of S.gy)if(isPerm(q)&&!isLand(q)&&match(q,n)&&q.v>b){b=q.v;c=q}if(c&&c!==p?.c){S.gy.splice(S.gy.indexOf(c),1);perm(c)}break}
+      case'gear':{if(!S.bf.some(q=>isCr(q.c)))break;const back=S.gy.filter(q=>q.ge&&q!==p?.c).sort((a,b)=>b.v-a.v).slice(0,n);for(const q of back){S.gy.splice(S.gy.indexOf(q),1);S.back=(S.back||0)+1;perm(q)}break}}
     depth--};
   const fireOwn=(p,t)=>{for(const e of p.c.f)if(e[0]===t)eff(e,p)};
   const fire=(t,c)=>{for(const p of S.bf.slice())for(const e of p.c.f){const k=e[0];if(k===t&&t!=='E'&&t!=='T'||(t==='N'||t==='C')&&k.startsWith(t+':')&&c&&match(c,k.slice(2)))eff(e,p)}};
@@ -76,6 +77,8 @@ function play(deck,cmd,combos,rng,hard,opt={}){
     if(isPerm(c)){const p=perm(c);if(c.x&&isCr(c)){p.cnt+=xmana;if(c.n==='The Master of Keys')for(let i=0;i<2*xmana&&L.length;i++)S.gy.push(L.pop())}}
     else{for(const e of c.f)if(e[0]==='E')eff(e);if(c.ri)mana+=c.ri;if(c.xt){extra++;if(c.n!=='Nexus of Fate')S.gy.push(c);else L.splice(rng()*L.length|0,0,c)}else S.gy.push(c);if(c.ov)turnPump+=val(c.ov);if(c.xc)S.xc=1}
     xmana=3};
+  // exile the three cards least worth having, and other good enchantments last
+  const escape=c=>{pay(c);S.gy.splice(S.gy.indexOf(c),1);S.gy.sort((a,b)=>(/Enchantment/.test(a.t)?20:0)+worth(a)-(/Enchantment/.test(b.t)?20:0)-worth(b));S.gy.splice(0,3);if(P?.counter&&c.v>=3&&stopped()){S.gy.push(c);return}S.back=(S.back||0)+1;fire('C',c);perm(c)};
   const guard=c=>c.R.includes('counter')||c.R.includes('protect');
   const stopped=()=>rng()<P.counter&&!(S.hand.some(guard)&&rng()<.6);
   const comboCheck=()=>{if(S.foiled===S.t)return;for(const b of combos){let need=b.m||0,ok=true;for(const c of b.p){if(S.bf.some(p=>p.c===c))continue;if(S.hand.includes(c)||c===cmd&&S.inZone){need+=cost(c)+(c===cmd?S.tax:0);if(!colours(c))ok=false}else ok=false}
@@ -90,11 +93,13 @@ function play(deck,cmd,combos,rng,hard,opt={}){
       for(const c of S.hand){if(isLand(c)||!payable(c))continue;let w=worth(c);if(w<1)continue;if(c.x&&mana-cost(c)<2)continue;if(c.ge&&!S.bf.some(p=>isCr(p.c))&&!/Equipment/.test(c.t))continue;if(c.ov&&!isPerm(c)&&(cnt('creature')<4))continue;if(pieces?.has(c)&&!isPerm(c)&&!c.R.includes('draw')&&!c.R.includes('ramp'))w-=4;
         if(!isPerm(c)&&c.f.some(e=>e[1]==='rean')&&!S.gy.some(q=>isCr(q)&&q.v>3))continue;w+=c.v*.35;if(w>bw){bw=w;best=c}}
       if(cmd&&S.inZone&&payable(cmd,S.tax)&&!(cmd.x&&mana-cost(cmd)-S.tax<1)){const w=7+Math.min(cmd.v,6)*.35+(S.t>3?1.5:0);if(w>bw){best=cmd;zone=true}}
+      // enchantments in the graveyard compete with the hand for the same mana while the commander that gives them escape is out
+      let esc=null;if(cmd?.n==='The Master of Keys'&&S.gy.length>3&&S.bf.some(p=>p.c===cmd))for(const c of S.gy){if(!/Enchantment/.test(c.t)||!payable(c)||worth(c)<=3)continue;const w=worth(c)+c.v*.35-.5;if(w>bw){bw=w;esc=c}}
+      if(esc){escape(esc);continue}
       if(!best)break;castCard(best,zone)}
-    // leftover mana: equip, then activated abilities, then escape for enchantment commanders
+    // leftover mana: activated abilities. Equipping happens in combat
     if(won)return;
     for(const p of S.bf.slice()){for(const e of p.c.f)if(e[0].startsWith('T:')&&!p.tapped&&!(isCr(p.c)&&p.sick)){const[,m,sac]=e[0].split(':');if(+m>mana)continue;if(sac==='sac'){const t=S.tok.find(t=>t.n>0&&t.p<=1);if(!t)continue;t.n--;fire('D')}mana-=+m;p.tapped=true;eff(e,p);if(sac==='self')kill(p);if(won)return;if(sac==='self')break}}
-    if(cmd?.n==='The Master of Keys'&&!S.inZone)for(let i=0;i<4;i++){const q=S.gy.filter(c=>/Enchantment/.test(c.t)&&payable(c)).sort((a,b)=>worth(b)-worth(a))[0];if(!q||S.gy.length<4)break;pay(q);S.gy.splice(S.gy.indexOf(q),1);S.gy.splice(0,3);fire('C',q);perm(q)}
   };
   const combat=()=>{
     if(won)return;
@@ -138,8 +143,11 @@ function play(deck,cmd,combos,rng,hard,opt={}){
     if(clock&&t>=clock&&!won){const i=S.hand.findIndex(c=>!isPerm(c)&&(c.R.includes('counter')||c.R.includes('removal')));if(i>=0&&rng()<.5)S.gy.push(...S.hand.splice(i,1));else{S.lost=t;break}}
   }
   function srcs(){S.maxMana=mana;for(let i=0;i<5;i++)S.src[i]=S.base[i];for(const p of S.bf)if(p.c.m&&!isLand(p.c))addSrc(p.c.m[1],val(p.c.m[0]))}
-  function kill(p){const i=S.bf.indexOf(p);if(i<0)return;S.bf.splice(i,1);if(p.c.an)anth-=p.c.an;if(isCr(p.c))fire('D');if(p.c===cmd)S.inZone=true;else S.gy.push(p.c)}
-  return{t:won?S.t:0,w:won,ko:S.ko||(won?S.t:0),cmd:S.log.cmd||0,ms:S.ms,mull:S.mull,combo:S.log.combo,lib:S.lib,lost:S.lost||0,short:!!S.short,off:!!S.off,flood:!!S.flood}
+  function kill(p){const i=S.bf.indexOf(p);if(i<0)return;
+    // Auras sit on the commander, or on your biggest creature without one, and go to the graveyard with it. Equipment stays.
+    if(isCr(p.c)&&(p.c===cmd||!S.bf.some(q=>q!==p&&isCr(q.c)&&(q.c===cmd||pw(q.c)>pw(p.c)))))for(const q of S.bf.slice())if(q.c.ge&&/Aura/.test(q.c.t)){S.bf.splice(S.bf.indexOf(q),1);S.gy.push(q.c)}
+    S.bf.splice(S.bf.indexOf(p),1);if(p.c.an)anth-=p.c.an;if(isCr(p.c))fire('D');if(p.c===cmd)S.inZone=true;else S.gy.push(p.c)}
+  return{t:won?S.t:0,w:won,ko:S.ko||(won?S.t:0),back:S.back||0,cmd:S.log.cmd||0,ms:S.ms,mull:S.mull,combo:S.log.combo,lib:S.lib,lost:S.lost||0,short:!!S.short,off:!!S.off,flood:!!S.flood}
 }
 
 function expand(deck){const out=[];for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(c)for(let i=0;i<q;i++)out.push(c)}return out}
@@ -149,27 +157,27 @@ function combosIn(deck){const has=n=>n===deck.cmd||deck.cards[n],out=COMBO.filte
 function withPayoffs(out,deck){
   if(out.every(x=>x.win))return out;
   const u=[get(deck.cmd),...new Set(expand(deck))].filter(Boolean),hurts=(c,t)=>c.f.some(e=>t.test(e[0])&&['drain','hit'].includes(e[1])),lab=u.filter(c=>c.lab);
-  for(const x of out.slice()){if(x.win)continue;const r=x.r.join(';'),pay=[],dies=/(^|;)infinite (death|creature sacrifice)/i.test(r);
+  for(const x of out.slice()){if(x.win)continue;const r=x.r.join(';'),pay=[],mana=/(^|;)infinite (((colored|colorless|white|blue|black|red|green) )?mana|mana [^;]*can produce)(;|$)/i.test(r),dies=/(^|;)infinite (death|creature sacrifice)/i.test(r);
     // c.pay, read from the card text, says which endless event hurts the table: creatures or artifacts dying or entering
-    const on=[dies&&'D',(/(^|;)infinite artifact sacrifice/i.test(r)||dies&&/(^|;)infinite artifact LTB/i.test(r))&&'AD',/(^|;)infinite creature ETB(;|$)/i.test(r)&&'N',/(^|;)infinite artifact ETB/i.test(r)&&'AN'].filter(Boolean);
+    const on=[dies&&'D',(/(^|;)infinite artifact sacrifice/i.test(r)||dies&&/(^|;)infinite artifact LTB/i.test(r))&&'AD',/(^|;)infinite creature ETB(;|$)/i.test(r)&&'N',/(^|;)infinite artifact ETB/i.test(r)&&'AN',mana&&'M'].filter(Boolean);
     for(const c of u){if(on.some(k=>c.pay?.includes(k))||/infinite landfall/i.test(r)&&hurts(c,/^L$/))pay.push([c]);
-      if(/infinite landfall/i.test(r)&&c.f.some(e=>e[0]==='L'&&e[1]==='draw')||/infinite [^;]*mana/i.test(r)&&c.f.some(e=>e[1]==='draw'&&e[2]==='X'))for(const l of lab)pay.push([c,l])}
+      if(/infinite landfall/i.test(r)&&c.f.some(e=>e[0]==='L'&&e[1]==='draw')||mana&&c.f.some(e=>e[1]==='draw'&&e[2]==='X'))for(const l of lab)pay.push([c,l])}
     for(const p of pay){const c=[...new Set([...x.c,...p.map(q=>q.n)])];if(c.length>5||out.some(y=>y.win&&y.c.every(n=>c.includes(n))))continue;out.push({c,m:x.m,r:['Win the game'],win:true,via:p.map(q=>q.n)})}}
   return out}
 function simulate(deck,n=1000,hard=false,seed=7,opt){
   const main=expand(deck),cmd=get(deck.cmd),rng=rngOf(seed);
   const cb=combosIn(deck).filter(x=>x.win).slice(0,40).map(x=>({p:x.c.map(get),m:x.m||0}));
   const win=Array(MAXT+1).fill(0),ko=win.slice(),mana=win.slice(),how={};let cs=0,cn=0,mull=0,sh=0,of=0,fl=0;const combo={};
-  const games=[];
+  const games=[];let back=0;
   for(let i=0;i<n;i++){const g=play(main,cmd,cb,rng,hard,opt);games.push(g.w?g.t:99);
     if(g.w){for(let t=g.t;t<=MAXT;t++)win[t]++;how[g.w]=(how[g.w]||0)+1;if(g.combo)combo[g.combo]=(combo[g.combo]||0)+1}
     if(g.ko)for(let t=g.ko;t<=MAXT;t++)ko[t]++;
     for(let t=1;t<=MAXT;t++)mana[t]+=g.ms[t]??g.ms.at(-1);
-    if(g.cmd){cs+=g.cmd;cn++}if(g.mull)mull++;sh+=g.short;of+=g.off;fl+=g.flood}
+    back+=g.back;if(g.cmd){cs+=g.cmd;cn++}if(g.mull)mull++;sh+=g.short;of+=g.off;fl+=g.flood}
   games.sort((a,b)=>a-b);const med=games[n>>1];
   const pc=a=>a.map(x=>Math.round(x/n*1000)/10);
   const avg=games.reduce((a,t)=>a+Math.min(t,MAXT+1),0)/n;
-  return{n,hard,avg,win:pc(win),ko:pc(ko),mana:mana.map(x=>Math.round(x/n*10)/10),med:med===99?null:med,how:Object.fromEntries(Object.entries(how).map(([k,v])=>[k,Math.round(v/n*100)])),
+  return{n,hard,avg,back:Math.round(back/n*10)/10,win:pc(win),ko:pc(ko),mana:mana.map(x=>Math.round(x/n*10)/10),med:med===99?null:med,how:Object.fromEntries(Object.entries(how).map(([k,v])=>[k,Math.round(v/n*100)])),
     cmdT:cn?Math.round(cs/cn*10)/10:null,mull:Math.round(mull/n*100),short:Math.round(sh/n*1000)/10,off:Math.round(of/n*1000)/10,flood:Math.round(fl/n*1000)/10,combo:Object.entries(combo).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>[k,Math.round(v/n*100)])}
 }
 
