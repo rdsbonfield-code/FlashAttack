@@ -1,6 +1,7 @@
 // node test3.mjs gen|opt|tune|split|shop|shared|almost
 import fs from'node:fs';import{decks,free}from'./test.mjs';import'./app/lab.js';const E=globalThis.Engine;
 E.more(Object.fromEntries(JSON.parse(fs.readFileSync('dist/edhrec2.json')).map(x=>[x.n,x])));
+export{decks};
 const D=decks.map(d=>({...d,status:'built'})),[,,op,a,b]=process.argv,t=Date.now(),J=JSON.stringify;
 const bad=(d,own)=>E.check(d).join(';')||'legal';
 if(op==='gen')for(const n of a.split('|'))for(const br of[2,3,4]){console.log('\n'+n,'bracket',br);for(const r of E.generate(n,free,{bracket:br,budget:50}))console.log(' ',r.title,'|',r.sub,'| med',r.sim.med,'t10',r.sim.win[10],'B'+r.b,'buy',r.buy.n,'€'+r.buy.cost.toFixed(2),bad(r.deck))}
@@ -11,4 +12,8 @@ if(op==='shop'){const r=E.shop(D,free,{budget:50,max:10});console.log(r.spent);r
 const own=new Map(free);for(const d of D)for(const[n,q]of[[d.cmd,1],...Object.entries(d.cards)])own.set(n,(own.get(n)||0)+q);
 if(op==='shared'){const r=E.shared(D,free);r.slice(0,14).forEach(p=>console.log('  ',p.n,p.fromName,'->',p.toName,'cut',p.cut,p.gain,'better',p.better.toFixed(0),'refill',E.refill(D.find(d=>d.id===p.from),p.n,free)))}
 if(op==='almost'){const r=E.almost(own,D);console.log(r.length);r.slice(0,10).forEach(p=>console.log('  ',p.n,p.e,p.wins,p.all,p.near?.name,J(p.ex[0].c)))}
+if(op==='opp')for(const d of D){console.log(d.name);for(const k of[false,...Object.keys(E.OPP)]){const s=E.simulate(d,1500,k);console.log('  ',String(k).padEnd(9),'med',s.med,'t8',s.win[8],'t10',s.win[10],'t14',s.win[14])}}
+if(op==='from')for(const r of E.from(a.split('|'),free,{bracket:+b||3,budget:50}))console.log('  ',r.cmd,'|',r.sub,'| med',r.sim.med,'B'+r.b,r.buy.n,'€'+r.buy.cost.toFixed(2),bad(r.deck),'left out',r.left);
+if(op==='report'){const r=E.report(D[+a],{ms:20000});console.log(D[+a].name,'turn',r.turn,'n',r.n,'base',r.base.toFixed(1));const s=r.rows.sort((x,y)=>y.d-x.d),p=x=>console.log('  ',x.n.padEnd(32),x.d.toFixed(1),'±'+(2*x.se).toFixed(1),'seen',x.seen.toFixed(0),'stuck',x.stuck?.toFixed(0),x.held?'held':'');s.slice(0,14).forEach(p);console.log('  …');s.slice(-10).forEach(p)}
+if(op==='hand'){const d=D[+a],c=Object.keys(d.cards),land=c.filter(n=>E.isLand(E.get(n))),sp=c.filter(n=>!E.isLand(E.get(n))).sort((x,y)=>E.get(x).v-E.get(y).v);for(const[l,h]of[['3 lands + cheap',[...land.slice(0,3),...sp.slice(0,4)]],['0 lands',sp.slice(20,27)],['7 lands',land.slice(0,7)],['2 lands + dear',[...land.slice(0,2),...sp.slice(-5)]]]){const r=E.hand(d,{hand:h});console.log('  ',l,'keep',r.keep.avg.toFixed(2),r.keep.win[10],'mull',r.mull.avg.toFixed(2),r.mull.win[10])}const r=E.hand(d,{hand:sp.slice(20,25),bottom:sp.slice(25,27),mull:3});console.log('   mull 3',r.keep.avg.toFixed(2),r.mull)}
 console.log(op,Date.now()-t,'ms');

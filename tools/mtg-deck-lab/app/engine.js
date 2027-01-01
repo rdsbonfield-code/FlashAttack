@@ -16,12 +16,20 @@ function match(c,f){if(f.startsWith('pip'))return!!c.pip?.[+f[3]];switch(f){case
 /* ---------- goldfish ---------- */
 const rngOf=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const MAXT=15;
-function play(deck,cmd,combos,rng,hard){
+// What the rest of the table does. block: chance each attacker without evasion is stopped. spot, wipe, grave: chance per turn from turn `from`.
+// counter: chance a spell of mana value 3+ or a combo is stopped. clock: the turns on which an opponent may win.
+const TYP={block:.55,from:4,wipe:.1,spot:.3};
+const OPP={typical:{name:'Typical table',sub:'some blockers, removal and board wipes',...TYP},removal:{name:'Heavy removal',sub:'your best permanent is removed most turns from turn 3',...TYP,from:3,spot:.7},wipes:{name:'Board wipes',sub:'a wipe about every third turn from turn 4',...TYP,wipe:.3},blocks:{name:'Walls of blockers',sub:'most attackers without evasion are stopped',...TYP,block:.85},grave:{name:'Graveyard hate',sub:'your graveyard is exiled every other turn from turn 3',...TYP,grave:.5},counter:{name:'Counterspells',sub:'a third of your bigger spells and combos are stopped',...TYP,counter:.35},race:{name:'Fast combo deck',sub:'an opponent wins between turns 6 and 10 unless you answer it',...TYP,clock:[6,10]}};
+const oppOf=h=>!h?null:h===true?OPP.typical:OPP[h]||null;
+// opt.hand: start from this hand, with opt.bottom under the library. opt.mull: mulligans already taken. opt.trk: turns each card spent in hand.
+function play(deck,cmd,combos,rng,hard,opt={}){
+  const P=typeof hard==='object'?hard:oppOf(hard);
   const S={lib:deck.slice(),hand:[],gy:[],bf:[],tok:[],lands:0,bonus:0,goad:0,base:[0,0,0,0,0],src:[0,0,0,0,0],treasure:0,opp:[40,40,40],cd:[0,0,0],tax:0,inZone:!!cmd,t:0,types:{},log:{}};
   const L=S.lib;
   const shuffle=()=>{for(let i=L.length-1;i>0;i--){const j=rng()*(i+1)|0;[L[i],L[j]]=[L[j],L[i]]}};
   const isL=c=>isLand(c)||c.ml;
-  for(let m=0;;m++){shuffle();S.hand=L.splice(-7);const l=S.hand.filter(isLand).length,l2=S.hand.filter(isL).length,r=S.hand.filter(c=>c.R.includes('ramp')&&c.v<=2).length;
+  if(opt.hand){for(const c of[...opt.hand,...opt.bottom||[]]){const i=L.indexOf(c);if(i>=0)L.splice(i,1)}shuffle();L.unshift(...opt.bottom||[]);S.hand=opt.hand.slice();S.mull=opt.mull||0}
+  else for(let m=opt.mull||0;;m++){shuffle();S.hand=L.splice(-7);const l=S.hand.filter(isLand).length,l2=S.hand.filter(isL).length,r=S.hand.filter(c=>c.R.includes('ramp')&&c.v<=2).length;
     if(m>=3||l2>=2&&l<=5&&(l2>=3||r)){for(let i=1;i<m;i++){const worst=S.hand.slice().sort((a,b)=>b.v-a.v)[0];S.hand.splice(S.hand.indexOf(worst),1);L.unshift(worst)}S.mull=m;break}
     L.push(...S.hand)}
   let won=null,mana=0,used,extra=0,landsLeft,anth=0,turnPump=0;
@@ -63,12 +71,16 @@ function play(deck,cmd,combos,rng,hard){
   const castCard=(c,fromZone)=>{
     const tx=fromZone?S.tax:0;pay(c,tx);xmana=c.x?mana:3;if(c.x){mana=Math.max(0,mana-xmana);}
     if(fromZone){S.inZone=false;S.tax+=2;S.log.cmd||=S.t}else S.hand.splice(S.hand.indexOf(c),1);
+    if(P?.counter&&c.v>=3&&stopped()){fromZone?S.inZone=true:S.gy.push(c);xmana=3;return}
     fire('C',c);
     if(isPerm(c)){const p=perm(c);if(c.x&&isCr(c)){p.cnt+=xmana;if(c.n==='The Master of Keys')for(let i=0;i<2*xmana&&L.length;i++)S.gy.push(L.pop())}}
     else{for(const e of c.f)if(e[0]==='E')eff(e);if(c.ri)mana+=c.ri;if(c.xt){extra++;if(c.n!=='Nexus of Fate')S.gy.push(c);else L.splice(rng()*L.length|0,0,c)}else S.gy.push(c);if(c.ov)turnPump+=val(c.ov);if(c.xc)S.xc=1}
     xmana=3};
-  const comboCheck=()=>{for(const b of combos){let need=b.m||0,ok=true;for(const c of b.p){if(S.bf.some(p=>p.c===c))continue;if(S.hand.includes(c)||c===cmd&&S.inZone){need+=cost(c)+(c===cmd?S.tax:0);if(!colours(c))ok=false}else ok=false}
-    if(ok&&need<=mana){S.log.combo=b.p.map(c=>c.n).join(' + ');win('Combo');return}}};
+  const guard=c=>c.R.includes('counter')||c.R.includes('protect');
+  const stopped=()=>rng()<P.counter&&!(S.hand.some(guard)&&rng()<.6);
+  const comboCheck=()=>{if(S.foiled===S.t)return;for(const b of combos){let need=b.m||0,ok=true;for(const c of b.p){if(S.bf.some(p=>p.c===c))continue;if(S.hand.includes(c)||c===cmd&&S.inZone){need+=cost(c)+(c===cmd?S.tax:0);if(!colours(c))ok=false}else ok=false}
+    if(ok&&need<=mana){if(P?.counter&&stopped()){S.foiled=S.t;const c=b.p.filter(c=>S.hand.includes(c)).sort((x,y)=>y.v-x.v)[0];if(c){S.hand.splice(S.hand.indexOf(c),1);S.gy.push(c)}mana=Math.max(0,mana-need);return}
+      S.log.combo=b.p.map(c=>c.n).join(' + ');win('Combo');return}}};
   const mainPhase=()=>{for(let guard=0;guard<40&&!won;guard++){
       if(landsLeft>0){let best=null,bw=-1;for(const c of S.hand)if(isLand(c)||c.ml){let w=isLand(c)?5:S.lands<4?2:-2;const m=(c.ml?c.ml[1]:c.m?.[1])||0;for(let i=0;i<5;i++)if(m>>i&1)w+=S.src[i]?.3:cmd?.ci.includes(COL[i])?2:.5;const et=c.ml?c.ml[0]:c.et||0;w+=et?S.t<3?.5:-1:0;if(w>bw){bw=w;best=c}}
         if(best){S.hand.splice(S.hand.indexOf(best),1);landsLeft--;const m=best.ml?best.ml:best.m||[1,0],et=best.ml?best.ml[0]:best.et||0;const mask=m[1];addLand(mask);const ex=!best.ml&&typeof m[0]==='number'&&m[0]>1?m[0]-1:0;S.bonus+=ex;if(!(et===1||et&&rng()<et))mana+=1+ex;if(!best.ml&&best.f.length){const p={c:best,sick:true,cnt:0};S.bf.push(p);fireOwn(p,'E')}if(match(best,'multi'))fire('C:multi');fire('L');continue}}
@@ -95,12 +107,13 @@ function play(deck,cmd,combos,rng,hard){
     for(const k of S.tok)if(!k.sick)for(let i=0;i<k.n&&i<80;i++){const d=k.p+anth+turnPump;if(d>0)at.push({d,ev:k.e})}
     at.sort((a,b)=>(b.cmd?1:0)-(a.cmd?1:0)||b.d-a.d);
     const rounds=S.xc?2:1;S.xc=0;
-    for(let r=0;r<rounds;r++)for(const a of at){let d=a.d;if(hard&&!a.ev){if(rng()<.55)continue}let i=-1;
+    for(let r=0;r<rounds;r++)for(const a of at){let d=a.d;if(P&&!a.ev){if(rng()<P.block)continue}let i=-1;
       if(a.cmd){for(let j=0;j<3;j++)if(S.opp[j]>0&&(i<0||S.cd[j]>S.cd[i]))i=j}else for(let j=0;j<3;j++)if(S.opp[j]>0&&(i<0||S.opp[j]<S.opp[i]))i=j;
       if(i<0)break;S.opp[i]-=d;if(a.cmd){S.cd[i]+=d;if(S.cd[i]>=21&&S.opp[i]>0){S.opp[i]=0;S.log.cdk=(S.log.cdk||0)+1}}}
     if(out())win(S.log.cdk>=2?'Commander damage':'Combat');
   };
   const TOKEN={n:'token',t:'Token Creature',f:[],R:[]};
+  let clock=P?.clock?P.clock[0]+Math.floor(rng()*(P.clock[1]-P.clock[0]+1)):0;
   for(let t=1;t<=MAXT&&!won;t++){
     S.t=t;
     do{ if(extra)extra--;
@@ -108,7 +121,7 @@ function play(deck,cmd,combos,rng,hard){
       for(const p of S.bf){p.sick=false;p.tapped=false;if(p.c.el)landsLeft+=p.c.el}for(const k of S.tok)k.sick=false;
       mana=S.lands+S.bonus+S.treasure;for(const p of S.bf)if(p.c.m&&!isLand(p.c)){const n=val(p.c.m[0]);mana+=n}
       srcs();
-      draw(1);fire('U');if(S.goad)dmgAll(Math.round(S.goad*2*(hard?.4:.7)));if(won)break;mainPhase();combat();
+      draw(1);fire('U');if(S.goad)dmgAll(Math.round(S.goad*2*(P?.4:.7)));if(won)break;mainPhase();combat();
       while(S.hand.length>7){S.hand.sort((a,b)=>worth(a)-worth(b));S.gy.push(S.hand.shift())}
       if(!S.ko&&S.opp.some(x=>x<=0))S.ko=t;
     }while(extra>0&&!won);
@@ -116,14 +129,17 @@ function play(deck,cmd,combos,rng,hard){
     if(!won){if(t===4)S.short=S.lands+S.bonus+S.bf.reduce((a,p)=>a+(p.c.m&&!isLand(p.c)?val(p.c.m[0]):0),0)<4;
       if(t>=3&&t<=6)for(const c of S.hand)if(!isLand(c)&&cost(c)<=S.maxMana&&c.pip.some((n,i)=>n&&S.src[i]<n)){S.off=true;break}
       if(t===8)S.flood=S.hand.filter(isLand).length>=3}
-    if(hard&&t>=4&&!won){
-      if(rng()<.1){for(const p of S.bf.slice())if(isCr(p.c)&&!(p.c.k?.includes('p')&&rng()<.5))kill(p);S.tok=[]}
-      else if(rng()<.3){const tg=S.bf.filter(p=>!isLand(p.c)).sort((a,b)=>(b.c===cmd)-(a.c===cmd)||worth(b.c)-worth(a.c))[0];if(tg&&!(S.hand.some(c=>c.R.includes('protect')||c.R.includes('counter'))&&rng()<.6))kill(tg)}
+    if(opt.trk)for(const c of S.hand)if(!isLand(c))opt.trk.set(c,(opt.trk.get(c)||0)+1);
+    if(P?.grave&&t>=3&&!won&&rng()<P.grave)S.gy=[];
+    if(P&&t>=P.from&&!won){
+      if(rng()<P.wipe){for(const p of S.bf.slice())if(isCr(p.c)&&!(p.c.k?.includes('p')&&rng()<.5))kill(p);S.tok=[]}
+      else if(rng()<P.spot){const tg=S.bf.filter(p=>!isLand(p.c)).sort((a,b)=>(b.c===cmd)-(a.c===cmd)||worth(b.c)-worth(a.c))[0];if(tg&&!(S.hand.some(c=>c.R.includes('protect')||c.R.includes('counter'))&&rng()<.6))kill(tg)}
     }
+    if(clock&&t>=clock&&!won){const i=S.hand.findIndex(c=>!isPerm(c)&&(c.R.includes('counter')||c.R.includes('removal')));if(i>=0&&rng()<.5)S.gy.push(...S.hand.splice(i,1));else{S.lost=t;break}}
   }
   function srcs(){S.maxMana=mana;for(let i=0;i<5;i++)S.src[i]=S.base[i];for(const p of S.bf)if(p.c.m&&!isLand(p.c))addSrc(p.c.m[1],val(p.c.m[0]))}
   function kill(p){const i=S.bf.indexOf(p);if(i<0)return;S.bf.splice(i,1);if(p.c.an)anth-=p.c.an;if(isCr(p.c))fire('D');if(p.c===cmd)S.inZone=true;else S.gy.push(p.c)}
-  return{t:won?S.t:0,w:won,ko:S.ko||(won?S.t:0),cmd:S.log.cmd||0,ms:S.ms,mull:S.mull,combo:S.log.combo,short:!!S.short,off:!!S.off,flood:!!S.flood}
+  return{t:won?S.t:0,w:won,ko:S.ko||(won?S.t:0),cmd:S.log.cmd||0,ms:S.ms,mull:S.mull,combo:S.log.combo,lib:S.lib,lost:S.lost||0,short:!!S.short,off:!!S.off,flood:!!S.flood}
 }
 
 function expand(deck){const out=[];for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(c)for(let i=0;i<q;i++)out.push(c)}return out}
@@ -137,19 +153,20 @@ function combosIn(deck){const has=n=>n===deck.cmd||deck.cards[n],out=COMBO.filte
       if(/infinite landfall/i.test(r)&&c.f.some(e=>e[0]==='L'&&e[1]==='draw')||/infinite [^;]*mana/i.test(r)&&c.f.some(e=>e[1]==='draw'&&e[2]==='X'))for(const l of lab)pay.push([c,l])}
     for(const p of pay){const c=[...new Set([...x.c,...p.map(q=>q.n)])];if(c.length>5||out.some(y=>y.win&&y.c.every(n=>c.includes(n))))continue;out.push({c,m:x.m,r:['Win the game'],win:true,via:p.map(q=>q.n)})}}
   return out}
-function simulate(deck,n=1000,hard=false,seed=7){
+function simulate(deck,n=1000,hard=false,seed=7,opt){
   const main=expand(deck),cmd=get(deck.cmd),rng=rngOf(seed);
   const cb=combosIn(deck).filter(x=>x.win).slice(0,40).map(x=>({p:x.c.map(get),m:x.m||0}));
   const win=Array(MAXT+1).fill(0),ko=win.slice(),mana=win.slice(),how={};let cs=0,cn=0,mull=0,sh=0,of=0,fl=0;const combo={};
   const games=[];
-  for(let i=0;i<n;i++){const g=play(main,cmd,cb,rng,hard);games.push(g.w?g.t:99);
+  for(let i=0;i<n;i++){const g=play(main,cmd,cb,rng,hard,opt);games.push(g.w?g.t:99);
     if(g.w){for(let t=g.t;t<=MAXT;t++)win[t]++;how[g.w]=(how[g.w]||0)+1;if(g.combo)combo[g.combo]=(combo[g.combo]||0)+1}
     if(g.ko)for(let t=g.ko;t<=MAXT;t++)ko[t]++;
     for(let t=1;t<=MAXT;t++)mana[t]+=g.ms[t]??g.ms.at(-1);
     if(g.cmd){cs+=g.cmd;cn++}if(g.mull)mull++;sh+=g.short;of+=g.off;fl+=g.flood}
   games.sort((a,b)=>a-b);const med=games[n>>1];
   const pc=a=>a.map(x=>Math.round(x/n*1000)/10);
-  return{n,hard,win:pc(win),ko:pc(ko),mana:mana.map(x=>Math.round(x/n*10)/10),med:med===99?null:med,how:Object.fromEntries(Object.entries(how).map(([k,v])=>[k,Math.round(v/n*100)])),
+  const avg=games.reduce((a,t)=>a+Math.min(t,MAXT+1),0)/n;
+  return{n,hard,avg,win:pc(win),ko:pc(ko),mana:mana.map(x=>Math.round(x/n*10)/10),med:med===99?null:med,how:Object.fromEntries(Object.entries(how).map(([k,v])=>[k,Math.round(v/n*100)])),
     cmdT:cn?Math.round(cs/cn*10)/10:null,mull:Math.round(mull/n*100),short:Math.round(sh/n*1000)/10,off:Math.round(of/n*1000)/10,flood:Math.round(fl/n*1000)/10,combo:Object.entries(combo).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>[k,Math.round(v/n*100)])}
 }
 
@@ -265,5 +282,5 @@ function check(deck){const o=[],cmd=get(deck.cmd);const t=Object.values(deck.car
   for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(!c){o.push(`${n} is not in the card data`);continue}if(!subset(c.ci,cmd.ci))o.push(`${n} is outside the colour identity`);if(q>1&&!isBasic(n)&&!c.any)o.push(`${q} copies of ${n}`);if(c.ban)o.push(`${n} is banned`)}return o}
 function leaders(free){const o=[];for(const[n,q]of free){const c=get(n);if(q>0&&c?.lg&&!c.ban)o.push({n,ci:c.ci,cov:coverage(n,free),decks:EDH[n]?.d||0})}return o}
 const more=e=>{Object.assign(EDH,e)};
-return{load,more,edh:n=>EDH[n],combos:()=>COMBO,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
+return{OPP,load,more,edh:n=>EDH[n],combos:()=>COMBO,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
 })();

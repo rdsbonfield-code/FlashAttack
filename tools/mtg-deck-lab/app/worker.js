@@ -16,6 +16,9 @@ onmessage=({data:m})=>{
     if(m.op==='shop')r=E.shop(m.decks,free,m.opt);
     if(m.op==='shared')r=E.shared(m.decks,free);
     if(m.op==='almost')r=E.almost(new Map(m.owned),m.decks).slice(0,300);
+    if(m.op==='from')r=E.from(m.cards,free,m.opt,tick);
+    if(m.op==='report')r=E.report(m.deck,m.opt,tick);
+    if(m.op==='hand')r=E.hand(m.deck,m.opt);
     postMessage({id:m.id,r});
   }catch(e){postMessage({id:m.id,err:String(e&&e.message||e)})}
 };

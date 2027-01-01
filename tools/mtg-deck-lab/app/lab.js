@@ -125,5 +125,38 @@ function almost(owned,decks){const G=new Map();E.combos().forEach((x,i)=>{const 
     const r=G.get(n)||{n,e:get(n).e||0,ci:get(n).ci,all:0,wins:0,ex:[]};r.all++;if(win)r.wins++;r.ex.push({c:x.c,r:x.r,win,near,i});G.set(n,r)});
   for(const r of G.values()){r.ex.sort((a,b)=>(b.near?.h||0)/b.c.length-(a.near?.h||0)/a.c.length||b.win-a.win||a.i-b.i);r.near=r.ex[0].near&&r.ex[0].near.h===r.ex[0].c.length-1?r.ex[0].near:null;r.ex=r.ex.slice(0,3)}
   return[...G.values()].sort((a,b)=>!!b.near-!!a.near||b.wins*3+b.all-a.wins*3-a.all)}
-Object.assign(E,{generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
+/* ---------- start from cards ---------- */
+function from(names,own,{bracket:b=3,budget=50,mine=false,count=6}={},tick=()=>{}){
+  const S=names.map(get),need=[...new Set(S.flatMap(c=>[...c.ci]))],o=optOf(b),pop=c=>Math.max(0,9-Math.log10(c.r||40000)*1.9);
+  const made=new Map();for(const x of E.combos()){if(!x.r.some(r=>WINRES.test(r))||!x.c.some(n=>names.includes(n)))continue;for(const n of x.c)if(get(n).lg&&!names.includes(n)&&x.c.every(k=>k===n||names.includes(k)||own.get(k)>0))made.set(n,(made.get(n)||0)+1)}
+  const L=[];for(const c of E.all().values()){if(!c.lg||c.ban||!subset(need,c.ci)||mine&&!(own.get(c.n)>0))continue;const rest=S.filter(s=>s!==c);
+    let s=0,top=null,tv=-1;for(const k of rest){let v=fit(k,c)-pop(k);for(const w of k.w||[])if(c.h?.includes(w))v+=3;s+=v;if(v>tv){tv=v;top=k}}s/=Math.max(1,rest.length);
+    if(rest.length<S.length)s+=40;if(own.get(c.n)>0)s+=6;else if((c.e||0)>budget)continue;s+=Math.min(9,(made.get(c.n)||0)*3)+1.5*Math.log10((E.edh(c.n)?.d||0)+1);L.push({c,s,top})}
+  L.sort((a,b)=>b.s-a.s);const short=L.slice(0,count*3).map(x=>({...x,s:x.s+12*(E.coverage(x.c.n,own)||0)})).sort((a,b)=>b.s-a.s).slice(0,count),out=[];
+  for(const{c,top}of short){const seed=names.filter(n=>n!==c.n),deck=onBudget(c.n,own,{...o,seed},budget),sim=simulate(deck,500),m=made.get(c.n);
+    out.push({cmd:c.n,sub:names.includes(c.n)?'One of your cards, as the commander':[top?E.why(top,c).split(', EDHREC')[0]&&`${top.n}: ${E.why(top,c)}`:'',m?`completes ${m} more combo${m>1?'s':''}`:''].filter(Boolean).join('; '),left:seed.filter(n=>!deck.cards[n]),deck,sim,b:bracket(deck,sim).b,buy:toBuy(deck,own)});tick(out.slice())}
+  return out}
+
+/* ---------- card report ----------
+   Each game is played twice with the same shuffle: once as built and once with a card that does nothing in place of the one being measured.
+   Games where the card never left the library would be identical, so those are not replayed. Half the games face a typical table. */
+const held=c=>!isLand(c)&&!/Artifact|Creature|Enchantment|Planeswalker|Battle/.test(c.t)&&(c.R.includes('wipe')||c.R.length===1&&['removal','counter','protect'].includes(c.R[0]));
+function report(deck,{ms=22000,max=1600}={},tick=()=>{}){
+  const cmd=get(deck.cmd),main=expand(deck),cb=combosIn(deck).filter(x=>x.win).slice(0,40).map(x=>({p:x.c.map(get),m:x.m||0})),cards=[...new Set(main)].filter(c=>!isLand(c));
+  const run=(d,c,i,trk)=>play(d,c,cb,E.rngOf(i*7919+13),i%2===1,{trk});
+  const pre=[];for(let i=0;i<400;i++){const g=run(main,cmd,90000+i);pre.push(g.w?g.t:99)}pre.sort((a,b)=>a-b);const T=Math.max(5,Math.min(12,pre[200]));
+  const blank=c=>({n:'blank',t:'Sorcery',v:c.v,c:'',ci:'',pip:[0,0,0,0,0],f:[],R:['removal'],k:''}),R=cards.map(c=>{const b=blank(c);return{c,d:main.map(x=>x===c?b:x),seen:0,stuck:0,s:0,q:0}});
+  const C={c:cmd,cmdr:true,seen:0,stuck:0,s:0,q:0},no={...blank(cmd),n:'no commander',ci:cmd.ci,v:99};
+  const t0=Date.now();let n=0,base=0,last=0;
+  for(;n<max;n++){const el=Date.now()-t0;if(n>=200&&el>ms)break;if(el-last>400){last=el;tick({pc:Math.round(Math.max(el/ms,n/max)*100),games:n})}
+    const trk=new Map(),g=run(main,cmd,n,trk),w=+(!!g.w&&g.t<=T),lib=new Set(g.lib);base+=w;
+    for(const r of R){if(lib.has(r.c))continue;r.seen++;if((trk.get(r.c)||0)>=3)r.stuck++;const h=run(r.d,cmd,n),x=w-(h.w&&h.t<=T?1:0);r.s+=x;r.q+=x*x}
+    const h=run(main,no,n),x=w-(h.w&&h.t<=T?1:0);C.seen++;C.s+=x;C.q+=x*x}
+  return{turn:T,n,base:base/n*100,rows:[C,...R].map(r=>{const m=r.s/n;return{n:r.c.n,cmdr:r.cmdr,seen:r.seen/n*100,stuck:r.cmdr?null:r.seen?r.stuck/r.seen*100:0,d:m*100,se:Math.sqrt(Math.max(r.q/n-m*m,1/n/n)/n)*100,held:held(r.c),v:r.c.v}})}}
+
+/* ---------- opening hands ---------- */
+function hand(deck,{hand:h,bottom=[],mull=0,n=900}){const H={hand:h.map(get),bottom:bottom.map(get),mull};
+  const mix=opt=>{const a=simulate(deck,n/2,false,21,opt),b=simulate(deck,n/2,true,22,opt);return{avg:(a.avg+b.avg)/2,win:a.win.map((x,i)=>(x+b.win[i])/2),short:(a.short+b.short)/2,cmdT:a.cmdT}};
+  return{keep:mix(H),mull:mull<3?mix({mull:mull+1}):null}}
+Object.assign(E,{from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
 })(Engine);
