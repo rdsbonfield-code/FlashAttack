@@ -20,5 +20,6 @@ export default {
   'Roil Cartographer':c=>{c.f=[['L','life',1]]},
   "Sphinx's Approach":c=>{c.f=[['E','draw',2]];c.R=['draw']},
   'Lotho, Corrupt Shirriff':c=>{c.f=[['U','treasure',1]];c.R=['ramp']},
+  "Light-Paws, Emperor's Voice":c=>{c.f=[['C:aura','tutor','aura','bf','upto']]}, // only for an Aura you cast, and never a dearer one
   'Hulking Metamorph':c=>{c.c='{2}{U}{U}';c.v=4;c.p=3}, // played as its prototype
 };

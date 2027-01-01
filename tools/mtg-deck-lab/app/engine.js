@@ -48,7 +48,7 @@ function play(deck,cmd,combos,rng,hard,opt={}){
   const addSrc=(mask,n)=>{for(let i=0;i<5;i++)if(mask>>i&1)S.src[i]+=n};
   const perm=(c,p)=>{p||={c,sick:true,cnt:0};S.bf.push(p);if(c.m&&!isCr(c)){const n=val(c.m[0]);addSrc(c.m[1],n);mana+=n}if(c.an)anth+=c.an;
     fireOwn(p,'E');fire('N',c);return p};
-  const eff=(e,p)=>{if(won||depth>6)return;depth++;const[,k,n,x]=e;
+  const eff=(e,p,by)=>{if(won||depth>6)return;depth++;const[,k,n,x]=e;
     switch(k){case'draw':draw(Math.min(val(n),12));break;case'loot':if(L.length&&S.hand.length){draw(1);S.hand.sort((a,b)=>worth(a)-worth(b));S.gy.push(S.hand.shift())}break;
       case'tok':{const q=Math.min(val(n),60);if(q>0){S.tok.push({n:q,p:x[0],e:x[1],sick:true});for(let i=0;i<Math.min(q,8);i++)fire('N',TOKEN)}break}
       case'drain':dmgAll(val(n));break;case'hit':hit(val(n));break;
@@ -56,13 +56,13 @@ function play(deck,cmd,combos,rng,hard,opt={}){
       case'treasure':S.treasure+=val(n);mana+=val(n);break;
       case'count':if(p)p.cnt+=val(n);break;case'team':for(const q of S.bf)if(isCr(q.c))q.cnt+=val(n);for(const q of S.tok)q.p+=val(n);break;
       case'goad':S.goad+=n;break;case'mill':for(let i=0;i<val(n)&&L.length;i++)S.gy.push(L.pop());break;
-      case'tutor':{let c=x==='gy'?null:wantPiece();if(c&&!(n==='any'||match(c,n)))c=null;if(!c){let b=-1;for(const q of L)if(!isLand(q)&&(n==='any'||match(q,n))&&(x!=='gy'||isCr(q)||/Artifact/.test(q.t))){const w=x==='gy'||x==='bf'?q.v+worth(q):worth(q)-Math.max(0,q.v-S.lands-2)*3;if(w>b){b=w;c=q}}}
+      case'tutor':{let c=x==='gy'?null:wantPiece();if(c&&!(n==='any'||match(c,n)))c=null;if(!c){let b=-1;for(const q of L)if(!isLand(q)&&(e[4]!=='upto'||q.v<=(by?.v||0))&&(n==='any'||match(q,n))&&(x!=='gy'||isCr(q)||/Artifact/.test(q.t))){const w=x==='gy'||x==='bf'?q.v+worth(q):worth(q)-Math.max(0,q.v-S.lands-2)*3;if(w>b){b=w;c=q}}}
         if(c){L.splice(L.indexOf(c),1);if(x==='gy')S.gy.push(c);else if(x==='bf'&&isPerm(c)&&c.v<=S.lands+3)perm(c);else if(x==='top')L.push(c);else S.hand.push(c)}break}
       case'rean':{let c=null,b=-1;for(const q of S.gy)if(isPerm(q)&&!isLand(q)&&match(q,n)&&q.v>b){b=q.v;c=q}if(c&&c!==p?.c){S.gy.splice(S.gy.indexOf(c),1);perm(c)}break}
       case'gear':{if(!S.bf.some(q=>isCr(q.c)))break;const back=S.gy.filter(q=>q.ge&&q!==p?.c).sort((a,b)=>b.v-a.v).slice(0,n);for(const q of back){S.gy.splice(S.gy.indexOf(q),1);S.back=(S.back||0)+1;perm(q)}break}}
     depth--};
   const fireOwn=(p,t)=>{for(const e of p.c.f)if(e[0]===t)eff(e,p)};
-  const fire=(t,c)=>{for(const p of S.bf.slice())for(const e of p.c.f){const k=e[0];if(k===t&&t!=='E'&&t!=='T'||(t==='N'||t==='C')&&k.startsWith(t+':')&&c&&match(c,k.slice(2)))eff(e,p)}};
+  const fire=(t,c)=>{for(const p of S.bf.slice())for(const e of p.c.f){const k=e[0];if(k===t&&t!=='E'&&t!=='T'||(t==='N'||t==='C')&&k.startsWith(t+':')&&c&&match(c,k.slice(2)))eff(e,p,c)}};
   const worth=c=>{let w=3;const T=S.t;if(combos.some(b=>b.p.includes(c)))w+=4;if(c.R.includes('ramp'))w+=T<5?9-T:0;if(c.R.includes('draw'))w+=4;if(c.R.includes('tutor'))w+=3;if(c.R.includes('threat'))w+=3;if(c.ge)w+=3;if(c.f.length)w+=1;if(isCr(c))w+=Math.min(pw(c),7)*.4;if(c.R.includes('wipe'))w-=6;if((c.R.includes('removal')||c.R.includes('counter')||c.R.includes('protect'))&&!isPerm(c)&&c.R.length===1)w-=5;return w};
   const cost=c=>{let k=c.v;for(const p of S.bf)if(p.c.cr&&match(c,p.c.cr[0]))k-=p.c.cr[1];return Math.max(k,c.pip.reduce((a,b)=>a+b,0))};
   const colours=c=>c.pip.every((n,i)=>!n||S.src[i]+S.treasure>=n+Math.min(used[i],Math.max(0,S.src[i]-n)));
@@ -186,15 +186,24 @@ const subset=(a,b)=>[...a].every(x=>b.includes(x));
 const WANT={ramp:10,draw:10,removal:8,wipe:2,protect:3,counter:2,tutor:2,recur:2};
 const ORDER=['ramp','draw','tutor','removal','wipe','counter','protect','recur','threat'];
 const roleOf=c=>isLand(c)?'land':ORDER.find(r=>c.R.includes(r))||'synergy';
-function fit(c,cmd){
-  const e=EDH[cmd.n]?.c?.[c.n];let s=Math.max(0,9-Math.log10((c.r||40000))*1.9);
-  if(e)s+=26*Math.pow(e[0],.6)+22*Math.max(-.2,e[1]);
-  let th=0;for(const w of cmd.w||[]){if(c.h?.includes(w))th+=3.5;if(c.w?.includes(w))th+=2}
-  s+=Math.min(th,9)*(e?.6:1);
-  for(const t of cmd.tr||[]){if(new RegExp('\\b'+t+'\\b').test(c.t))s+=5;if(c.tr?.includes(t))s+=3}
-  if(c.g)s+=3;
-  return s;
-}
+// A card's score is a blend of two opinions. MIX is the share given to the app's own reading of the cards; the rest goes to EDHREC play rates.
+// test11.mjs is where a third comes from: EDHREC is far better at naming cards people really play, and lists with some of the app's reading win sooner.
+let MIX=1/3;
+function edhrec(c,cmd){const E=EDH[cmd.n],e=E?.c?.[c.n],s=Math.max(0,9-Math.log10((c.r||40000))*1.9);
+  // a page made from few decks says little, so it counts for less
+  return s+(e?(26*Math.pow(e[0],.6)+22*Math.max(-.2,e[1]))*((E.d||0)+50)/((E.d||0)+250):0)}
+// What a card does for its mana, from its rules text alone: 0 to 10.
+const WORTH={draw:3,tok:1.6,drain:2.4,hit:1.5,ramp:3.5,treasure:2,tutor:5,rean:4.5,count:1,team:3,goad:1,loot:1.2,life:.3,mill:.3,gear:5};
+function power(c){if(c.pw!=null)return c.pw;let v=0;for(const[t,k,n,x]of c.f||[]){const q=typeof n==='number'?Math.min(n,6):3,w=(WORTH[k]||0)*(['tutor','rean','gear','goad'].includes(k)?1:q)+(k==='tok'?q*(x?.[0]||0)*.8:0);v+=w*(t==='E'?1:t==='U'?2.6:t.startsWith('T:')?1.5:2.2)}
+  if(isCr(c))v+=(typeof c.p==='number'?c.p:3)*.8+(c.k||'').length*.7;if(c.m&&!isLand(c))v+=4.5*(typeof c.m[0]==='number'?c.m[0]:2);v+=(c.an||0)*5+(c.ov?6:0)+(c.cr?5:0)+(c.ge?4:0)+(c.el?6:0)+(c.xt?10:0);
+  for(const[r,x]of[['removal',6],['wipe',9],['counter',6.5],['protect',4],['recur',3]])if(c.R.includes(r))v+=x;
+  return c.pw=Math.max(0,Math.min(10,4.5+(v-c.v*2.1-1)*.75))}
+function own(c,cmd){let th=0;for(const w of cmd.w||[]){if(c.h?.includes(w))th+=5;if(c.w?.includes(w))th+=3}let s=Math.min(16,th)+power(c);
+  for(const t of cmd.tr||[]){if(new RegExp('\\b'+t+'\\b').test(c.t))s+=7;if(c.tr?.includes(t))s+=4}return s+(c.g?4:0)}
+const fit=(c,cmd,mix=MIX)=>1.5*(1-mix)*edhrec(c,cmd)+1.5*mix*own(c,cmd);
+// How many cards in a draft make something, and how many care about it. A card links well when it supplies what others want, or wants what others supply.
+function linker(deck){const give={},want={};themes(deck);for(const[n,q]of[[deck.cmd,4],...Object.entries(deck.cards)]){const c=get(n);if(!c||isLand(c))continue;for(const t of c.h||[])give[t]=(give[t]||0)+q;for(const t of c.w||[])want[t]=(want[t]||0)+q}
+  const rare=t=>Math.max(.15,1-(BASE[t]||0)*3);return c=>{let s=0;for(const t of c.w||[])s+=Math.min(1,(give[t]||0)/14)*5*rare(t);for(const t of c.h||[])s+=Math.min(1,(want[t]||0)/7)*4*rare(t);return Math.min(14,s)}}
 // What this particular list is doing: themes far more common in it than in the card pool at large.
 let BASE=null;
 function themes(deck){if(!BASE){BASE={};let n=0;for(const c of DB.values()){if(isLand(c))continue;n++;for(const h of c.h||[])BASE[h]=(BASE[h]||0)+1}for(const k in BASE)BASE[k]/=n}
@@ -203,35 +212,65 @@ function themes(deck){if(!BASE){BASE={};let n=0;for(const c of DB.values()){if(i
 const themeFit=(c,th)=>Math.min(18,th.reduce((a,t)=>a+(c.h?.includes(t)?7:0)+(c.w?.includes(t)?5:0),0));
 function why(c,cmd){const e=EDH[cmd.n]?.c?.[c.n],o=[];if(e)o.push(`in ${Math.round(e[0]*100)}% of ${cmd.n.split(',')[0]} decks`);
   const th=(cmd.w||[]).filter(w=>c.h?.includes(w)||c.w?.includes(w));if(th.length)o.push(`fits ${th.slice(0,2).join(' and ')}`);
-  const tr=(cmd.tr||[]).filter(t=>c.t.includes(t));if(tr.length)o.push(tr[0]);if(!o.length&&c.r)o.push(`EDHREC rank ${c.r.toLocaleString('en-GB')}`);return o.join(', ')}
+  const tr=(cmd.tr||[]).filter(t=>c.t.includes(t));if(tr.length)o.push(tr[0]);if(!e&&o.length&&EDH[cmd.n])o.push('not on its EDHREC page');if(!o.length&&c.r)o.push(`EDHREC rank ${c.r.toLocaleString('en-GB')}`);return o.join(', ')}
 const combosWith=(names)=>COMBO.filter(x=>x.c.every(n=>names.has(n)));
 
 const comboMV=x=>x.c.reduce((a,n)=>a+(get(n)?.v||0),0)+(x.m||0);
+/* ---------- styles ----------
+   What a deck is for. want: how many of each role. add: extra score for a card. heavy: cards costing 6 or more. on: does this card belong to the style, for the count shown with each list. */
+const has=(c,...t)=>t.some(x=>c.h?.includes(x)||c.w?.includes(x)),shares=(c,cmd)=>(cmd.w||[]).filter(w=>c.h?.includes(w)||c.w?.includes(w)).length+((cmd.tr||[]).some(t=>c.t.includes(t)||c.tr?.includes(t))?1:0),syn=(c,cmd)=>EDH[cmd.n]?.c?.[c.n]?.[1]||0;
+const STYLES={
+  '':{name:'A bit of everything',sub:'A solid all-round list',on:(c,m)=>shares(c,m)>0||syn(c,m)>.1,say:'work with the commander'},
+  combo:{name:'Combo',sub:'Finds a combo, digs for it and wins with it',want:{tutor:6,draw:12,protect:4,removal:7},on:c=>c.R.includes('tutor')||c.R.includes('draw'),say:'find or draw into the combo'},
+  synergy:{name:'Synergy',sub:'Cards that feed each other and the commander, over general good cards',want:{removal:6},add:(c,m)=>Math.min(3,shares(c,m))*6+Math.max(0,syn(c,m))*26-(shares(c,m)||syn(c,m)>.05?0:7),on:(c,m)=>shares(c,m)>0||syn(c,m)>.1,say:'work with the commander'},
+  theme:{name:'Themed',sub:'One mechanic, creature type or Magic world all the way through',want:{removal:6},on:()=>false,say:'are on theme'},
+  fun:{name:'Just for fun',sub:'Splashy, unusual cards that few people play',want:{removal:6,tutor:0},heavy:12,add:(c,m)=>{const e=EDH[m.n]?.c?.[c.n];return-20*Math.pow(e?.[0]||0,.6)-(c.R.includes('tutor')?8:0)-(c.g?10:0)+((c.r||0)>3000?5:0)+Math.min(8,(c.f?.length||0)*2.5)+(c.R.includes('threat')?3:0)+Math.min(2,shares(c,m))*6},on:(c,m)=>(c.r||1e9)>3000,say:'are cards you rarely see'},
+  big:{name:'Big plays',sub:'Lots of mana, then huge spells and creatures',want:{ramp:14},cap:{ramp:18},heavy:20,add:c=>c.v>=6?9:c.v===5?3:c.v<=2&&!c.R.includes('ramp')?-3:0,on:c=>c.v>=6,say:'cost six or more'},
+  voltron:{name:'One big threat',sub:'Suits up the commander and wins with commander damage',want:{protect:7,removal:6},cap:{protect:12},add:c=>has(c,'auras','equipment','voltron')?11:isCr(c)?-4:0,on:c=>has(c,'auras','equipment','voltron'),say:'suit up or support the commander'},
+  aggro:{name:'Attack early',sub:'Cheap creatures that start swinging at once',want:{ramp:8,wipe:0,removal:6},heavy:4,lands:-1,add:c=>(isCr(c)&&c.v<=3?6:0)+(has(c,'combat','tokens')?4:0)-(c.v>=5?6:0),on:c=>isCr(c)&&c.v<=3||has(c,'combat'),say:'are cheap creatures or help you attack'},
+  control:{name:'Control',sub:'Answers everything, then wins late',want:{removal:13,wipe:5,counter:8,draw:13},cap:{removal:17,wipe:7,counter:12,draw:20},add:c=>isCr(c)&&c.v<=2&&!c.R.length?-5:0,on:c=>['removal','wipe','counter'].some(r=>c.R.includes(r)),say:'are answers'},
+  hug:{name:'Group hug and politics',sub:'Gifts, votes and goading, so every player has a good time',want:{removal:5},add:c=>c.s?.includes('hug')?24:0,on:c=>c.s?.includes('hug'),say:'give, vote or goad'},
+  chaos:{name:'Chaos',sub:'Coin flips, dice and random effects',want:{removal:5},add:c=>c.s?.includes('chaos')?24:0,on:c=>c.s?.includes('chaos'),say:'flip, roll or choose at random'}};
+const typed=(c,t)=>new RegExp('\\b'+t+'\\b').test(c.t)&&isCr(c);
+// theme is a mechanic such as 'tokens', a creature type such as 'Goblin', or a world such as 'world:Innistrad'
+const onTheme=(c,t)=>t.startsWith('world:')?!!c.o?.includes(t.slice(6)):typed(c,t)||!!c.tr?.includes(t)||has(c,t);
+const onStyle=(c,cmd,opt)=>opt.theme?onTheme(c,opt.theme):!!(STYLES[opt.style||'']||STYLES['']).on(c,cmd);
+// things some tables dislike
+const NOPE={tutor:c=>c.R.includes('tutor'),turns:c=>c.xt,counter:c=>c.R.includes('counter'),steal:c=>c.s?.includes('steal'),lock:c=>c.s?.includes('lock'),wipe:c=>c.R.includes('wipe'),discard:c=>c.h?.includes('discard')&&!c.w?.includes('discard')};
+const loopy=x=>x.r.some(r=>/infinite/i.test(r));
+const loopsIn=d=>combosIn(d).filter(x=>!x.via&&loopy(x));
+const chance=(n,k)=>{let h=2166136261^k*16777619;for(let i=0;i<n.length;i++)h=Math.imul(h^n.charCodeAt(i),16777619);h^=h>>>13;h=Math.imul(h,1274126177);return((h^h>>>16)>>>0)/4294967296};
 function buildDeck(cmdName,free,opt={}){
   // Bracket 1-2: no Game Changers, chained turns or two-card infinites. Rebuild without the offending piece until clean.
   // Bracket 3: no cheap two-card infinites.
-  const d=build1(cmdName,free,opt);if(!opt.casual&&!opt.slow)return d;
-  const ban=new Set(opt.ban);for(const x of combosIn(d))if(!x.via&&x.c.length===2&&(opt.casual||comboMV(x)<=7)){const p=x.c.find(n=>n!==cmdName);ban.add(p)}
+  const d=build1(cmdName,free,opt),cmd=get(cmdName);if(!opt.casual&&!opt.slow&&opt.loops!==false)return d;
+  const ban=new Set(opt.ban);
+  // no infinite loops at all: take out the piece that matters least, but never the commander or a card you asked for
+  if(opt.loops===false)for(const x of[...loopsIn(d),...LOOSE.filter(x=>x.c.length>1&&loopy(x)&&x.c.every(n=>n===cmdName||d.cards[n])&&(!x.z||x.z.every(n=>n===cmdName)))]){if(x.c.some(n=>ban.has(n)&&!opt.ban?.has(n)))continue;const p=x.c.filter(n=>n!==cmdName&&!opt.must?.includes(n)).sort((a,b)=>fit(get(a),cmd)-fit(get(b),cmd))[0];if(p)ban.add(p)}
+  for(const x of combosIn(d))if(!x.via&&x.c.length===2&&(opt.casual||comboMV(x)<=7)){const p=x.c.find(n=>n!==cmdName);ban.add(p)}
   return ban.size>(opt.ban?.size||0)?buildDeck(cmdName,free,{...opt,ban}):d;
 }
-function build1(cmdName,free,opt){
-  const cmd=get(cmdName),ci=cmd.ci,pool=[];
-  for(const[n,q]of free){const c=get(n);if(!c||q<1||n===cmdName||isBasic(n)||!subset(c.ci,ci)||c.mld)continue;if(opt.ban?.has(n)||opt.casual&&c.xt)continue;
-    let s=fit(c,cmd);if(opt.theme){const a=c.h?.includes(opt.theme),b=c.w?.includes(opt.theme)||c.tr?.includes(opt.theme),t=new RegExp('\\b'+opt.theme+'\\b').test(c.t);s+=t?16:b?13:a?11:-4}
-    if(opt.own){if(opt.own.get(n)>0)s+=2;else{if(!c.e||c.e>(opt.each??Infinity))continue;s-=c.e*(opt.lam||0)}}
+// Build a draft, see how its cards link up, then build again with that counted in.
+function build1(cmdName,free,opt){const mix=opt.mix??MIX,d=build0(cmdName,free,opt);return mix?build0(cmdName,free,opt,linker(d),mix):d}
+function build0(cmdName,free,opt,link,mix=opt.mix??MIX){
+  const cmd=get(cmdName),ci=cmd.ci,pool=[],ST=STYLES[opt.style||'']||STYLES[''],WN={...WANT,...ST.want,...opt.want},no=(opt.no||[]).map(k=>NOPE[k]).filter(Boolean);
+  for(const[n,q]of free){const c=get(n);if(!c||q<1||n===cmdName||isBasic(n)||!subset(c.ci,ci)||c.mld)continue;if(opt.ban?.has(n)||opt.casual&&c.xt||no.some(f=>f(c)))continue;
+    let s=fit(c,cmd,mix)+(link?1.5*mix*link(c)*.8:0)+(ST.add?.(c,cmd)||0);if(opt.curve)s+=opt.curve==='low'?-Math.max(0,c.v-3)*3:c.v>=5?4:0;if(opt.jig)s+=(chance(n,opt.jig)-.5)*16;
+    if(opt.theme?.startsWith('world:'))s+=onTheme(c,opt.theme)?18*(opt.str||1):-4;else if(opt.theme){const a=c.h?.includes(opt.theme),b=c.w?.includes(opt.theme)||c.tr?.includes(opt.theme),t=new RegExp('\\b'+opt.theme+'\\b').test(c.t);s+=t||a||b?(t?16:b?13:11)*(opt.str||1):-4}
+    if(opt.own){if(opt.own.get(n)>0)s+=2;else{if(!c.e||c.e>Math.min(opt.each??Infinity,opt.cap??Infinity))continue;s-=c.e*(opt.lam||0)}}
     pool.push([c,s])}
   pool.sort((a,b)=>b[1]-a[1]);
   const deck={cmd:cmdName,cards:{}},inD=new Set();let gc=cmd.g?1:0;
   const add=c=>{if(inD.has(c))return false;if(c.g){if(gc>=(opt.maxGC??3))return false;gc++}deck.cards[c.n]=1;inD.add(c);return true};
-  for(const n of opt.seed||[]){const c=get(n);if(c&&n!==cmdName&&!isBasic(n)&&!opt.ban?.has(n))add(c)}
+  for(const n of opt.seed||[]){const c=get(n);if(c&&n!==cmdName&&!isBasic(n)&&!opt.ban?.has(n)&&subset(c.ci,ci))add(c)}
   const spells=pool.filter(([c])=>!isLand(c)),lands=pool.filter(([c])=>isLand(c));
   const nLand=Math.max(34,Math.min(38,ci.length?36+(cmd.v>=6?1:0)+((cmd.w||[]).includes('landfall')?1:0):36));
-  const slots=99-nLand,count={};for(const c of inD)for(const r of c.R)count[r]=(count[r]||0)+1;
-  for(const r of['ramp','draw','removal','wipe','protect'])for(const[c]of spells){if((count[r]||0)>=WANT[r])break;if(inD.has(c)||!c.R.includes(r))continue;
+  const landN=opt.lands||nLand+(ST.lands||0)+(opt.curve==='low'?-1:opt.curve==='high'?1:0),slots=99-landN,count={};for(const c of inD)for(const r of c.R)count[r]=(count[r]||0)+1;
+  for(const r of['ramp','draw','removal','wipe','protect',...['counter','tutor'].filter(r=>(WN[r]??0)>WANT[r])])for(const[c]of spells){if((count[r]||0)>=WN[r])break;if(inD.has(c)||!c.R.includes(r))continue;
     if(r==='ramp'&&c.v>4)continue;if(add(c))for(const x of c.R)count[x]=(count[x]||0)+1}
   let heavy=[...inD].filter(c=>c.v>=6).length;
-  const CAP={ramp:14,removal:11,wipe:4,counter:6,protect:7,tutor:8,draw:18};
-  for(const[c]of spells){if(inD.size>=slots)break;if(inD.has(c))continue;const r=roleOf(c);if(CAP[r]&&(count[r]||0)>=CAP[r])continue;if(c.v>=6&&heavy>=8)continue;if(add(c)){if(c.v>=6)heavy++;for(const x of c.R)count[x]=(count[x]||0)+1}}
+  const CAP={ramp:14,removal:11,wipe:4,counter:6,protect:7,tutor:8,draw:18,...ST.cap},HV=opt.curve==='low'?4:Math.max(ST.heavy||8,opt.curve==='high'?14:0);for(const[r,n]of Object.entries(opt.want||{}))CAP[r]=n+1;
+  for(const[c]of spells){if(inD.size>=slots)break;if(inD.has(c))continue;const r=roleOf(c);if(CAP[r]&&(count[r]||0)>=CAP[r])continue;if(c.v>=6&&heavy>=HV)continue;if(add(c)){if(c.v>=6)heavy++;for(const x of c.R)count[x]=(count[x]||0)+1}}
   for(const[c]of spells){if(inD.size>=slots)break;add(c)}
   // lands
   const pip=[0,0,0,0,0];for(const c of[...inD,cmd])c.pip.forEach((n,i)=>pip[i]+=n);
@@ -293,5 +332,5 @@ function check(deck){const o=[],cmd=get(deck.cmd);const t=Object.values(deck.car
   for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(!c){o.push(`${n} is not in the card data`);continue}if(!subset(c.ci,cmd.ci))o.push(`${n} is outside the colour identity`);if(q>1&&!isBasic(n)&&!c.any)o.push(`${q} copies of ${n}`);if(c.ban)o.push(`${n} is banned`)}return o}
 function leaders(free){const o=[];for(const[n,q]of free){const c=get(n);if(q>0&&c?.lg&&!c.ban)o.push({n,ci:c.ci,cov:coverage(n,free),decks:EDH[n]?.d||0})}return o}
 const more=e=>{Object.assign(EDH,e)};
-return{OPP,load,more,edh:n=>EDH[n],combos:()=>COMBO,loose:()=>LOOSE,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,withPayoffs,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
+return{edhrec,own,power,linker,setMix:m=>{MIX=m},OPP,STYLES,onTheme,onStyle,loopsIn,loopy,typed,load,more,edh:n=>EDH[n],combos:()=>COMBO,loose:()=>LOOSE,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,withPayoffs,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
 })();

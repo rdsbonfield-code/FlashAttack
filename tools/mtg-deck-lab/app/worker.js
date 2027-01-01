@@ -12,6 +12,7 @@ onmessage=({data:m})=>{
     if(m.op==='generate')r=E.generate(m.cmd,free,m.opt,tick);
     if(m.op==='optimise')r=E.optimise(m.deck,free,m.opt,tick);
     if(m.op==='tune')r=E.tune(m.deck,free,tick);
+    if(m.op==='craft')r=E.craft(m.w,free,tick);
     if(m.op==='split')r=E.split(m.cmds,free,m.bracket);
     if(m.op==='shop')r=E.shop(m.decks,free,m.opt);
     if(m.op==='shared')r=E.shared(m.decks,free);

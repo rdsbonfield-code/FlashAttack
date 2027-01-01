@@ -12,26 +12,61 @@ function onBudget(cmdName,own,o,budget){if(!budget)return buildDeck(cmdName,own,
   let d=buildDeck(cmdName,pool,{...o,own,lam:0});if(toBuy(d,own).cost<=budget)return d;
   for(let i=0;i<9;i++){const lam=(lo+hi)/2;d=buildDeck(cmdName,pool,{...o,own,lam,each:Math.max(1,left/2)});if(toBuy(d,own).cost<=budget){best=d;hi=lam}else lo=lam}
   return best||buildDeck(cmdName,own,o)}
-function comboSeed(cmdName,own,o,budget){ // the combo that fits this commander best, with every piece affordable
-  const c=get(cmdName),L=[];E.combos().forEach((x,i)=>{if(!x.r.some(r=>WINRES.test(r)))return;let mv=0,cost=0,f=0,has=false;for(const n of x.c){if(n===cmdName){has=true;continue}const k=get(n);if(!subset(k.ci,c.ci)||k.ban)return;if(k.g&&o.maxGC<1||!budget&&!(own.get(n)>0))return;mv+=k.v;cost+=price(n,own);f+=fit(k,c)}
+function comboSeed(cmdName,own,o,budget,many=2){ // the combo that fits this commander best, with every piece affordable
+  const c=get(cmdName),L=[];E.combos().forEach((x,i)=>{if(!x.r.some(r=>WINRES.test(r))||x.z&&!x.z.every(n=>n===cmdName)||o.loops===false&&E.loopy(x))return;let mv=0,cost=0,f=0,has=false;for(const n of x.c){if(n===cmdName){has=true;continue}const k=get(n);if(!subset(k.ci,c.ci)||k.ban)return;if(k.g&&o.maxGC<1||o.ban?.has(n)||!budget&&!(own.get(n)>0))return;mv+=k.v;cost+=price(n,own);f+=fit(k,c)}
     if(cost>budget*.6||(o.slow&&x.c.length===2&&comboMV(x)<=7))return;const m=x.c.length-(has?1:0);L.push([f/m+(has?14:0)-m*5-mv*.7-i/1500-cost*.05,x])});
-  return L.sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>x[1])}
+  return L.sort((a,b)=>b[0]-a[0]).slice(0,many).map(x=>x[1])}
 function themeChoices(cmdName){const c=get(cmdName);const w=[...(c.tr||[]),...(c.w||[])];const e=E.edh(cmdName)?.c;if(e){const k={};for(const[n,[i,s]]of Object.entries(e))for(const h of get(n)?.h||[])k[h]=(k[h]||0)+Math.max(0,s);for(const[h]of Object.entries(k).sort((a,b)=>b[1]-a[1]))w.push(h)}return[...new Set(w)]}
-function generate(cmdName,own,{bracket:b=3,budget=50,theme=''}={},tick=()=>{}){
-  const o=optOf(b),out=[],seen=[];
+function generate(cmdName,own,{bracket:b=3,budget=50,theme='',style='',loops=true}={},tick=()=>{}){
+  const o={...optOf(b),style,loops},out=[],seen=[];if(style==='combo')b=Math.max(b,2.5);
   const push=(kind,title,sub,deck)=>{const k=new Set(Object.keys(deck.cards));if(seen.some(s=>{let d=0;for(const n of k)if(!s.has(n))d++;return d<5}))return;seen.push(k);
     const sim=simulate(deck,500);const r={kind,title,sub,deck,sim,b:bracket(deck,sim).b,buy:toBuy(deck,own)};out.push(r);tick(out.slice())};
   const ow=new Map(own);
   push('own','Only cards you have spare',own.get(cmdName)>0?'Straight from your binder':'Your binder plus the commander',buildDeck(cmdName,ow,{...o,theme:theme||undefined}));
   if(budget)push('budget',`Best for €${budget}`,theme?`Built around ${LABEL[theme]||theme}`:'Your spare cards plus the most useful buys',onBudget(cmdName,own,{...o,theme:theme||undefined},budget));
-  if(+b>=3){const s=comboSeed(cmdName,own,o,budget);if(s.length)push('combo','Combo finish',`Wins with ${s[0].c.join(' + ')}`,onBudget(cmdName,own,{...o,seed:[...new Set(s.flatMap(x=>x.c))]},budget))}
+  if(+b>2){const s=comboSeed(cmdName,own,o,budget);if(s.length)push('combo','Combo finish',`Wins with ${s[0].c.join(' + ')}`,onBudget(cmdName,own,{...o,seed:[...new Set(s.flatMap(x=>x.c))]},budget))}
   const ch=themeChoices(cmdName).filter(t=>t!==theme&&!['draw','legends'].includes(t)).slice(0,budget?2:4);
   for(const t of ch)push('theme','Leaning on '+(LABEL[t]||t),budget?`Within €${budget}`:'From your spare cards',onBudget(cmdName,own,{...o,theme:t},budget));
+  if(['','combo','aggro'].includes(style)){ // speed is only worth chasing for these
   // tune the quickest list so far with the optimiser, spending only what is left of the budget
   const q=out.slice().sort((a,b)=>b.sim.win.slice(6,12).reduce((x,y)=>x+y,0)-a.sim.win.slice(6,12).reduce((x,y)=>x+y,0))[0];
-  const left=budget-q.buy.cost,t=optimise(q.deck,ow,{goal:'speed',buy:budget>0&&left>2,max:Math.max(1,Math.min(left/6,5)),cap:+b,built:false,limit:8,ms:5000});
-  if(t.sw.length>1&&t.z>t.a+1){const d=swap(q.deck,t.sw);if(toBuy(d,own).cost<=Math.max(budget,q.buy.cost)){const sim=simulate(d,500);out.push({kind:'fast',title:'Tuned for speed',sub:`“${q.title}” after ${t.sw.length} optimiser swaps`,deck:d,sim,b:bracket(d,sim).b,buy:toBuy(d,own)});tick(out.slice())}}
+  const left=budget-q.buy.cost,t=optimise(q.deck,ow,{goal:'speed',buy:budget>0&&left>2,max:Math.max(1,Math.min(left/6,5)),cap:Math.floor(b),built:false,limit:8,ms:5000});
+  if(t.sw.length>1&&t.z>t.a+1){const d=swap(q.deck,t.sw);if(!(loops===false&&E.loopsIn(d).length)&&toBuy(d,own).cost<=Math.max(budget,q.buy.cost)){const sim=simulate(d,500);out.push({kind:'fast',title:'Tuned for speed',sub:`“${q.title}” after ${t.sw.length} optimiser swaps`,deck:d,sim,b:bracket(d,sim).b,buy:toBuy(d,own)});tick(out.slice())}}}
   if(budget)push('max','No price limit','What EDHREC players run, at any price',buildDeck(cmdName,wide(cmdName,own),{...o,own,lam:0,theme:theme||undefined}));
+  return out}
+
+/* ---------- deck wizard ----------
+   w: {style, theme, cmd, ci, bracket, loops, gc, no:[], curve, lands, want:{}, budget, each, must:[], avoid:[], mine, jig} */
+const ciOk=(ci,f)=>!f||(f==='3'?ci.length>2:+f?ci.length===+f:[...f].every(x=>ci.includes(x)));
+// Commanders that suit the chosen style, judged by the spare cards each could use for it. n: how many of those cards there are.
+function rank(own,w){const S=w.style||'',pool=[...own].filter(x=>x[1]>0).map(x=>get(x[0])).filter(c=>c&&!c.ban&&!isLand(c)),need=[...new Set((w.must||[]).flatMap(n=>[...(get(n)?.ci||'')]))],by=new Map();
+  // most styles ask the same thing of a card whoever leads, so count once per colour combination
+  const fixed=w.theme||!['','synergy'].includes(S),tally=c=>{const k=fixed?c.ci:c.n;if(!by.has(k))by.set(k,pool.reduce((a,x)=>a+(x!==c&&subset(x.ci,c.ci)&&E.onStyle(x,c,w)),0));return by.get(k)};
+  const wins=new Map();if(S==='combo')for(const x of E.combos()){if(!x.r.some(r=>WINRES.test(r))||w.loops===false&&E.loopy(x))continue;for(const n of x.c)if(get(n).lg&&(!x.z||x.z.every(k=>k===n))&&x.c.every(k=>k===n||own.get(k)>0))wins.set(n,(wins.get(n)||0)+1)}
+  const src=w.mine===false?[...E.all().values()].filter(c=>c.lg&&!c.ban&&((c.r||1e9)<9000||own.get(c.n)>0)):pool.filter(c=>c.lg),L=[];
+  for(const c of src){if(!ciOk(c.ci,w.ci)||!subset(need,c.ci)||w.avoid?.includes(c.n))continue;if(!(own.get(c.n)>0)&&(c.e||1e9)>Math.min(w.budget||0,w.each||Infinity))continue;
+    const n=tally(c),cov=E.coverage(c.n,own)||0;let s=Math.min(n,45)*(fixed?.7:.5)+cov*(fixed?5:22);
+    if(w.theme)s+=(c.w?.includes(w.theme)||c.tr?.includes(w.theme)?14:0)+(E.onTheme(c,w.theme)?9:0);
+    if(S==='voltron')s+=(c.w||[]).some(t=>['voltron','auras','equipment'].includes(t))?14:0;if(S==='aggro')s+=(c.w?.includes('combat')?8:0)+(c.v<=4?4:-3);if(S==='big')s+=c.v>=5?5:0;if(S==='control')s+=(c.ci.includes('U')?4:0)+(c.w?.includes('spells')?7:0);
+    if(S==='combo')s+=Math.min(18,(wins.get(c.n)||0)*6);if(['hug','chaos'].includes(S))s+=c.s?.includes(S)?16:0;if(S==='fun')s+=(c.r||0)>4000?8:0;
+    L.push({n:c.n,ci:c.ci,s,on:n,cov})}
+  return L.sort((a,b)=>b.s-a.s||a.n.localeCompare(b.n))}
+function craft(w,own,tick=()=>{}){
+  const S=w.style||'',budget=+w.budget||0,o=optOf(w.bracket||3),out=[],must=w.must||[],say=w.theme?'are on theme':(E.STYLES[S]||E.STYLES['']).say;
+  if(w.gc!=null&&w.gc!=='')o.maxGC=Math.min(o.maxGC,+w.gc);
+  Object.assign(o,{style:S,loops:w.loops!==false,no:w.no||[],curve:w.curve||'',lands:+w.lands||0,want:w.want||{},theme:w.theme||undefined,cap:+w.each||undefined,mix:w.mix==null||w.mix===''?undefined:+w.mix,must,ban:new Set(w.avoid||[])});
+  const make=(cmd,title,sub,x={},money=budget)=>{const q={...o,...x,seed:[...new Set([...must,...(x.seed||[])])].filter(n=>n!==cmd)},deck=onBudget(cmd,own,q,money),k=new Set(Object.keys(deck.cards));
+    if(out.some(r=>r.deck.cmd===cmd&&[...k].filter(n=>!(n in r.deck.cards)).length<5))return;
+    const sim=simulate(deck,500),L=expand(deck).filter(c=>!isLand(c)),on=L.filter(c=>E.onStyle(c,get(cmd),o)).length;
+    const pg=E.edh(cmd)?.c;out.push({title,sub,off:pg?L.filter(c=>!pg[c.n]).length:0,deck,sim,b:bracket(deck,sim).b,buy:toBuy(deck,own),on,say,note:S==='combo'&&!x.seed?`No ${w.loops===false?'combo without a loop':'combo'} fits these choices, so this is a general list`:'',loops:E.loopsIn(deck).length,left:must.filter(n=>n!==cmd&&!deck.cards[n])});tick(out.slice())};
+  const cmds=w.cmd?[w.cmd]:rank(own,w).slice(0,4).map(x=>x.n),jig=+w.jig||0,seeds=c=>S==='combo'?comboSeed(c,own,o,budget,3):[];
+  if(!w.cmd)for(const c of cmds){const s=seeds(c)[0];make(c,c,s?`Wins with ${s.c.join(' + ')}`:'',{jig,seed:s?.c})}
+  else{const c=w.cmd,s=seeds(c);
+    if(s.length)s.forEach(x=>make(c,x.c.filter(n=>n!==c).join(' + '),'Built to find this combo',{jig,seed:x.c}));
+    else make(c,'Best match','Your choices, as closely as the cards allow',{jig});
+    if(w.theme||S&&S!=='combo')make(c,'Turned up','Leans harder into the style',{jig,str:1.8,want:{draw:8,removal:5,ramp:9,...o.want}});
+    make(c,'A different take','The same choices with some other cards',{jig:jig+101,seed:s[1]?.c||s[0]?.c});
+    if(budget)make(c,'From spare cards','The same choices without buying, apart from cards you asked for',{jig,seed:s.find(x=>x.c.every(n=>n===c||own.get(n)>0))?.c},0)}
   return out}
 
 /* ---------- optimiser ----------
@@ -46,7 +81,7 @@ function optimise(deck,own,{goal='speed',buy=false,max=5,cap=4,built=true,limit=
   const winners=new Set(combosIn(deck).filter(x=>x.win).flatMap(x=>x.c)),keep=new Set([...(deck.keep||[]),...winners]);
   const cost=n=>built?get(n).e||0:price(n,own),val=c=>fit(c,cmd)+themeFit(c,th);
   // EDHREC keeps the search honest: a card hardly anyone runs here, or one most people do, outranks a small simulated gain.
-  const e=E.edh(deck.cmd)?.c,listed=c=>!e||Object.keys(e).length<120||e[c.n]||(c.r||1e9)<=900||(c.tr||[]).some(t=>(cmd.tr||[]).includes(t)),loved=c=>(e?.[c.n]?.[0]||0)>=(goal==='cheap'?.5:.35);
+  const e=E.edh(deck.cmd)?.c,listed=c=>!e||E.own(c,cmd)>=17||Object.keys(e).length<120||e[c.n]||(c.r||1e9)<=900||(c.tr||[]).some(t=>(cmd.tr||[]).includes(t)),loved=c=>(e?.[c.n]?.[0]||0)>=.5;
   let cuts=cards.filter(c=>!isLand(c)&&!keep.has(c.n)&&!loved(c));
   cuts=goal==='cheap'?cuts.filter(c=>cost(c.n)>=1).sort((a,b)=>cost(b.n)-cost(a.n)).slice(0,20):cuts.sort((a,b)=>val(a)-val(b)).slice(0,28);
   if(!cuts.length)return{sw:[],note:goal==='cheap'?'Nothing in this deck costs €1 or more.':'Every card is locked.'};
@@ -126,8 +161,8 @@ function almost(owned,decks){const G=new Map();E.combos().forEach((x,i)=>{const 
   for(const r of G.values()){r.ex.sort((a,b)=>(b.near?.h||0)/b.c.length-(a.near?.h||0)/a.c.length||b.win-a.win||a.i-b.i);r.near=r.ex[0].near&&r.ex[0].near.h===r.ex[0].c.length-1?r.ex[0].near:null;r.ex=r.ex.slice(0,3)}
   return[...G.values()].sort((a,b)=>!!b.near-!!a.near||b.wins*3+b.all-a.wins*3-a.all)}
 /* ---------- start from cards ---------- */
-function from(names,own,{bracket:b=3,budget=50,mine=false,count=6}={},tick=()=>{}){
-  const S=names.map(get),need=[...new Set(S.flatMap(c=>[...c.ci]))],o=optOf(b),pop=c=>Math.max(0,9-Math.log10(c.r||40000)*1.9);
+function from(names,own,{bracket:b=3,budget=50,mine=false,count=6,style='',loops=true}={},tick=()=>{}){
+  const S=names.map(get),need=[...new Set(S.flatMap(c=>[...c.ci]))],o={...optOf(b),style,loops,must:names},pop=c=>Math.max(0,9-Math.log10(c.r||40000)*1.9);
   const made=new Map();for(const x of E.combos()){if(!x.r.some(r=>WINRES.test(r))||!x.c.some(n=>names.includes(n)))continue;for(const n of x.c)if(get(n).lg&&!names.includes(n)&&(!x.z||x.z.every(k=>k===n))&&x.c.every(k=>k===n||names.includes(k)||own.get(k)>0))made.set(n,(made.get(n)||0)+1)}
   const L=[];for(const c of E.all().values()){if(!c.lg||c.ban||!subset(need,c.ci)||mine&&!(own.get(c.n)>0))continue;const rest=S.filter(s=>s!==c);
     let s=0,top=null,tv=-1;for(const k of rest){let v=fit(k,c)-pop(k);for(const w of k.w||[])if(c.h?.includes(w))v+=3;s+=v;if(v>tv){tv=v;top=k}}s/=Math.max(1,rest.length);
@@ -180,5 +215,5 @@ function report(deck,{ms=22000,max=1600,from=0}={},tick=()=>{}){
 function hand(deck,{hand:h,bottom=[],mull=0,n=900}){const H={hand:h.map(get),bottom:bottom.map(get),mull};
   const mix=opt=>{const a=simulate(deck,n/2,false,21,opt),b=simulate(deck,n/2,true,22,opt);return{avg:(a.avg+b.avg)/2,win:a.win.map((x,i)=>(x+b.win[i])/2),short:(a.short+b.short)/2,cmdT:a.cmdT}};
   return{keep:mix(H),mull:mull<3?mix({mull:mull+1}):null}}
-Object.assign(E,{near,payoffs,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
+Object.assign(E,{rank,craft,near,payoffs,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
 })(Engine);
