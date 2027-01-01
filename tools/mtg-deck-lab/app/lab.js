@@ -17,8 +17,8 @@ function comboSeed(cmdName,own,o,budget,many=2){ // the combo that fits this com
     if(cost>budget*.6||(o.slow&&x.c.length===2&&comboMV(x)<=7))return;const m=x.c.length-(has?1:0);L.push([f/m+(has?14:0)-m*5-mv*.7-i/1500-cost*.05,x])});
   return L.sort((a,b)=>b[0]-a[0]).slice(0,many).map(x=>x[1])}
 function themeChoices(cmdName){const c=get(cmdName);const w=[...(c.tr||[]),...(c.w||[])];const e=E.edh(cmdName)?.c;if(e){const k={};for(const[n,[i,s]]of Object.entries(e))for(const h of get(n)?.h||[])k[h]=(k[h]||0)+Math.max(0,s);for(const[h]of Object.entries(k).sort((a,b)=>b[1]-a[1]))w.push(h)}return[...new Set(w)]}
-function generate(cmdName,own,{bracket:b=3,budget=50,theme='',style='',loops=true}={},tick=()=>{}){
-  const o={...optOf(b),style,loops},out=[],seen=[];if(style==='combo')b=Math.max(b,2.5);
+function generate(cmdName,own,{bracket:b=3,budget=50,theme='',style='',loops=true,tap}={},tick=()=>{}){
+  const o={...optOf(b),style,loops,tap},out=[],seen=[];if(style==='combo')b=Math.max(b,2.5);
   const push=(kind,title,sub,deck)=>{const k=new Set(Object.keys(deck.cards));if(seen.some(s=>{let d=0;for(const n of k)if(!s.has(n))d++;return d<5}))return;seen.push(k);
     const sim=simulate(deck,500);const r={kind,title,sub,deck,sim,b:bracket(deck,sim).b,buy:toBuy(deck,own)};out.push(r);tick(out.slice())};
   const ow=new Map(own);
@@ -54,7 +54,7 @@ function rank(own,w){const S=w.style||'',pool=[...own].filter(x=>x[1]>0).map(x=>
 function craft(w,own,tick=()=>{}){
   const S=w.style||'',budget=+w.budget||0,o=optOf(w.bracket||3),out=[],must=w.must||[],say=w.theme?'are on theme':(E.STYLES[S]||E.STYLES['']).say;
   if(w.gc!=null&&w.gc!=='')o.maxGC=Math.min(o.maxGC,+w.gc);
-  Object.assign(o,{style:S,loops:w.loops!==false,no:w.no||[],curve:w.curve||'',lands:+w.lands||0,want:w.want||{},theme:w.theme||undefined,cap:+w.each||undefined,mix:w.mix==null||w.mix===''?undefined:+w.mix,must,ban:new Set(w.avoid||[])});
+  Object.assign(o,{style:S,loops:w.loops!==false,no:w.no||[],curve:w.curve||'',lands:+w.lands||0,tap:w.tap===''||w.tap==null?undefined:+w.tap,want:w.want||{},theme:w.theme||undefined,cap:+w.each||undefined,mix:w.mix==null||w.mix===''?undefined:+w.mix,must,ban:new Set(w.avoid||[])});
   const make=(cmd,title,sub,x={},money=budget)=>{const q={...o,...x,seed:[...new Set([...must,...(x.seed||[])])].filter(n=>n!==cmd)},deck=onBudget(cmd,own,q,money),k=new Set(Object.keys(deck.cards));
     if(out.some(r=>r.deck.cmd===cmd&&[...k].filter(n=>!(n in r.deck.cards)).length<5))return;
     const sim=simulate(deck,500),L=expand(deck).filter(c=>!isLand(c)),on=L.filter(c=>E.onStyle(c,get(cmd),o)).length;
@@ -116,6 +116,24 @@ function optimise(deck,own,{goal='speed',buy=false,max=5,cap=4,built=true,limit=
   tick({games,pc:93});const after=swap(deck,sw);
   return{sw,games,a:measure(deck,goal,3000,977),z:measure(after,goal,3000,977),s0:simulate(deck,1500,goal==='steady',55),s1:simulate(after,1500,goal==='steady',55),save:sw.reduce((t,x)=>t+x.save,0)}}
 
+/* ---------- tapped lands ---------- */
+// For each land that enters tapped, the best land to play instead: one you own, one at most `max` euros, or a basic.
+function untap(deck,own,max=0){
+  const cmd=get(deck.cmd),lands=expand(deck).filter(isLand),bits=c=>(c.m?.[1]||0)&[...cmd.ci].reduce((a,x)=>a|bit(x),0),n=b=>[1,2,4,8,16].filter(x=>b&x).length,lf=(cmd.w||[]).includes('landfall'),used=new Set();
+  const have={},need={};for(const x of cmd.ci){const i=COL.indexOf(x);have[x]=lands.filter(c=>bits(c)&bit(x)).length;need[x]=expand(deck).reduce((a,c)=>a+(isLand(c)?0:c.pip[i]),0)+cmd.pip[i]*3}
+  const pool=[...E.all().values()].filter(c=>isLand(c)&&!isBasic(c.n)&&!c.et&&!c.lim&&!c.ban&&!c.g&&c.m?.[0]===1&&!deck.cards[c.n]&&subset(c.ci,cmd.ci)&&(own.get(c.n)>0||c.e&&c.e<=max)&&n(bits(c))>=Math.min(2,cmd.ci.length)&&!/\bsac/.test(c.f.map(e=>e[0]).join()));
+  // lands with an ability of their own, and land searchers under a landfall commander, are worth the wait
+  const extra=c=>c.f.length>0||c.R.includes('ramp')||(c.w||[]).length>0||(c.h||[]).some(t=>t!=='lands')||c.g||lf&&bits(c)===bits({m:[1,31]})&&cmd.ci.length>0||(deck.keep||[]).includes(c.n);
+  const sw=[];for(const c of[...new Set(lands.filter(E.isSlow))].sort((a,b)=>extra(a)-extra(b)||fit(a,cmd)-fit(b,cmd))){const was=bits(c);
+    const best=pool.filter(x=>!used.has(x.n)).map(x=>[x,n(bits(x)&was)*9+n(bits(x))*2+fit(x,cmd)*.6+(own.get(x.n)>0?6:0)]).sort((a,b)=>b[1]-a[1])[0]?.[0];let to=best&&n(bits(best)&was)>=Math.min(2,n(was))?best:null;
+    if(!to){const x=[...cmd.ci].filter(x=>!was||was&bit(x)).sort((a,b)=>have[a]/(need[a]||1)-have[b]/(need[b]||1))[0];to=get(x?BASIC[x]:'Wastes')}
+    if(!to)continue;used.add(to.n);const gone=[...cmd.ci].filter(x=>was&bit(x)&&!(bits(to)&bit(x)));for(const x of cmd.ci)have[x]+=(bits(to)&bit(x)?1:0)-(was&bit(x)?1:0);
+    sw.push({cut:c.n,add:to.n,e:price(to.n,own),gone,extra:!!extra(c)})}
+  // tick every swap that costs no colour, then others only until the deck is down to a sensible number
+  const slow=lands.filter(E.isSlow).length,aim=E.SLOW[cmd.ci.length];let left=slow;for(const s of sw)if((s.on=!s.extra&&!s.gone.length))left--;
+  for(const s of sw)if(left>aim&&!s.extra&&!s.on){s.on=true;left--}
+  return{sw:sw.sort((a,b)=>b.on-a.on),slow,lands:lands.length,aim,left}}
+
 /* ---------- mana tuner ---------- */
 function tune(deck,own,tick=()=>{}){
   const cmd=get(deck.cmd),th=themes(deck),keep=new Set([...(deck.keep||[]),...combosIn(deck).filter(x=>x.win).flatMap(x=>x.c)]),cards=[...new Set(expand(deck))],val=c=>fit(c,cmd)+themeFit(c,th)+(c.R.includes('tutor')?5:0);
@@ -161,8 +179,8 @@ function almost(owned,decks){const G=new Map();E.combos().forEach((x,i)=>{const 
   for(const r of G.values()){r.ex.sort((a,b)=>(b.near?.h||0)/b.c.length-(a.near?.h||0)/a.c.length||b.win-a.win||a.i-b.i);r.near=r.ex[0].near&&r.ex[0].near.h===r.ex[0].c.length-1?r.ex[0].near:null;r.ex=r.ex.slice(0,3)}
   return[...G.values()].sort((a,b)=>!!b.near-!!a.near||b.wins*3+b.all-a.wins*3-a.all)}
 /* ---------- start from cards ---------- */
-function from(names,own,{bracket:b=3,budget=50,mine=false,count=6,style='',loops=true}={},tick=()=>{}){
-  const S=names.map(get),need=[...new Set(S.flatMap(c=>[...c.ci]))],o={...optOf(b),style,loops,must:names},pop=c=>Math.max(0,9-Math.log10(c.r||40000)*1.9);
+function from(names,own,{bracket:b=3,budget=50,mine=false,count=6,style='',loops=true,tap}={},tick=()=>{}){
+  const S=names.map(get),need=[...new Set(S.flatMap(c=>[...c.ci]))],o={...optOf(b),style,loops,tap,must:names},pop=c=>Math.max(0,9-Math.log10(c.r||40000)*1.9);
   const made=new Map();for(const x of E.combos()){if(!x.r.some(r=>WINRES.test(r))||!x.c.some(n=>names.includes(n)))continue;for(const n of x.c)if(get(n).lg&&!names.includes(n)&&(!x.z||x.z.every(k=>k===n))&&x.c.every(k=>k===n||names.includes(k)||own.get(k)>0))made.set(n,(made.get(n)||0)+1)}
   const L=[];for(const c of E.all().values()){if(!c.lg||c.ban||!subset(need,c.ci)||mine&&!(own.get(c.n)>0))continue;const rest=S.filter(s=>s!==c);
     let s=0,top=null,tv=-1;for(const k of rest){let v=fit(k,c)-pop(k);for(const w of k.w||[])if(c.h?.includes(w))v+=3;s+=v;if(v>tv){tv=v;top=k}}s/=Math.max(1,rest.length);
@@ -215,5 +233,5 @@ function report(deck,{ms=22000,max=1600,from=0}={},tick=()=>{}){
 function hand(deck,{hand:h,bottom=[],mull=0,n=900}){const H={hand:h.map(get),bottom:bottom.map(get),mull};
   const mix=opt=>{const a=simulate(deck,n/2,false,21,opt),b=simulate(deck,n/2,true,22,opt);return{avg:(a.avg+b.avg)/2,win:a.win.map((x,i)=>(x+b.win[i])/2),short:(a.short+b.short)/2,cmdT:a.cmdT}};
   return{keep:mix(H),mull:mull<3?mix({mull:mull+1}):null}}
-Object.assign(E,{rank,craft,near,payoffs,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
+Object.assign(E,{untap,rank,craft,near,payoffs,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
 })(Engine);

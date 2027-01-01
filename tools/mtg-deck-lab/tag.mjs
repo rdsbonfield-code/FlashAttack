@@ -149,8 +149,14 @@ export function tag(s,types){
   else if(spell&&/\badd \{/.test(o)){const g=(o.split(/\badd\b/)[1].split('.')[0].match(/\{[wubrgc]\}/g)||[]).length;if(g>s.cmc)c.ri=g}
   if(land){
     if(/search your library for [^.]*(land|plains|island|swamp|mountain|forest)[^.]*battlefield/.test(o)){c.m=[1,31];c.f=[];if(/tapped/.test(o.split('search')[1]))c.et=1}
-    if(/~ enters tapped/.test(o)&&!/unless|you may pay/.test(o))c.et=1;else if(/enters tapped unless/.test(o)&&!/opponents|basic|control (a|an|two or more) /.test(o))c.et=.5;
+    if(/~ enters tapped/.test(o)&&/you may reveal an? (plains|island|swamp|mountain|forest)/.test(o))c.et=.3;else if(/~ enters tapped(?! unless)/.test(o)&&!/you may pay|if [^.]*, ~ enters tapped/.test(o))c.et=1;else if(/if you don't, ~ enters tapped/.test(o)&&!/you may pay/.test(o))c.et=.7;else if(/^if you control[^.]*, ~ enters tapped/m.test(o))c.et=.6;else if(/enters tapped unless/.test(o)&&!/opponents|basic|control (a|an|two or more) /.test(o))c.et=/two or fewer/.test(o)?.4:.8; // fast lands are untapped when it matters
     c.f=c.f.filter(e=>e[0]!=='T:0');
+    if(/enters tapped unless/.test(o)&&/control an? (?!plains|island|swamp|mountain|forest|basic)/.test(o))c.et=/control an? (legendary|creature|artifact|commander)/.test(o)?.3:1;
+    if(/mana of any color among|any (color|type) that a gate|, pay \{e\}[^:]*: add|activate only if you control an? (?!plains|island|swamp|mountain|forest)/.test(o))c.lim=1;
+    if(/destroy target/.test(o)&&/search their library|search your library/.test(o)||/activate only if [^.]*entered this turn/.test(o)&&/any color/.test(o))c.m=[1,produced&&/any color/.test(o)?0:mk(o)],c.et=0;
+    // Colours that only pay for certain spells, or that cost a mana to make one, aren't real colour sources
+    if(c.m&&/\badd\b/.test(o)&&!/search your library for [^.]*(land|plains|island|swamp|mountain|forest)[^.]*battlefield/.test(o)){const ls=String(f0.oracle_text||'').toLowerCase().split('\n').filter(l=>/\badd\b/.test(l)),poor=l=>/spend this mana only/.test(l)||/\{t\}, (tap|sacrifice|exile|discard|return|put)[^:]*: add/.test(l)||/^(?:[^:]*, )?\{([1-9]|[wubrg])\}[^:]*\{t\}[^:]*: add (one mana|\{[wubrgc]\}( or \{[wubrgc]\}|, [^.]*)?\.)/.test(l);
+      if(ls.length&&ls.some(poor)){let b=0;for(const l of ls)if(!poor(l)||/chosen type|creature spell/.test(l)){if(/any (one )?color|any type/.test(l))b=31;for(const k of l.split(/\badd\b/)[1]?.match(/\{[wubrg]\}/g)||[])b|=1<<'wubrg'.indexOf(k[1])}for(const[t,k]of[['plains',0],['island',1],['swamp',2],['mountain',3],['forest',4]])if(new RegExp(t,'i').test(s.type_line))b|=1<<k;if(ls.some(l=>/chosen type|creature spell/.test(l)&&poor(l)))c.lim=1;c.m=[c.m[0],b]}}
   }
   for(const f of faces.slice(1))if(/Land/.test(f.type_line||'')&&!land){c.ml=[/enters tapped/.test(clean(f.oracle_text))?1:0,(s.produced_mana||[]).reduce((b,m)=>COL.includes(m)?b|1<<COL.indexOf(m):b,0)]}
   // static boosts

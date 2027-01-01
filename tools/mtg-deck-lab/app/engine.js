@@ -3,6 +3,8 @@
 globalThis.Engine=(()=>{
 const BASIC={W:'Plains',U:'Island',B:'Swamp',R:'Mountain',G:'Forest'},COL='WUBRG',BN=new Set([...Object.values(BASIC),'Wastes']);
 const isBasic=n=>BN.has(n)||/^Snow-Covered /.test(n),bit=c=>1<<COL.indexOf(c);
+// Lands that nearly always enter tapped, and how many of them a deck gets unless told otherwise, by number of colours (measured in test12.mjs).
+const isSlow=c=>isLand(c)&&c.et>=.5,SLOW=[2,2,5,8,10,12];
 const isLand=c=>/Land/.test(c.t),isCr=c=>/Creature/.test(c.t),isPerm=c=>!/Instant|Sorcery/.test(c.t);
 let DB=new Map(),EDH={},COMBO=[],LOOSE=[];
 function load(cards,edh,combos){DB=new Map(cards.map(c=>{c.f||=[];c.R||=[];c.pip=pips(c.c);c.x=/\{X\}/.test(c.c);return[c.n,c]}));EDH=edh||{};
@@ -274,9 +276,10 @@ function build0(cmdName,free,opt,link,mix=opt.mix??MIX){
   for(const[c]of spells){if(inD.size>=slots)break;add(c)}
   // lands
   const pip=[0,0,0,0,0];for(const c of[...inD,cmd])c.pip.forEach((n,i)=>pip[i]+=n);
-  const cols=[...ci],maxNB=ci.length<=1?10:ci.length===2?20:ci.length===3?27:32;let nb=0;
-  for(const[c,sc]of lands.map(([c,s])=>{const m=c.m?.[1]||0,k=cols.filter(x=>m&bit(x)).length;return[c,s+k*3-(c.et||0)*2-(k===0?6:0)]}).sort((a,b)=>b[1]-a[1])){const k=cols.filter(x=>(c.m?.[1]||0)&bit(x)).length;
-    if(nb>=maxNB||inD.size>=99)break;if(k<Math.min(2,cols.length)&&!EDH[cmdName]?.c?.[c.n]&&sc<9)continue;if(add(c))nb++}
+  const cols=[...ci],maxNB=ci.length<=1?10:ci.length===2?20:ci.length===3?27:32;let nb=0,slow=[...inD].filter(isSlow).length;
+  const maxSlow=opt.tap??SLOW[cols.length];
+  for(const[c,sc]of lands.map(([c,s])=>{const m=c.m?.[1]||0,k=cols.filter(x=>m&bit(x)).length;return[c,s+k*3-(c.et||0)*(cols.length<2?8:opt.tap==null?5:2)-(k===0?6:0)]}).sort((a,b)=>b[1]-a[1])){const k=cols.filter(x=>(c.m?.[1]||0)&bit(x)).length;
+    if(nb>=maxNB||inD.size>=99)break;if(k<Math.min(2,cols.length)&&!EDH[cmdName]?.c?.[c.n]&&sc<9)continue;if(isSlow(c)&&slow>=maxSlow)continue;if(add(c)){nb++;if(isSlow(c))slow++}}
   let left=99-inD.size;const tot=cols.reduce((a,x)=>a+pip[COL.indexOf(x)],0)||1;
   if(!cols.length)deck.cards.Wastes=left;
   else cols.forEach((x,i)=>{const q=i===cols.length-1?left:Math.min(left,Math.max(1,Math.round((99-inD.size)*pip[COL.indexOf(x)]/tot)));if(q>0){deck.cards[BASIC[x]]=q;left-=q}});
@@ -294,12 +297,12 @@ function upgrades(deck,free,{buy=false,max=Infinity,limit=12,maxGC=99}={}){
   const cand=[];const src=buy?Object.keys(EDH[deck.cmd]?.c||{}):[...free.keys()];
   const extra=buy&&!src.length?[...DB.keys()]:src;
   for(const n of extra){const c=get(n);if(!c||names.has(n)||isBasic(n)||!subset(c.ci,cmd.ci)||c.mld)continue;const own=free.get(n)>0;if(buy?own||!c.e||c.e>max:!own)continue;
-    let s=fit(c,cmd)+themeFit(c,th);if(isLand(c)){const k=[...cmd.ci].filter(x=>(c.m?.[1]||0)&bit(x)).length;if(k<Math.min(2,cmd.ci.length)&&!EDH[cmd.n]?.c?.[n])continue;s+=k*2-(c.et||0)*3}
+    let s=fit(c,cmd)+themeFit(c,th);if(isLand(c)){const k=[...cmd.ci].filter(x=>(c.m?.[1]||0)&bit(x)).length;if(k<Math.min(2,cmd.ci.length)&&!EDH[cmd.n]?.c?.[n])continue;s+=k*2-(c.et||0)*5}
     for(const r of['ramp','draw','removal'])if(c.R.includes(r)&&(count[r]||0)<WANT[r])s+=3;
     const done=combosWith(new Set([...names,n])).filter(x=>x.c.includes(n));if(done.length)s+=Math.min(6,2+done.length);
     cand.push({c,s,combo:done[0]})}
   cand.sort((a,b)=>b.s-a.s);
-  const cuts=ins.map(c=>{let s=fit(c,cmd)+themeFit(c,th);const b=isBasic(c.n);if(b)s=5;else if(isLand(c)){const k=[...cmd.ci].filter(x=>(c.m?.[1]||0)&bit(x)).length;s+=k*2-(c.et||0)*3}if(held.has(c.n))s+=14;
+  const cuts=ins.map(c=>{let s=fit(c,cmd)+themeFit(c,th);const b=isBasic(c.n);if(b)s=5;else if(isLand(c)){const k=[...cmd.ci].filter(x=>(c.m?.[1]||0)&bit(x)).length;s+=k*2-(c.et||0)*5}if(held.has(c.n))s+=14;
     // EDHREC pages are cut off, so a staple that is not listed still gets credit; tutors matter more with combos to find.
     if(!b&&!isLand(c)){if(!EDH[cmd.n]?.c?.[c.n])s+=Math.max(0,14-4*Math.log10((c.r||40000)/30));if(c.R.includes('tutor'))s+=held.size?10:5}return{c,s,left:keep.has(c.n)?0:b?Math.max(0,deck.cards[c.n]-3):1}}).sort((a,b)=>a.s-b.s);
   const out=[];let gc=gcN;
@@ -332,5 +335,5 @@ function check(deck){const o=[],cmd=get(deck.cmd);const t=Object.values(deck.car
   for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(!c){o.push(`${n} is not in the card data`);continue}if(!subset(c.ci,cmd.ci))o.push(`${n} is outside the colour identity`);if(q>1&&!isBasic(n)&&!c.any)o.push(`${q} copies of ${n}`);if(c.ban)o.push(`${n} is banned`)}return o}
 function leaders(free){const o=[];for(const[n,q]of free){const c=get(n);if(q>0&&c?.lg&&!c.ban)o.push({n,ci:c.ci,cov:coverage(n,free),decks:EDH[n]?.d||0})}return o}
 const more=e=>{Object.assign(EDH,e)};
-return{edhrec,own,power,linker,setMix:m=>{MIX=m},OPP,STYLES,onTheme,onStyle,loopsIn,loopy,typed,load,more,edh:n=>EDH[n],combos:()=>COMBO,loose:()=>LOOSE,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,withPayoffs,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
+return{isSlow,SLOW,edhrec,own,power,linker,setMix:m=>{MIX=m},OPP,STYLES,onTheme,onStyle,loopsIn,loopy,typed,load,more,edh:n=>EDH[n],combos:()=>COMBO,loose:()=>LOOSE,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,withPayoffs,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
 })();
