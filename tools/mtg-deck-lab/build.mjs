@@ -13,7 +13,7 @@ const raw=zlib.gunzipSync(fs.readFileSync(D+'oracle.jsonl.gz')).toString().split
 const rawBy=new Map(raw.map(c=>[front(c.name),c]));
 // --- collection and decks
 export function parseCSV(t){const rows=[];let r=[],f='',q=false;t=t.replace(/^\uFEFF/,'');for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===','){r.push(f);f=''}else if(c==='\n'){r.push(f.replace(/\r$/,''));rows.push(r);r=[];f=''}else f+=c}if(f||r.length){r.push(f);rows.push(r)}return rows}
-const sets={},own={},[h,...rs]=parseCSV(fs.readFileSync(csv,'utf8'));for(const r of rs)if(r.length>5){const n=front(r[h.indexOf('Name')]);own[n]=(own[n]||0)+ +r[h.indexOf('Quantity')];(sets[n]||=[]).push(r[h.indexOf('Set name')])}
+const sets={},rar={},own={},[h,...rs]=parseCSV(fs.readFileSync(csv,'utf8'));for(const r of rs)if(r.length>5){const n=front(r[h.indexOf('Name')]);own[n]=(own[n]||0)+ +r[h.indexOf('Quantity')];(sets[n]||=[]).push(r[h.indexOf('Set name')]);(rar[n]||=new Set()).add(r[h.indexOf('Rarity')][0])}
 const decks=deckFiles.map(f=>{let cmd=null;const cards={};for(const l of fs.readFileSync(f,'utf8').split('\n')){const m=l.match(/^(\d+) (.+?) \((\w+)\) /);if(!m)continue;const n=front(m[2]);if(!cmd)cmd=n;else cards[n]=(cards[n]||0)+ +m[1]}
   return{id:cmd.toLowerCase().replace(/[^a-z]+/g,'-').replace(/-$/,''),name:cmd,cmd,cards}});
 const names=new Set([...Object.keys(own),...decks.flatMap(d=>[d.cmd,...Object.keys(d.cards)])]);
@@ -44,6 +44,8 @@ const everyCombo=(await import('./extras.mjs')).default(fs.readdirSync(D+'combos
 const combos=everyCombo.filter((x,i)=>{if(seen.has(x.id)||!x.c.every(n=>all.has(n)&&!all.get(n).ban))return false;seen.add(x.id);x.miss=x.c.filter(n=>!names.has(n)).length;const full=!x.q.length&&x.c.length>1;return full&&x.c.length<5&&i<12000||full&&x.c.length<=6&&x.miss<=1||x.q.length&&x.miss===0});
 // --- output
 const pay=(await import('./pay.mjs')).default,{feelOf,worldsOf}=await import('./feel.mjs');
+// show the rarity of the printings you own, which can differ from the one Scryfall lists first
+for(const n in rar)if(all.has(n))all.get(n).y=[...'curmsb'].filter(x=>rar[n].has(x)).join('');
 const fixes=(await import('./fixes.mjs')).default;for(const[n,f]of Object.entries(fixes))if(all.has(n))f(all.get(n));
 const keep=new Set(names);for(const e of Object.values(edh))Object.keys(e.c).forEach(n=>keep.add(n));for(const e of Object.values(more))Object.keys(e.c).forEach(n=>keep.add(n));for(const x of combos)x.c.forEach(n=>keep.add(n));
 for(const c of all.values())if((c.r||1e9)<=14000||c.lg)keep.add(c.n);

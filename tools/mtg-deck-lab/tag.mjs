@@ -116,6 +116,7 @@ export function tag(s,types){
   const clean=x=>(x||'').replace(/\([^)]*\)/g,'').replace(new RegExp([nm,short,...(/Legendary/.test(f0.type_line||s.type_line)?[nm.replace(/^The /,'').split(/,| the | of |'s /)[0]]:[])].filter(x=>x.length>2).map(esc).join('|'),'g'),'~').toLowerCase().replace(/this (creature|artifact|enchantment|land|aura|equipment|vehicle|permanent)/g,'~');
   const o=clean(f0.oracle_text),T=f0.type_line||s.type_line,land=/Land/.test(T),spell=/Instant|Sorcery/.test(T),cr=/Creature/.test(T);
   const c={n:nm,c:f0.mana_cost||'',v:s.cmc||0,t:T.replace('—','-'),ci:(s.color_identity||[]).join(''),f:[]};
+  const cl=(f0.colors||s.colors||[]).join('');if(cl)c.cl=cl;c.y=s.rarity[0];
   if(s.edhrec_rank)c.r=s.edhrec_rank;
   const pr=+(s.prices?.eur||s.prices?.eur_foil||0)||+(s.prices?.usd||0);if(pr)c.e=pr;
   if(s.game_changer)c.g=1;
