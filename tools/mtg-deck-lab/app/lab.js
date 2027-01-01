@@ -163,7 +163,7 @@ function cuts(deck,add){const c=get(deck.cmd),a=get(add),th=themes(deck),keep=ne
    Each game is played twice with the same shuffle: once as built and once with a card that does nothing in place of the one being measured.
    Games where the card never left the library would be identical, so those are not replayed. Half the games face a typical table. */
 const held=c=>!isLand(c)&&!/Artifact|Creature|Enchantment|Planeswalker|Battle/.test(c.t)&&(c.R.includes('wipe')||c.R.length===1&&['removal','counter','protect'].includes(c.R[0]));
-function report(deck,{ms=22000,max=1600}={},tick=()=>{}){
+function report(deck,{ms=22000,max=1600,from=0}={},tick=()=>{}){
   const cmd=get(deck.cmd),main=expand(deck),cb=combosIn(deck).filter(x=>x.win).slice(0,40).map(x=>({p:x.c.map(get),m:x.m||0})),cards=[...new Set(main)].filter(c=>!isLand(c));
   const run=(d,c,i,trk)=>play(d,c,cb,E.rngOf(i*7919+13),i%2===1,{trk});
   const pre=[];for(let i=0;i<400;i++){const g=run(main,cmd,90000+i);pre.push(g.w?g.t:99)}pre.sort((a,b)=>a-b);const T=Math.max(5,Math.min(12,pre[200]));
@@ -171,7 +171,7 @@ function report(deck,{ms=22000,max=1600}={},tick=()=>{}){
   const C={c:cmd,cmdr:true,seen:0,stuck:0,s:0,q:0},no={...blank(cmd),n:'no commander',ci:cmd.ci,v:99};
   const t0=Date.now();let n=0,base=0,last=0;
   for(;n<max;n++){const el=Date.now()-t0;if(n>=200&&el>ms)break;if(el-last>400){last=el;tick({pc:Math.round(Math.max(el/ms,n/max)*100),games:n})}
-    const trk=new Map(),g=run(main,cmd,n,trk),w=+(!!g.w&&g.t<=T),lib=new Set(g.lib);base+=w;
+    const trk=new Map(),g=run(main,cmd,from+n,trk),w=+(!!g.w&&g.t<=T),lib=new Set(g.lib);base+=w;
     for(const r of R){if(lib.has(r.c))continue;r.seen++;if((trk.get(r.c)||0)>=3)r.stuck++;const h=run(r.d,cmd,n),x=w-(h.w&&h.t<=T?1:0);r.s+=x;r.q+=x*x}
     const h=run(main,no,n),x=w-(h.w&&h.t<=T?1:0);C.seen++;C.s+=x;C.q+=x*x}
   return{turn:T,n,base:base/n*100,rows:[C,...R].map(r=>{const m=r.s/n;return{n:r.c.n,cmdr:r.cmdr,seen:r.seen/n*100,stuck:r.cmdr?null:r.seen?r.stuck/r.seen*100:0,d:m*100,se:Math.sqrt(Math.max(r.q/n-m*m,1/n/n)/n)*100,held:held(r.c),v:r.c.v}})}}

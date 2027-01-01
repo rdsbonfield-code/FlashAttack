@@ -59,3 +59,4 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,t
 .picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:8px;margin:8px 0}.picks button{text-align:left;display:grid;gap:3px;padding:10px 12px;line-height:1.25;align-content:start}.picks span:not(.pip){color:var(--soft);font-size:15px;font-weight:400}.picks button:hover{border-color:var(--hi)}
 .cbo{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 20px;border-top:1px solid var(--line);padding:12px 0;align-items:start}.cbo details{margin:0;border:0;padding:0}.cbo summary{font-weight:500;font-size:15px;color:var(--hi);padding:8px 0;min-height:0}.cbo ol{margin:4px 0;padding-left:22px;max-width:75ch}
 @media(max-width:600px){.cbo{grid-template-columns:minmax(0,1fr)}.cbo>button{justify-self:start}}
+.tst{margin:0 0 18px}.tst #since{flex:1 1 100%}

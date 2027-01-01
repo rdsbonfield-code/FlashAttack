@@ -6,7 +6,7 @@ onmessage=({data:m})=>{
     if(m.op==='load'){E.load(m.cards,m.edh,m.combos);postMessage({id:m.id,r:1});return}
     if(m.op==='more'){E.more(m.edh);postMessage({id:m.id,r:1});return}
     const free=m.free&&new Map(m.free);let r;
-    if(m.op==='sim')r=E.simulate(m.deck,m.n,m.hard);
+    if(m.op==='sim')r=E.simulate(m.deck,m.n,m.hard,m.seed||7);
     if(m.op==='suggest'){const deck=E.buildDeck(m.cmd,free,m.opt);const sim=E.simulate(deck,m.n||200);r={deck,sim,b:E.bracket(deck,sim).b}}
     if(m.op==='compare'){const d=E.swap(m.deck,m.sw);r=[E.simulate(m.deck,m.n),E.simulate(d,m.n)]}
     if(m.op==='generate')r=E.generate(m.cmd,free,m.opt,tick);
