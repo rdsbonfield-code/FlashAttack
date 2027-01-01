@@ -7,4 +7,5 @@ Unrelated to the game: a Magic: The Gathering deck app, published as a private c
 - `app/engine.js` has the goldfish simulator, deck builder, upgrades and bracket estimate.
 - `app/lab.js` adds the generator, optimiser, mana tuner, card splitting, shopping and shared cards. Long jobs run in `app/worker.js`.
 - `combos.mjs` downloads every Commander Spellbook combo (about four minutes, resumable). `build.mjs` keeps the popular ones and all those you are at most one card short of.
+- `extras.mjs` adds combos Commander Spellbook does not list, such as Sharuum with Hulking Metamorph.
 - Checks: `node test.mjs`, `node test2.mjs c`, `node test3.mjs gen|opt|tune|split|shop|shared|almost|opp|from|report|hand`, `node test4.mjs <deck>`, and `node shot.mjs <out-dir> [csv | db | mobile | gen | lab | play | hist | test]` (browser).

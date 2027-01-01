@@ -19,4 +19,5 @@ export default {
   'Roil Cartographer':c=>{c.f=[['L','life',1]]},
   "Sphinx's Approach":c=>{c.f=[['E','draw',2]];c.R=['draw']},
   'Lotho, Corrupt Shirriff':c=>{c.f=[['U','treasure',1]];c.R=['ramp']},
+  'Hulking Metamorph':c=>{c.c='{2}{U}{U}';c.v=4;c.p=3}, // played as its prototype
 };

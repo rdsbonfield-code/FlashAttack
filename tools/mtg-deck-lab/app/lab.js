@@ -137,6 +137,21 @@ function from(names,own,{bracket:b=3,budget=50,mine=false,count=6}={},tick=()=>{
     out.push({cmd:c.n,sub:names.includes(c.n)?'One of your cards, as the commander':[top?E.why(top,c).split(', EDHREC')[0]&&`${top.n}: ${E.why(top,c)}`:'',m?`completes ${m} more combo${m>1?'s':''}`:''].filter(Boolean).join('; '),left:seed.filter(n=>!deck.cards[n]),deck,sim,b:bracket(deck,sim).b,buy:toBuy(deck,own)});tick(out.slice())}
   return out}
 
+/* ---------- combos in and near one deck ---------- */
+function near(deck){const has=n=>n===deck.cmd||deck.cards[n]>0,ci=get(deck.cmd).ci,inn=[],G=new Map();
+  for(const x of[...E.combos(),...E.loose()]){if(x.z&&!x.z.every(n=>n===deck.cmd))continue;let miss=null,k=0;for(const n of x.c)if(!has(n)){miss=n;if(++k>1)break}if(k>1||k&&x.c.length<2)continue;
+    const win=!x.q&&x.r.some(r=>WINRES.test(r));if(!k){inn.push({x,win});continue}
+    const c=get(miss);if(c.ban||!subset(c.ci,ci))continue;const g=G.get(miss)||{n:miss,wins:0,L:[]};g.L.push({x,win});g.wins+=win;G.set(miss,g)}
+  // a loop also wins when a card that turns it into damage, or a way to win off an empty library, is in the deck
+  const paid=(L,d,skip)=>E.withPayoffs(L.filter(y=>!y.x.q).map(y=>({...y.x,win:y.win})),d).filter(x=>x.via&&!skip.has(x.c.slice().sort().join())).map(x=>({x:{...x,of:x.c.filter(n=>!x.via.includes(n)),r:[`Wins through ${x.via.join(' and ')}`]},win:true}));
+  const key=L=>new Set(L.map(y=>y.x.c.slice().sort().join()));for(const y of paid(inn,deck,key(inn)))inn.push(y);
+  const had=key(inn);for(const g of G.values()){const more=paid(g.L,{cmd:deck.cmd,cards:{...deck.cards,[g.n]:1}},had);g.wins+=more.length;g.L.push(...more)}
+  inn.sort((a,b)=>b.win-a.win||!!a.x.q-!!b.x.q);for(const g of G.values())g.L.sort((a,b)=>b.win-a.win||!!a.x.q-!!b.x.q);
+  return{inn,add:[...G.values()].sort((a,b)=>b.wins*3+b.L.length-a.wins*3-a.L.length)}}
+// The weakest cards to take out for a newcomer: never a combo piece, a locked card, or the last of your ramp, draw or removal.
+function cuts(deck,add){const c=get(deck.cmd),a=get(add),th=themes(deck),keep=new Set([...(deck.keep||[]),...near(deck).inn.flatMap(x=>x.x.c),...E.combos().filter(x=>x.c.includes(add)).filter(x=>x.c.every(n=>n===add||n===deck.cmd||deck.cards[n])).flatMap(x=>x.c)]),L=[...new Set(expand(deck))],count={};for(const k of L)for(const r of k.R)count[r]=(count[r]||0)+1;
+  return L.filter(k=>isLand(k)===isLand(a)&&!keep.has(k.n)&&(!isBasic(k.n)||deck.cards[k.n]>3)&&(isLand(k)||k.R.every(r=>!MIN[r]||a.R.includes(r)||count[r]>MIN[r]))).map(k=>[k.n,isBasic(k.n)?5:fit(k,c)+themeFit(k,th)+(k.R.includes('tutor')?8:0)]).sort((x,y)=>x[1]-y[1]).slice(0,10).map(x=>x[0])}
+
 /* ---------- card report ----------
    Each game is played twice with the same shuffle: once as built and once with a card that does nothing in place of the one being measured.
    Games where the card never left the library would be identical, so those are not replayed. Half the games face a typical table. */
@@ -158,5 +173,5 @@ function report(deck,{ms=22000,max=1600}={},tick=()=>{}){
 function hand(deck,{hand:h,bottom=[],mull=0,n=900}){const H={hand:h.map(get),bottom:bottom.map(get),mull};
   const mix=opt=>{const a=simulate(deck,n/2,false,21,opt),b=simulate(deck,n/2,true,22,opt);return{avg:(a.avg+b.avg)/2,win:a.win.map((x,i)=>(x+b.win[i])/2),short:(a.short+b.short)/2,cmdT:a.cmdT}};
   return{keep:mix(H),mull:mull<3?mix({mull:mull+1}):null}}
-Object.assign(E,{from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
+Object.assign(E,{near,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
 })(Engine);

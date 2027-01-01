@@ -40,7 +40,7 @@ for(const n of wanted){const f=D+'edh/'+slug(n)+'.json';if(!fs.existsSync(f))con
 // combos.mjs downloads them all. Keep the most played ones, plus every one you own all but one piece of.
 // q: pieces described only by kind, such as "any sacrifice outlet". Those are listed but never counted as a sure win.
 execFileSync('node',[here+'/combos.mjs'],{cwd:here,stdio:'inherit'});
-const everyCombo=fs.readdirSync(D+'combos').sort((a,b)=>parseInt(a)-parseInt(b)).flatMap(f=>JSON.parse(fs.readFileSync(D+'combos/'+f,'utf8')));const seen=new Set();
+const everyCombo=(await import('./extras.mjs')).default(fs.readdirSync(D+'combos').sort((a,b)=>parseInt(a)-parseInt(b)).flatMap(f=>JSON.parse(fs.readFileSync(D+'combos/'+f,'utf8'))));const seen=new Set();
 const combos=everyCombo.filter((x,i)=>{if(seen.has(x.id)||!x.c.every(n=>all.has(n)&&!all.get(n).ban))return false;seen.add(x.id);x.miss=x.c.filter(n=>!names.has(n)).length;const full=!x.q.length&&x.c.length>1;return full&&x.c.length<5&&i<12000||full&&x.c.length<=6&&x.miss<=1||x.q.length&&x.miss===0});
 // --- output
 const fixes=(await import('./fixes.mjs')).default;for(const[n,f]of Object.entries(fixes))if(all.has(n))f(all.get(n));
@@ -52,7 +52,9 @@ fs.writeFileSync(O+'edhrec.json',lines(Object.entries(edh).map(([n,e])=>({n,d:e.
 fs.writeFileSync(O+'edhrec2.json',lines(Object.entries(more).map(([n,e])=>({n,d:e.d,c:e.c}))));
 const text=c=>(c.oracle_text??(c.card_faces||[]).map(f=>f.name+': '+(f.oracle_text||'')).join('\n//\n'));
 fs.writeFileSync(O+'texts.json',lines([...keep].filter(n=>rawBy.has(n)).map(n=>({n,x:text(rawBy.get(n))}))));
-fs.writeFileSync(O+'combos.json',lines(combos.map(({c,m,r,id,q,z})=>({c,m,r:r.slice(0,4),id,...(q.length?{q}:{}),...(z.length?{z}:{})}))));
+// only five results are kept, so the ones that win, or that a payoff card can turn into a win, go first
+await import('./app/engine.js');const weight=r=>Engine.WINRES.test(r)?2:/death|sacrifice|creature ETB|landfall|mana/i.test(r)?1:0;
+fs.writeFileSync(O+'combos.json',lines(combos.map(({c,m,r,id,q,z})=>({c,m,r:r.slice().sort((a,b)=>weight(b)-weight(a)).slice(0,5),id,...(q.length?{q}:{}),...(z.length?{z}:{})}))));
 fs.writeFileSync(O+'combotext.json',lines(combos.filter(x=>x.miss<=1).map(({id,d,n})=>({id,d,...(n?{n}:{})}))));
 fs.writeFileSync(O+'binder.json',lines(Object.entries(own).map(([n,q])=>({n,q}))));
 fs.writeFileSync(O+'decks.json',lines(decks));
