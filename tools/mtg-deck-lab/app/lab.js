@@ -1,6 +1,6 @@
 // Built on engine.js: deck generator, optimiser, mana tuner, splitting cards between decks, shopping and shared cards.
 (E=>{
-const{get,fit,isLand,isBasic,subset,expand,simulate,buildDeck,combosIn,themes,themeFit,roleOf,swap,bracket,upgrades,play,BASIC,COL,bit,MAXT,WINRES,comboMV}=E;
+const{isCr,get,fit,isLand,isBasic,subset,expand,simulate,buildDeck,combosIn,themes,themeFit,roleOf,swap,bracket,upgrades,play,BASIC,COL,bit,MAXT,WINRES,comboMV}=E;
 const price=(n,own)=>isBasic(n)||own.get(n)>0?0:get(n)?.e||0;
 const toBuy=(deck,own)=>{const l=[deck.cmd,...Object.keys(deck.cards)].filter(n=>!isBasic(n)&&!(own.get(n)>0));return{n:l.length,cost:l.reduce((a,n)=>a+(get(n)?.e||0),0)}};
 const optOf=b=>+b===2?{maxGC:0,casual:true}:+b===3?{maxGC:3,slow:true}:{maxGC:99};
@@ -171,6 +171,14 @@ function shared(decks,own){const use=new Map();for(const d of decks)if(d.status=
   const out=[];for(const d of decks){const pool=new Map();for(const[n,ds]of use)if(!ds.some(x=>x.id===d.id))pool.set(n,1);
     for(const u of upgrades(d,pool,{limit:12,maxGC:bracket(d).gc.length>3?99:3})){const from=use.get(u.add)[0],here=fit(get(u.add),get(from.cmd))+themeFit(get(u.add),themes(from)),there=fit(get(u.add),get(d.cmd))+themeFit(get(u.add),themes(d));out.push({n:u.add,e:u.e,from:from.id,fromName:from.name,to:d.id,toName:d.name,cut:u.cut,gain:u.gain,better:there-here,e2:get(u.add).e})}}
   return out.sort((a,b)=>b.gain-a.gain).slice(0,40)}
+// Cards that could take the place of one card: same job, similar cost, good fit. With a search, anything legal that matches.
+function subs(deck,out,own,{all=false,q='',limit=8}={}){
+  const cmd=get(deck.cmd),th=themes(deck),o=get(out),land=o&&isLand(o),gcs=[deck.cmd,...Object.keys(deck.cards)].filter(n=>get(n)?.g).length,s=q.trim().toLowerCase(),bits=c=>(c.m?.[1]||0)&[...cmd.ci].reduce((a,x)=>a|bit(x),0),cnt=b=>[1,2,4,8,16].filter(x=>b&x).length,L=[];
+  for(const c of E.all().values()){const n=c.n,b=isBasic(n),have=own.get(n)>0||b;if(n===out||n===deck.cmd||c.ban||!subset(c.ci,cmd.ci)||deck.cards[n]&&!b&&!c.any||!have&&!all)continue;
+    if(s){if(!n.toLowerCase().includes(s))continue;L.push([c,(n.toLowerCase().startsWith(s)?1000:0)+(have?500:0)-Math.log10(c.r||1e5)*10]);continue}
+    if(!o||isLand(c)!==land||c.g&&!o.g&&gcs<4||c.mld||c.xt||c.lim||/^(Snow-Covered|Wastes)/.test(n)&&cmd.ci)continue;
+    let v=fit(c,cmd)+themeFit(c,th);if(land)v+=cnt(bits(c)&bits(o))*6+cnt(bits(c))*2-(c.et||0)*6;else{const r=roleOf(o);v+=(roleOf(c)===r?r==='synergy'?4:12:0)+c.R.filter(x=>o.R.includes(x)).length*4-Math.abs(c.v-o.v)*3+(isCr(c)===isCr(o)?6:0)}L.push([c,v])}
+  return L.sort((a,b)=>b[1]-a[1]||a[0].n.localeCompare(b[0].n)).slice(0,limit).map(([c])=>({n:c.n,why:E.why(c,cmd),have:own.get(c.n)>0||isBasic(c.n)}))}
 function refill(deck,out,own){const c=get(deck.cmd),th=themes(deck),o=get(out),L=[...own].filter(([n,q])=>q>0&&n!==deck.cmd&&!deck.cards[n]&&!isBasic(n)).map(x=>get(x[0])).filter(x=>x&&isLand(x)===isLand(o)&&!x.ban&&!x.g&&subset(x.ci,c.ci)).map(x=>[x,fit(x,c)+themeFit(x,th)+(roleOf(x)===roleOf(o)?6:0)]).sort((a,b)=>b[1]-a[1]);
   if(L[0])return L[0][0].n;const b=[...c.ci][0];return b?BASIC[b]:'Wastes'}
 function almost(owned,decks){const G=new Map();E.combos().forEach((x,i)=>{const miss=x.c.filter(n=>!(owned.get(n)>0));if(miss.length!==1||get(miss[0]).ban)return;const win=x.r.some(r=>WINRES.test(r)),n=miss[0];
@@ -233,5 +241,5 @@ function report(deck,{ms=22000,max=1600,from=0}={},tick=()=>{}){
 function hand(deck,{hand:h,bottom=[],mull=0,n=900}){const H={hand:h.map(get),bottom:bottom.map(get),mull};
   const mix=opt=>{const a=simulate(deck,n/2,false,21,opt),b=simulate(deck,n/2,true,22,opt);return{avg:(a.avg+b.avg)/2,win:a.win.map((x,i)=>(x+b.win[i])/2),short:(a.short+b.short)/2,cmdT:a.cmdT}};
   return{keep:mix(H),mull:mull<3?mix({mull:mull+1}):null}}
-Object.assign(E,{untap,rank,craft,near,payoffs,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
+Object.assign(E,{subs,untap,rank,craft,near,payoffs,cuts,from,report,hand,generate,optimise,tune,split,shop,shared,refill,almost,toBuy,themeChoices,LABEL,measure});
 })(Engine);

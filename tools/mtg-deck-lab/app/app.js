@@ -6,7 +6,7 @@ const link=n=>`<a href="https://scryfall.com/search?q=${encodeURIComponent('!"'+
 const T0=4,T1=14,TURNS=Array.from({length:T1-T0+1},(_,i)=>i+T0);
 let binder,starters,meta,store,main={},docs={},games={},hist=null,live=false;
 const WZ={step:0,style:'',kind:'mech',theme:'',cmd:'',who:'auto',ci:'',q:'',cn:12,bracket:'3',loops:true,gc:'',no:[],curve:'',lands:'',tap:'',want:{},mix:'',budget:'0',each:'',must:[],avoid:[],jig:0};
-const ui={wz:{...WZ},wr:null,style:'',loops:true,tap:'',tmax:'0',grp:'type',opp:'',fcards:[],fb:'3',fbud:'0',fmine:true,gsrc:'mine',gq:'',gci:'',gn:24,cb:{q:'',have:'spare',kind:'',ci:'',n:20},from:null,rs:'top',tr:[0,0],bracket:'3',ci:'',q:'',sort:'fit',shown:25,cq:'',cfree:false,cshown:100,buy:false,max:'5',paste:'',tab:'overview',gcmd:'',gb:'3',gbud:'0',gth:'',gen:null,team:[],tb:'3',og:'speed',osrc:'own',ocap:'',sbud:'50',smax:'10',play:null,chat:{},...(window.claude?.hot?.data||{})};
+const ui={wz:{...WZ},wr:null,style:'',loops:true,tap:'',tmax:'0',grp:'type',phide:false,opp:'',fcards:[],fb:'3',fbud:'0',fmine:true,gsrc:'mine',gq:'',gci:'',gn:24,cb:{q:'',have:'spare',kind:'',ci:'',n:20},from:null,rs:'top',tr:[0,0],bracket:'3',ci:'',q:'',sort:'fit',shown:25,cq:'',cfree:false,cshown:100,buy:false,max:'5',paste:'',tab:'overview',gcmd:'',gb:'3',gbud:'0',gth:'',gen:null,team:[],tb:'3',og:'speed',osrc:'own',ocap:'',sbud:'50',smax:'10',play:null,chat:{},...(window.claude?.hot?.data||{})};
 window.claude?.hot?.snapshot?.(()=>ui);
 
 /* ---------- workers: one answers the open page, one works through suggestions ---------- */
@@ -56,7 +56,7 @@ const J=(s,d)=>{try{return s?JSON.parse(s):d}catch{return d}};
 let D=[],OWNED=new Map(),FREE=new Map(),USE=new Map(),sig='';
 function derive(){
   const m=new Map(starters.map(d=>[d.id,{...d,status:'built'}]));
-  for(const[id,d]of Object.entries(docs))m.set(id,{id,name:d.name,cmd:d.cmd,cards:J(d.cards,{}),status:d.status,keep:J(d.keep,[])});
+  for(const[id,d]of Object.entries(docs))m.set(id,{id,name:d.name,cmd:d.cmd,cards:J(d.cards,{}),status:d.status,keep:J(d.keep,[]),got:J(d.got,[])});
   D=[...m.values()].filter(d=>d.status!=='gone');
   const add=(mp,n,q)=>mp.set(n,(mp.get(n)||0)+q);OWNED=new Map();
   const o=J(main.owned,null);if(o)for(const[n,q]of Object.entries(o))add(OWNED,n,q);
@@ -67,7 +67,9 @@ function derive(){
   const s=JSON.stringify([...FREE].filter(x=>x[1]>0).sort());if(s!==sig){sig=s;suggestAll()}
 }
 function changed(){derive();route()}
-const pack=d=>({name:d.name,cmd:d.cmd,cards:JSON.stringify(d.cards),status:d.status,keep:JSON.stringify(d.keep||[])});
+const pack=d=>({name:d.name,cmd:d.cmd,cards:JSON.stringify(d.cards),status:d.status,keep:JSON.stringify(d.keep||[]),got:JSON.stringify(PEND[d.id]?[...PEND[d.id]]:d.got||[])});
+// Cards ticked off while collecting a deck. Ticks are held here and saved together a moment later.
+const PEND={};let KEEP='';
 // The history entries one changed deck needs. Hand edits within 15 minutes of each other share an entry.
 const histOf=id=>Object.entries(hist||{}).filter(x=>x[1].deck===id).map(([k,h])=>({k,...h})).sort((a,b)=>b.at-a.at);
 function record1(d,msg){const p=D.find(x=>x.id===d.id);if(!hist||!p||d.status==='gone'||dk(p)===dk(d))return[];
@@ -159,7 +161,7 @@ function drawIdeas(){const el=$('#ideas');if(!el)return;$('#prog').textContent=p
 
 /* ---------- one deck ---------- */
 let CUR=null,SW=[];
-const TABS=[['Overview',[['overview','']]],['Combos',[['combos','']]],['Improve',[['improve','Suggested swaps'],['optimise','Optimiser'],['mana','Lands and ramp'],['report','What each card adds']]],['Test',[['stress','Tougher tables'],['hands','Opening hands'],['play','Play it out']]],['Games and history',[['games','Game log'],['history','Past versions']]],['Ask Claude',[['ask','']]]];
+const TABS=[['Overview',[['overview','']]],['Collect cards',[['pull','']]],['Combos',[['combos','']]],['Improve',[['improve','Suggested swaps'],['optimise','Optimiser'],['mana','Lands and ramp'],['report','What each card adds']]],['Test',[['stress','Tougher tables'],['hands','Opening hands'],['play','Play it out']]],['Games and history',[['games','Game log'],['history','Past versions']]],['Ask Claude',[['ask','']]]];
 const availOf=d=>n=>(FREE.get(n)||0)+(d.status==='built'?(n===d.cmd?1:d.cards[n]||0):0);
 function vDeck(d){
   CUR=d;const idea=d.status==='idea',c=E.get(d.cmd),bad=E.check(d),me=d.status==='built',avail=availOf(d);if(idea&&['games','history'].includes(ui.tab))ui.tab='overview';
@@ -169,7 +171,7 @@ function vDeck(d){
   ${bad.length?`<p><span class="tag need">Check</span> ${esc(bad.slice(0,6).join('; '))}</p>`:''}
   ${lack.length&&!me?`<p><span class="tag need">${pl(lack.length,'card')} not free</span> ${lack.slice(0,8).map(([n])=>esc(n)+(USE.get(n)?` (in ${esc(USE.get(n).join(', '))})`:'')).join('; ')}${lack.length>8?'…':''}. About ${eur(b.cost)||'€0'} to buy.</p>`:''}
   <div class="tabs" role="group" aria-label="Deck tools">${TABS.filter(t=>!idea||t[1][0][0]!=='games').map(([l,x])=>`<button data-act="tab" data-v="${x[0][0]}" data-g="${x.map(y=>y[0]).join(' ')}" aria-pressed="${x.some(y=>y[0]===ui.tab)}">${l}</button>`).join('')}</div>${(x=>x.length>1?`<div class="subs" role="group" aria-label="${TABS.find(t=>t[1]===x)[0]}">${x.map(([k,l])=>`<button data-act="${k==='play'?'playtest':'tab'}" data-v="${k}" aria-pressed="${ui.tab===k}">${l}</button>`).join('')}</div>`:'')(TABS.find(t=>t[1].some(y=>y[0]===ui.tab))?.[1]||[])}</section><div id="tab"></div>`;
-  ({overview:tOverview,combos:tCombos,improve:tImprove,optimise:tOptimise,mana:tMana,report:tReport,stress:tStress,hands:tHands,history:tHistory,games:tGames,ask:tAsk}[ui.tab]||tOverview)(d);
+  ({overview:tOverview,pull:tPull,combos:tCombos,improve:tImprove,optimise:tOptimise,mana:tMana,report:tReport,stress:tStress,hands:tHands,history:tHistory,games:tGames,ask:tAsk}[ui.tab]||tOverview)(d);
 }
 // "{2}{W/U}" as coloured circles, read out in words
 const CN={W:'white',U:'blue',B:'black',R:'red',G:'green',C:'colourless'},RAR={c:'Common',u:'Uncommon',r:'Rare',m:'Mythic',s:'Special',b:'Bonus'};
@@ -182,8 +184,41 @@ const GROUPS={type:['Card type',['Creature','Planeswalker','Battle','Artifact','
   cost:['Mana cost',['0','1','2','3','4','5','6','7 or more','Land','Other'],k=>!k?'Other':/Land/.test(k.t)?'Land':k.v>=7?'7 or more':String(Math.floor(k.v))]};
 function drawCards(d){const el=$('#cardlist');if(!el)return;const idea=d.status==='idea',avail=availOf(d),[,order,of]=GROUPS[ui.grp]||GROUPS.type,G=new Map(order.map(k=>[k,[]]));
   for(const[n,q]of Object.entries(d.cards)){const k=E.get(n);G.get(of(k)).push([n,q,k])}
-  const row=([n,q,k],rm)=>`<div class="card"><span class="nm">${q>1?q+' ':''}${link(n)}${k?.g?'<span class="tag">Game Changer</span>':''}${!E.isBasic(n)&&avail(n)<q?`<span class="tag need">${USE.has(n)?'in use':'buy '+eur(k?.e)}</span>`:''}</span>${k?costOf(k.c||''):''}${rarOf(k)}${rm?`<button class="x" data-act="rm" data-n="${esc(n)}" aria-label="Remove ${esc(n)}">×</button>`:''}</div>`;
-  el.innerHTML=`<section><h3>Commander</h3>${row([d.cmd,1,E.get(d.cmd)])}</section>`+[...G].filter(x=>x[1].length).map(([t,l])=>`<section><h3>${ui.grp==='cost'&&/^\d/.test(t)?`Costs ${t}`:t} <span class="soft sm">${l.reduce((a,x)=>a+x[1],0)}</span></h3>${l.sort((a,b)=>(a[2]?.v||0)-(b[2]?.v||0)||a[0].localeCompare(b[0])).map(x=>row(x,!idea)).join('')}</section>`).join('')}
+  const row=([n,q,k],rm)=>`<div class="card"><span class="nm">${q>1?q+' ':''}${link(n)}${k?.g?'<span class="tag">Game Changer</span>':''}${!E.isBasic(n)&&avail(n)<q?`<span class="tag need">${USE.has(n)?'in use':'buy '+eur(k?.e)}</span>`:''}</span>${k?costOf(k.c||''):''}${rarOf(k)}${swapBtn(n,1)}${rm?`<button class="x" data-act="rm" data-n="${esc(n)}" aria-label="Remove ${esc(n)}">×</button>`:''}</div>`;
+  el.innerHTML=`<section><h3>Commander</h3>${row([d.cmd,1,E.get(d.cmd)]).replace(/<button class="x sw".*?<\/button>/,'')}</section>`+[...G].filter(x=>x[1].length).map(([t,l])=>`<section><h3>${ui.grp==='cost'&&/^\d/.test(t)?`Costs ${t}`:t} <span class="soft sm">${l.reduce((a,x)=>a+x[1],0)}</span></h3>${l.sort((a,b)=>(a[2]?.v||0)-(b[2]?.v||0)||a[0].localeCompare(b[0])).map(x=>row(x,!idea)).join('')}</section>`).join('')}
+const swapBtn=n=>`<button class="x sw" data-act="swap1" data-n="${esc(n)}" aria-label="Swap ${esc(n)} for another card" title="Swap for another card">⇄</button>`;
+/* ---------- collecting the cards ----------
+   The order follows how the cards are stored: for each colour the bulk box (commons and uncommons), then the binder (rares and up). */
+const gotKey=d=>d.id||'idea:'+d.cmd,gotOf=d=>PEND[gotKey(d)]||new Set(d.got||[]);
+let gotT;function setGot(d,s){PEND[gotKey(d)]=s;if(!d.id)return;clearTimeout(gotT);gotT=setTimeout(()=>saveGot(d.id),1000)}
+async function saveGot(id){const s=PEND[id],d=D.find(x=>x.id===id);if(!s||!d)return;if(!live){gotT=setTimeout(()=>saveGot(id),1500);return}
+  try{await store.put('decks/'+id,pack(d));if(PEND[id]===s)setTimeout(()=>{if(PEND[id]===s)delete PEND[id]},3000)}catch{toast('Your ticks were not saved. They will be tried again with the next one.')}}
+addEventListener('pagehide',()=>{for(const id in PEND)if(!id.startsWith('idea:'))saveGot(id)});
+function pullList(d){const avail=availOf(d),col=GROUPS.colour[2],P=new Map(['White','Blue','Black','Red','Green','Multicoloured','Colourless','Land','Basic lands','In your other decks','To buy','Other'].map(k=>[k,new Map()]));
+  const put=(k,box,x)=>P.get(k).set(box,[...(P.get(k).get(box)||[]),x]);
+  for(const[n,q]of[[d.cmd,1],...Object.entries(d.cards)]){const k=E.get(n),x={n,q,k};if(!k)put('Other','',x);else if(E.isBasic(n))put('Basic lands','',x);else if(avail(n)<q){if(USE.has(n)){x.where=USE.get(n).join(', ');put('In your other decks','',x)}else put('To buy','',x)}else put(col(k),/[cu]/.test(k.y||'')?'Bulk box':'Binder',x)}
+  return[...P].filter(x=>x[1].size).map(([k,m])=>[k,['Bulk box','Binder',''].filter(b=>m.has(b)).map(b=>[b,m.get(b).sort((a,z)=>a.n.localeCompare(z.n))])])}
+function tPull(d){const L=pullList(d),got=gotOf(d),all=L.flatMap(x=>x[1].flatMap(y=>y[1]));
+  const row=x=>`<div class="pull ${got.has(x.n)?'done':''}"><label><input type="checkbox" class="got" data-n="${esc(x.n)}" ${got.has(x.n)?'checked':''}><span class="nm">${x.q>1?x.q+' ':''}${esc(x.n)}${x.where?`<small>In ${esc(x.where)}</small>`:/[cu]/.test(x.k?.y||'')&&/[rm]/.test(x.k.y)&&!x.where?'<small>You have printings of both rarities, so check the binder too</small>':''}</span>${x.k?costOf(x.k.c||''):''}${rarOf(x.k)}</label>${x.n===d.cmd?'<span class="sw"></span>':swapBtn(x.n)}</div>`;
+  $('#tab').innerHTML=`<section class="band"><h2>Collect the cards</h2><p class="soft">In the order you store them: each colour’s bulk box (commons and uncommons), then its binder pages (rares and up), then the next colour.</p>
+  <div class="pbar"><b id="pn"></b><progress id="pp" max="${all.length}"></progress><label><input type="checkbox" id="phide" ${ui.phide?'checked':''}> Hide collected</label>${d.status==='built'?'':'<button class="go" data-act="build">Mark as built</button>'}</div>
+  <div id="pulls" class="${ui.phide?'hide':''}">${L.map(([k,B])=>`<section class="pc1"><h3>${k} <span class="soft sm"></span></h3>${B.map(([b,x])=>`<div class="pbox">${b?`<h4>${b} <span class="soft sm"></span></h4>`:''}<div class="prow">${x.map(row).join('')}</div></div>`).join('')}</section>`).join('')}</div>
+  <div class="row" style="margin-top:20px"><button data-act="pclear">Untick everything</button>${d.id?'':'<span class="soft sm">Save the deck as planned to keep your ticks after you close the app.</span>'}</div></section>`;pullCount()}
+function pullCount(){const el=$('#pulls');if(!el)return;const c=r=>{const a=r.querySelectorAll('.got'),n=[...a].filter(x=>x.checked).length;return[n,a.length]};
+  for(const s of el.querySelectorAll('.pc1,.pbox')){const[n,t]=c(s),h=s.querySelector(s.matches('.pc1')?'h3 span':'h4 span');if(h)h.textContent=n===t?`all ${t} collected`:n?`${n} of ${t}`:t;s.classList.toggle('full',n===t)}
+  const[n,t]=c(el);$('#pn').textContent=n===t?`All ${t} collected`:`${n} of ${t} collected`;$('#pp').value=n}
+// Swap one card for another, from suggestions or a search.
+function swapDlg(out){const d=CUR,own=FREE2(),idea=d.status==='idea',o=E.get(out),dl=document.createElement('dialog'),win=E.combosIn(d).filter(x=>x.win&&x.c.includes(out)).length;let all=false;
+  dl.className='swapd';dl.innerHTML=`<h2 tabindex="-1" autofocus style="outline:0">Swap ${esc(out)}</h2><p class="sm soft">${o?costOf(o.c||''):''} ${win?`Part of ${pl(win,'winning combo')} in this deck. `:''}${d.status==='built'?'Picking a card you don’t have spare counts a new copy as bought.':''}</p><input type="search" id="sq" placeholder="Search for a card" aria-label="Search for a card" autocomplete="off" style="width:100%"><div class="seg" role="group" aria-label="Which cards" style="margin:10px 0"><button data-all="" aria-pressed="true">My spare cards</button><button data-all="1" aria-pressed="false">All cards</button></div><h3 id="sh"></h3><div id="sl"></div><div class="row" style="margin-top:16px"><button data-x="rm">Remove without replacing</button><button data-x="no">Cancel</button></div>`;
+  const draw=()=>{const q=dl.querySelector('#sq').value,L=E.subs(d,out,own,{all,q,limit:q?20:8});dl.querySelector('#sh').textContent=q?'Matches':'Best replacements';
+    dl.querySelector('#sl').innerHTML=L.map(x=>{const c=E.get(x.n);return`<button class="sub" data-pick="${esc(x.n)}"><span class="nm"><b>${esc(x.n)}</b><small>${[x.have?E.isBasic(x.n)?'':'Spare':USE.has(x.n)?'In '+esc(USE.get(x.n).join(', ')):'Buy, '+(eur(c.e)||'no price'),esc(x.why),c.g?'Game Changer':''].filter(Boolean).join(', ')}</small></span>${costOf(c.c||'')}${rarOf(c)}</button>`}).join('')||`<p>${q?`No ${all?'legal':'spare'} card matches in this deck’s colours.${all?'':' Try All cards.'}`:'Nothing spare does the same job. Try All cards.'}</p>`};
+  dl.oninput=draw;dl.onclose=()=>dl.remove();
+  dl.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.all!=null){all=!!b.dataset.all;dl.querySelectorAll('[data-all]').forEach(x=>x.setAttribute('aria-pressed',x===b));draw();return}
+    const n=b.dataset.pick,rm=b.dataset.x==='rm';dl.close();if(!n&&!rm)return;const cards=n?E.swap(d,[{cut:out,add:n}]).cards:{...d.cards};if(rm&&--cards[out]<1)delete cards[out];
+    const msg=n?`${n} in for ${out}`:`${out} removed`,buy=n&&d.status==='built'&&!E.isBasic(n)&&!(own.get(n)>0);
+    if(!idea){edit(msg,cards,{adj:buy?{[n]:1}:null});return}
+    const id=freshId(d.cmd),tab=ui.tab;if(await commit(`${d.name} saved as planned, with ${n?n+' in for '+out:out+' removed'}`,{decks:[{...d,id,cards,status:'planned',got:[...gotOf(d)]}]})){KEEP=tab;location.hash='deck-'+id}};
+  document.body.append(dl);dl.showModal();draw()}
 async function tOverview(d){const idea=d.status==='idea',st=E.stats(d);
   $('#tab').innerHTML=`<section class="band"><div id="tst" class="row tst"></div><div class="nums" id="nums"><div><b>…</b><span>playing 2,000 games with this exact list</span></div></div>
   <div class="cols"><div><h2>Win chance by turn</h2><svg id="chart" role="img" aria-label="Win chance by turn"></svg><div id="how" class="sm soft"></div></div><div id="brk"></div></div></section>
@@ -584,14 +619,16 @@ const A={
   playtest(){P=newGame({name:CUR.name,cmd:CUR.cmd,cards:CUR.cards,id:CUR.status==='idea'?null:CUR.id,hash:location.hash.slice(1)});HIST=[];SEL=null;ui.play=P;location.hash='playtest'},
   sel(v){SEL=v===''||+v===SEL?null:+v;vPlay()},pt(v){ptAct(v)},life(v){const[i,n]=v.split(',').map(Number);snap();P.life[i]+=n;vPlay()},more(){ui.shown+=25;drawIdeas()},cmore(){ui.cshown+=100;drawList()},
   async build(){const d=CUR,a=need(d),k=Object.keys(a);if(k.length&&!await ask(`${pl(k.length,'card')} you don’t have free`,`<p>Marking this built adds them to your collection, as if you bought them: ${k.slice(0,20).map(esc).join(', ')}${k.length>20?'…':''}.</p>`,'Add them and mark built'))return;
-    const id=d.status==='idea'?freshId(d.cmd):d.id;if(await commit(`${d.name} is built. Its cards are now in use.`,{decks:[{...d,id,status:'built'}],adj:k.length?a:null}))location.hash='deck-'+id},
-  async plan(){const id=freshId(CUR.cmd);if(await commit(`${CUR.name} saved as planned`,{decks:[{...CUR,id,status:'planned'}]}))location.hash='deck-'+id},
+    const id=d.status==='idea'?freshId(d.cmd):d.id;delete PEND[gotKey(d)];if(await commit(`${d.name} is built. Its cards are now in use.`,{decks:[{...d,id,status:'built',got:[]}],adj:k.length?a:null}))location.hash='deck-'+id},
+  async plan(){const id=freshId(CUR.cmd);if(await commit(`${CUR.name} saved as planned`,{decks:[{...CUR,id,status:'planned',got:[...gotOf(CUR)]}]})){KEEP=ui.tab;location.hash='deck-'+id}},
   async dismantle(){if(await ask(`Dismantle ${CUR.name}?`,'<p>Its cards go back to your free pool and the list is kept under Planned.</p>','Dismantle'))commit(`${CUR.name} dismantled. Its cards are free again.`,{decks:[{...CUR,status:'planned'}]})},
   async drop(){if(await commit(`${CUR.name} deleted`,{decks:[{...CUR,status:'gone'}]}))location.hash='decks'},
   async copy(){const t=[[CUR.cmd,1],...Object.entries(CUR.cards)].map(([n,q])=>q+' '+n).join('\n');try{await navigator.clipboard.writeText(t);toast('List copied, commander first')}catch{ask('Copy this list',`<textarea readonly>${esc(t)}</textarea>`,'Done')}},
   async test(_,b){const s=ticked().length?ticked():SW;b.disabled=true;$('#cmp').innerHTML='<p>Goldfishing both versions…</p>';try{const[x,y]=await fg('compare',{deck:{cmd:CUR.cmd,cards:CUR.cards},sw:s,n:1500}),df=y.win[10]-x.win[10];$('#cmp').innerHTML=`<h3 style="margin-top:20px">${Math.abs(df)<3?'About the same speed':df>0?'Faster with the swaps':'Slower with the swaps'}: ${x.win[10]}% to ${y.win[10]}% won by turn 10</h3>${turnsHead}<div class="deck"><b>Now</b><div class="strip">${heat(x.win)}</div><span>${x.med?'T'+x.med:''}</span></div><div class="deck"><b>With ${pl(s.length,'swap')}</b><div class="strip">${heat(y.win)}</div><span>${y.med?'T'+y.med:''}</span></div><p class="soft sm">A goldfish can’t see the value of removal, protection or life gain, so a slower result isn’t always a worse deck.</p>`}catch(e){$('#cmp').innerHTML=`<p>That test failed: ${esc(e.message)}</p>`}b.disabled=false},
   async apply(){const s=ticked();if(!s.length){toast('Tick the swaps you want first.');return}const adj={};if(ui.buy)s.forEach(x=>adj[x.add]=1);edit(`${pl(s.length,'swap')} applied${CUR.status==='built'?'. The cards you cut are free again.':''}`,E.swap(CUR,s).cards,{adj:ui.buy?adj:null})},
   keep(n){edit(`${n} will not be suggested as a cut`,CUR.cards,{deck:{keep:[...(CUR.keep||[]),n]}})},
+  swap1(n){swapDlg(n)},
+  pclear(){setGot(CUR,new Set());tPull(CUR)},
   rm(n){const c={...CUR.cards};if(--c[n]<1)delete c[n];edit(`${n} removed`,c)},
   inc(n){commit(`Added one ${n}`,{adj:{[n]:1}})},
   dec(n){if((FREE.get(n)||0)<1){toast(`Every copy of ${n} is in a built deck.`);return}commit(`Removed one ${n}`,{adj:{[n]:-1}})},
@@ -600,7 +637,7 @@ const A={
     d.id=freshId(cmd);ui.paste='';commit(`${cmd} added${bad.length?`, without ${bad.slice(0,3).join(', ')}${bad.length>3?'…':''}, which the card data doesn’t have`:''}`,{decks:[d],adj}).then(ok=>ok&&(location.hash='deck-'+d.id))},
 };
 M.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)A[b.dataset.act](b.dataset.v??b.dataset.n,b)});
-M.addEventListener('change',e=>{const t=e.target;if(wizChange(t))return;if(t.id==='grp'){ui.grp=t.value;drawCards(CUR);return}if(t.id==='tmax'){ui.tmax=t.value;drawTaps();$('#tmax').focus();return}if(t.classList.contains('loops')){ui.loops=t.checked;suggestAll();drawIdeas();return}if(t.dataset.ui){ui[t.dataset.ui]=t.value;if(t.dataset.ui==='bracket'||t.dataset.ui==='tap'||t.dataset.ui==='style'){suggestAll();drawIdeas()}else if(t.dataset.ui==='max')drawUps();else if(['sbud','smax'].includes(t.dataset.ui))runShop();else if(t.dataset.ui==='opp')vDecks();else if(t.dataset.ui==='rs')drawReport();else if(VIEW==='suggest')drawIdeas()}if({cbh:1,cbk:1,cbc:1}[t.id]){ui.cb[{cbh:'have',cbk:'kind',cbc:'ci'}[t.id]]=t.value;ui.cb.n=20;drawCombos()}if(t.id==='gci'){ui.gn=24;drawCmds()}if(t.id==='fmine')ui.fmine=t.checked;if(t.id==='cw'){ui.cw=t.checked;drawShop()}if(t.id==='gc'){const c=findLeg(t.value);ui.gth='';themeOpts(c)}if(t.id==='cfree'){ui.cfree=t.checked;drawList()}if(t.id==='csv'&&t.files[0]){importCSV(t.files[0],$('#csva').checked);t.value=''}});
+M.addEventListener('change',e=>{const t=e.target;if(wizChange(t))return;if(t.classList.contains('got')){const s=new Set(gotOf(CUR));t.checked?s.add(t.dataset.n):s.delete(t.dataset.n);t.closest('.pull').classList.toggle('done',t.checked);setGot(CUR,s);pullCount();return}if(t.id==='phide'){ui.phide=t.checked;$('#pulls').classList.toggle('hide',t.checked);return}if(t.id==='grp'){ui.grp=t.value;drawCards(CUR);return}if(t.id==='tmax'){ui.tmax=t.value;drawTaps();$('#tmax').focus();return}if(t.classList.contains('loops')){ui.loops=t.checked;suggestAll();drawIdeas();return}if(t.dataset.ui){ui[t.dataset.ui]=t.value;if(t.dataset.ui==='bracket'||t.dataset.ui==='tap'||t.dataset.ui==='style'){suggestAll();drawIdeas()}else if(t.dataset.ui==='max')drawUps();else if(['sbud','smax'].includes(t.dataset.ui))runShop();else if(t.dataset.ui==='opp')vDecks();else if(t.dataset.ui==='rs')drawReport();else if(VIEW==='suggest')drawIdeas()}if({cbh:1,cbk:1,cbc:1}[t.id]){ui.cb[{cbh:'have',cbk:'kind',cbc:'ci'}[t.id]]=t.value;ui.cb.n=20;drawCombos()}if(t.id==='gci'){ui.gn=24;drawCmds()}if(t.id==='fmine')ui.fmine=t.checked;if(t.id==='cw'){ui.cw=t.checked;drawShop()}if(t.id==='gc'){const c=findLeg(t.value);ui.gth='';themeOpts(c)}if(t.id==='cfree'){ui.cfree=t.checked;drawList()}if(t.id==='csv'&&t.files[0]){importCSV(t.files[0],$('#csva').checked);t.value=''}});
 M.addEventListener('input',e=>{const t=e.target;if(wizInput(t))return;if(t.id==='fq'){ui.q=t.value;drawIdeas()}if(t.id==='cq'){ui.cq=t.value;ui.cshown=100;drawList()}if(t.id==='paste')ui.paste=t.value;
   if(t.classList.contains('team'))ui.team[+t.id.slice(2)]=t.value;
   if(t.id==='gq'){ui.gq=t.value;ui.gn=24;drawCmds()}if(t.id==='cbq'){ui.cb.q=t.value;ui.cb.n=20;drawCombos()}
@@ -620,7 +657,7 @@ M.addEventListener('submit',e=>{e.preventDefault();const f=e.target.id;
 function route(){
   const h=location.hash.slice(1)||'decks';const v=h.startsWith('deck-')?'deck':h.startsWith('idea-')?'idea':/^(gen|split|from|wiz)-\d+$/.test(h)?'made':['decks','playtest'].includes(h)||pageOf(h)?h:'decks';
   const nav=v==='deck'||v==='playtest'?'decks':v==='idea'||v==='made'?'wizard':pageOf(v)||v;document.querySelectorAll('nav a').forEach(a=>a.hash==='#'+nav?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
-  const same=route.h===h,y=scrollY;if(route.h&&!same&&route.h!=='playtest'&&['deck','idea','made'].includes(v))ui.tab='overview';route.h=h;VIEW=v;CUR=null;
+  const same=route.h===h,y=scrollY;if(route.h&&!same&&route.h!=='playtest'&&['deck','idea','made'].includes(v))ui.tab=KEEP||'overview';KEEP='';route.h=h;VIEW=v;CUR=null;
   if(v==='decks')vDecks();if(v==='suggest')vSuggest();if(v==='wizard')vWizard();if(v==='collection')vColl();if(v==='generator')vGen();if(pageOf(v)==='shopping')vShop(v);if(v==='start')vStart();if(v==='mycombos')vCombos();if(v==='several')vSeveral();if(v==='paste')vPaste();if(v==='import')vImport();if(v==='playtest')vPlay();if(v==='check')vCheck();
   if(v==='made'){const[k,i]=h.split('-'),x=k==='gen'?ui.gen?.res?.[i]:k==='wiz'?ui.wr?.res?.[i]:k==='from'?ui.from?.res?.[i]:SPLIT?.res?.decks[i];x?vDeck({name:x.deck.cmd,cmd:x.deck.cmd,cards:x.deck.cards,status:'idea',keep:[],back:{wiz:'wizard',gen:'generator',from:'start',split:'several'}[k],label:k==='gen'?x.title:k==='wiz'?wizTitle(x):k==='from'?'Built around '+ui.from.cards.join(' + '):'Part of a split of your spare cards'}):location.hash={wiz:'wizard',gen:'generator',from:'start',split:'several'}[k]}
   if(v==='deck'){const d=D.find(d=>'deck-'+d.id===h);d?vDeck(d):live?(location.hash='decks'):M.innerHTML='<section class="band"><p>Loading this deck…</p></section>'}
