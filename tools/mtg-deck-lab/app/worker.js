@@ -1,13 +1,21 @@
-importScripts('engine.js');
-// One job at a time; the page sends {id, op, ...} and gets {id, r} or {id, err}.
-let ready;
-onmessage=async({data:m})=>{
+importScripts('engine.js','lab.js');
+// One job at a time; the page sends {id, op, ...} and gets {id, p} while it runs, then {id, r} or {id, err}.
+onmessage=({data:m})=>{
   try{
-    if(m.op==='load'){Engine.load(m.cards,m.edh,m.combos);ready=true;postMessage({id:m.id,r:1});return}
+    const E=Engine,tick=p=>postMessage({id:m.id,p});
+    if(m.op==='load'){E.load(m.cards,m.edh,m.combos);postMessage({id:m.id,r:1});return}
+    if(m.op==='more'){E.more(m.edh);postMessage({id:m.id,r:1});return}
     const free=m.free&&new Map(m.free);let r;
-    if(m.op==='sim')r=Engine.simulate(m.deck,m.n,m.hard);
-    if(m.op==='suggest'){const deck=Engine.buildDeck(m.cmd,free,m.opt);const sim=Engine.simulate(deck,m.n||200);r={deck,sim,b:Engine.bracket(deck,sim).b}}
-    if(m.op==='compare'){const d=Engine.swap(m.deck,m.sw);r=[Engine.simulate(m.deck,m.n),Engine.simulate(d,m.n)]}
+    if(m.op==='sim')r=E.simulate(m.deck,m.n,m.hard);
+    if(m.op==='suggest'){const deck=E.buildDeck(m.cmd,free,m.opt);const sim=E.simulate(deck,m.n||200);r={deck,sim,b:E.bracket(deck,sim).b}}
+    if(m.op==='compare'){const d=E.swap(m.deck,m.sw);r=[E.simulate(m.deck,m.n),E.simulate(d,m.n)]}
+    if(m.op==='generate')r=E.generate(m.cmd,free,m.opt,tick);
+    if(m.op==='optimise')r=E.optimise(m.deck,free,m.opt,tick);
+    if(m.op==='tune')r=E.tune(m.deck,free,tick);
+    if(m.op==='split')r=E.split(m.cmds,free,m.bracket);
+    if(m.op==='shop')r=E.shop(m.decks,free,m.opt);
+    if(m.op==='shared')r=E.shared(m.decks,free);
+    if(m.op==='almost')r=E.almost(new Map(m.owned),m.decks).slice(0,300);
     postMessage({id:m.id,r});
   }catch(e){postMessage({id:m.id,err:String(e&&e.message||e)})}
 };

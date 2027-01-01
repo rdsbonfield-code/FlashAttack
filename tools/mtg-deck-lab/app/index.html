@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Commander deck lab</title>
-<meta name="claude:search" content="A Magic: The Gathering Commander deck manager. It compares built decks by goldfish win chance each turn, suggests new decks from cards not already in use, lists upgrades, estimates brackets and tracks the collection as decks are built or dismantled. Plum and white, with a turn-by-turn heat strip. Also: EDH deck builder, goldfish simulator.">
+<meta name="claude:search" content="A Magic: The Gathering Commander deck manager. It compares built decks by goldfish win chance each turn, generates lists for a chosen commander and budget, optimises decks and mana, plans shopping, tracks the collection, logs games and has a solo playtest table. Plum and white, with a turn-by-turn heat strip. Also: EDH deck builder, goldfish simulator.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:wght@700;800&family=Alegreya+Sans:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head><body>
-<header><a id="brand" href="#decks">Commander deck lab</a><nav aria-label="Main"><a href="#decks">Decks</a><a href="#suggest">Suggested</a><a href="#collection">Collection</a></nav></header>
+<header><a id="brand" href="#decks">Commander deck lab</a><nav aria-label="Main"><a href="#decks">Decks</a><a href="#suggest">Suggested</a><a href="#generator">Generator</a><a href="#shopping">Shopping</a><a href="#collection">Collection</a></nav></header>
 <p id="note" role="status" hidden></p>
 <main id="main"><section class="band"><h1>Loading your cards</h1><p id="load">Fetching card data…</p><progress id="bar" max="100" value="2"></progress></section></main>
 <div id="toast" role="status" hidden></div>
-<script src="engine.js"></script><script src="app.js"></script>
+<script src="engine.js"></script><script src="lab.js"></script><script src="app.js"></script>
 </body></html>

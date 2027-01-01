@@ -17,5 +17,6 @@ export default {
   'Marionette Master':c=>{c.f=[['E','count',3]];c.R=['threat']},
   'Land Tax':c=>{c.f=[['U','loot',1]]},
   'Roil Cartographer':c=>{c.f=[['L','life',1]]},
+  "Sphinx's Approach":c=>{c.f=[['E','draw',2]];c.R=['draw']},
   'Lotho, Corrupt Shirriff':c=>{c.f=[['U','treasure',1]];c.R=['ramp']},
 };

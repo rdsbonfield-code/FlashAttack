@@ -1,6 +1,6 @@
 // node build.mjs <collection.csv> <deck.txt...>
 // Downloads card data into data/ (cached) and writes the publishable app to dist/.
-import fs from'node:fs';import zlib from'node:zlib';import path from'node:path';import{execFileSync}from'node:child_process';import{tag,front}from'./tag.mjs';
+import fs from'node:fs';import zlib from'node:zlib';import path from'node:path';import{execFileSync,execFile}from'node:child_process';import{promisify}from'node:util';import{tag,front}from'./tag.mjs';
 const here=path.dirname(new URL(import.meta.url).pathname),D=here+'/data/',O=here+'/dist/';fs.mkdirSync(D+'edh',{recursive:true});fs.mkdirSync(O,{recursive:true});
 const [csv,...deckFiles]=process.argv.slice(2);
 const curl=(u,f)=>{execFileSync('curl',['-sSfL','--retry','3','--compressed','-A','mtg-deck-lab/1.0','-H','Accept: application/json','-o',f+'.part',u],{stdio:'inherit'});fs.renameSync(f+'.part',f)};
@@ -22,11 +22,20 @@ const unknown=[...names].filter(n=>!rawBy.has(n));console.log('owned or in decks
 const all=new Map(raw.map(c=>[front(c.name),tag(c,types)]));for(const c of raw)if(c.legalities.commander==='banned')all.get(front(c.name)).ban=1;
 const lead=[...names].filter(n=>all.get(n)?.lg);const edh={};console.log('possible commanders:',lead.length);
 const slug=n=>n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/['’,.!"]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-for(const n of lead){const f=D+'edh/'+slug(n)+'.json';
-  if(!fs.existsSync(f)){try{curl(`https://json.edhrec.com/pages/commanders/${slug(n)}.json`,f)}catch{console.log('no EDHREC page:',n);fs.writeFileSync(f,'{}')}await sleep(120)}
+const ef=promisify(execFile);
+async function page(n){const f=D+'edh/'+slug(n)+'.json';if(fs.existsSync(f))return;
+  try{await ef('curl',['-sSfL','--retry','3','--compressed','-A','mtg-deck-lab/1.0','-o',f+'.part',`https://json.edhrec.com/pages/commanders/${slug(n)}.json`]);fs.renameSync(f+'.part',f)}
+  catch(e){if(/ 40[34]/.test(e.stderr||''))fs.writeFileSync(f,'{}');console.log('no EDHREC page:',n)}await sleep(150)}
+// the 500 most played commanders of the past two years, so the generator has statistics for commanders you do not own
+const pop=[];for(let i=1;i<=4;i++){const u=i===1?'commanders/year':`commanders/year-past2years-${i-1}`;let j;try{j=cached(`https://json.edhrec.com/pages/${u}.json`,D+`pop${i}.json`)}catch{break}
+  const L=j.container?j.container.json_dict.cardlists.filter(l=>/2years/.test(l.tag||''))[0].cardviews:j.cardviews;pop.push(...L.map(v=>front(v.name)))}
+const wanted=[...new Set([...lead,...pop.filter(n=>all.get(n)?.lg)])];console.log('EDHREC pages wanted:',wanted.length);
+const queue=wanted.slice();await Promise.all([1,2,3].map(async()=>{while(queue.length)await page(queue.shift())}));
+const more={};
+for(const n of wanted){const f=D+'edh/'+slug(n)+'.json';if(!fs.existsSync(f))continue;
   const j=JSON.parse(fs.readFileSync(f,'utf8')),c={};let d=0;
   for(const l of j.container?.json_dict?.cardlists||[])for(const v of l.cardviews||[]){const k=front(v.name);if(!all.has(k)||!v.potential_decks)continue;d=Math.max(d,v.potential_decks);c[k]=[+(v.num_decks/v.potential_decks).toFixed(3),+(v.synergy||0).toFixed(2)]}
-  if(d)edh[n]={d,c}}
+  if(d)(names.has(n)?edh:more)[n]={d,c}}
 // --- combos
 if(!fs.existsSync(D+'combos.json')){const out=[];let u='https://backend.commanderspellbook.com/variants/?limit=100&ordering=-popularity&q=legal%3Acommander';
   for(let p=0;p<120&&u;p++){curl(u,D+'p.json');const j=JSON.parse(fs.readFileSync(D+'p.json','utf8'));for(const v of j.results)out.push({c:v.uses.map(x=>front(x.card.name)),q:v.requires.length,m:v.manaValueNeeded||0,r:v.produces.map(x=>x.feature?.name||x.name),p:v.popularity||0,id:v.id,b:v.bracketTag});u=j.next;await sleep(150)}
@@ -34,11 +43,14 @@ if(!fs.existsSync(D+'combos.json')){const out=[];let u='https://backend.commande
 const combos=JSON.parse(fs.readFileSync(D+'combos.json','utf8')).filter(x=>!x.q&&x.c.every(n=>all.has(n))&&x.c.length>1&&x.c.length<5);
 // --- output
 const fixes=(await import('./fixes.mjs')).default;for(const[n,f]of Object.entries(fixes))if(all.has(n))f(all.get(n));
-const keep=new Set(names);for(const e of Object.values(edh))Object.keys(e.c).forEach(n=>keep.add(n));for(const x of combos)x.c.forEach(n=>keep.add(n));
+const keep=new Set(names);for(const e of Object.values(edh))Object.keys(e.c).forEach(n=>keep.add(n));for(const e of Object.values(more))Object.keys(e.c).forEach(n=>keep.add(n));for(const x of combos)x.c.forEach(n=>keep.add(n));
 for(const c of all.values())if((c.r||1e9)<=14000||c.lg)keep.add(c.n);
 const lines=a=>'[\n'+a.map(x=>JSON.stringify(x)).join(',\n')+'\n]\n';
 fs.writeFileSync(O+'cards.json',lines([...keep].map(n=>all.get(n)).filter(Boolean)));
 fs.writeFileSync(O+'edhrec.json',lines(Object.entries(edh).map(([n,e])=>({n,d:e.d,c:e.c}))));
+fs.writeFileSync(O+'edhrec2.json',lines(Object.entries(more).map(([n,e])=>({n,d:e.d,c:e.c}))));
+const text=c=>(c.oracle_text??(c.card_faces||[]).map(f=>f.name+': '+(f.oracle_text||'')).join('\n//\n'));
+fs.writeFileSync(O+'texts.json',lines([...keep].filter(n=>rawBy.has(n)).map(n=>({n,x:text(rawBy.get(n))}))));
 fs.writeFileSync(O+'combos.json',lines(combos.map(({c,m,r,id})=>({c,m,r:r.slice(0,4),id}))));
 fs.writeFileSync(O+'binder.json',lines(Object.entries(own).map(([n,q])=>({n,q}))));
 fs.writeFileSync(O+'decks.json',lines(decks));

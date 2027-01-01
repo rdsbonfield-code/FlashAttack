@@ -10,7 +10,9 @@ const N='(a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\\d+)';
 const COL='WUBRG';
 export const front=n=>n.split(' // ')[0];
 
+let TYPES=null; // creature types, longest first, for triggers that only count one tribe
 function filterOf(s){
+  const tribe=TYPES&&s.match(TYPES);if(tribe&&!/non-?\w*$/.test(s.slice(0,tribe.index)))return tribe[1];
   if(/two or more card types/.test(s))return'multi';
   if(/instant or sorcery|instant and sorcery/.test(s))return'spell';
   if(/noncreature/.test(s))return'noncreature';
@@ -23,18 +25,24 @@ function trigger(l,spell){
   if(!m){
     const a=l.match(/^([^:"]*):/);
     if(a&&/\{|sacrifice|discard|pay/.test(a[1])){
-      if(/sacrifice (~|this)/.test(a[1]))return/search your library[^.]*land[^.]*battlefield/.test(l)?'E':null; // fetch creatures: crack them at once
+      if(/pay ([89]|\d\d) life|(sacrifice|tap) (five|six|seven|ten)/.test(a[1])||/activate only if/.test(l))return null;
       let mana=0;for(const x of a[1].matchAll(/\{([^}]+)\}/g))mana+=/^\d+$/.test(x[1])?+x[1]:x[1]==='t'||x[1]==='q'?0:1;
+      if(/sacrifice (~|this)/.test(a[1]))return/search your library[^.]*land[^.]*battlefield/.test(l)?(mana?'T:'+mana+':self':'E'):null; // fetch creatures: crack them at once
       if(/sacrifice (a|another) creature/.test(a[1]))return'T:'+(mana||0)+':sac';
       return'T:'+mana;
     }
     return spell?'E':null;
   }
   const t=m[1];
+  // thresholds we cannot check: assume they are not met
+  if(/\bif [^.,]*(five|six|seven|eight|nine|ten|twenty|thirteen|fifteen|\d\d|no cards|another player)/.test(l))return null;
+  if(/attacks? (you|one of your)|opponent controls attack/.test(t))return null;
+  if(/equipped creature dies/.test(t))return'T:1:sac';
+  if(/cast (a|an|your) [^,]*(from (your|a) graveyard|from exile|from anywhere)|(second|third) (spell|card)/.test(t))return'U';
   if(/opponent/.test(t)&&!/damage|dies|attack/.test(t))return/casts|draws/.test(t)?'U':null;
   if(/^at the beginning/.test(t))return/opponent/.test(t)?null:'U';
   if(/landfall/.test(l)||/\blands? (?:you control )?enters?/.test(t))return'L';
-  if(/(~|this [\w ]+?) (?:or another [^,]*)?enters/.test(t))return/or another|whenever/.test(t)?'N:'+filterOf(t.replace(/this creature/,'')):'E';
+  if(/(~|this [\w ]+?) (?:or another [^,]*)?enters/.test(t))return/or another/.test(t)?'N:'+filterOf(t.replace(/this creature/,'')):'E';
   if(/you (cast|play)/.test(t))return'C:'+filterOf(t);
   if(/enters/.test(t))return'N:'+filterOf(t);
   if(/(another|a|one or more)[^,]*dies|creature.*put into .*graveyard/.test(t))return'D';
@@ -49,7 +57,7 @@ function amount(l,re){
 }
 function effects(l,t,out){
   const add=(k,n,x)=>{if(n!=null)out.push(x==null?[t,k,n]:[t,k,n,x])};
-  const opp=/(each|target) opponent draws/.test(l);
+  const opp=/(each|target) opponent draws|that player draws/.test(l);
   if(!opp){let n=amount(l,new RegExp('(?:you )?(?:may )?draws? '+N+'? ?(?:additional )?cards?'));
     if(n!=null){const d=l.match(new RegExp('discard '+N+' card|put '+N+' cards? from your hand on'));
       if(d&&typeof n==='number')n=Math.max(0,n-num(d[1]||d[2]));add(n?'draw':'loot',n||1)}
@@ -57,7 +65,8 @@ function effects(l,t,out){
   const tk=l.match(new RegExp('creates? '+N+'?[^.]*?(\\d+|x)/(\\d+|x)[^.]*?tokens?'));
   if(tk){const c=l.match(/tokens?[^.]*for each (?:other )?(artifact|creature|land|enchantment)/);add('tok',c?'#'+c[1]:num(tk[1]),[num(tk[2])==='X'?3:num(tk[2]),/flying/.test(l)?1:0])}
   const tr=l.match(new RegExp('creates? '+N+'?[^.]*treasure tokens?'));if(tr)add('treasure',num(tr[1]));
-  if(/each opponent loses|each opponent[^.]*loses|deals? (\d+|x) damage to each (opponent|player)|each player loses/.test(l)){
+  if(/unless/.test(l)){}
+  else if(/each opponent loses|each opponent[^.]*loses|deals? (\d+|x) damage to each (opponent|player)|each player loses/.test(l)){
     const n=amount(l,new RegExp('(?:loses|deals?) '+N));add('drain',n)}
   else if(/(any target|target (player|opponent)|that player)/.test(l)&&/(loses|deals?) (\d+|x)/.test(l))add('hit',amount(l,new RegExp('(?:loses|deals?) '+N)));
   const land=/(land|forest|plains|island|swamp|mountain)/;
@@ -73,7 +82,7 @@ function effects(l,t,out){
   if(/return (?:up to \w+ )?(?:target|a) [^.]*(creature|permanent|artifact|enchantment)[^.]* from (?:your|a) graveyard to the battlefield|put target creature card from a graveyard onto the battlefield/.test(l))add('rean',/artifact (?!creature)/.test(l)&&!/creature/.test(l)?'artifact':/enchantment/.test(l)?'enchantment':/artifact/.test(l)?'artifact':'creature');
   const c=l.match(new RegExp('put '+N+' \\+1/\\+1 counters? on (each|~|it\\b|this|target|another|up to|all)'));
   if(c)add(c[2]==='each'||c[2]==='all'?'team':'count',num(c[1]));
-  const ml=l.match(new RegExp('\\bmills? '+N));if(ml&&!/opponent|target player/.test(l))add('mill',num(ml[1]));
+  const ml=l.match(new RegExp('\\bmills? '+N));if(ml&&!/opponent|target player|enchanted player|that player/.test(l))add('mill',num(ml[1]));
   const gl=l.match(new RegExp('you gain '+N+' life'));if(gl)add('life',num(gl[1]));
 }
 const THEMES={ // theme: [what marks a payoff, what marks an enabler]
@@ -100,6 +109,7 @@ const THEMES={ // theme: [what marks a payoff, what marks an enabler]
 export const MLD=/destroy all lands|destroy all nonbasic|sacrifices? (three|four|five|six|x|all) lands|each player sacrifices all lands|lands don't untap|players can't untap more than|return all lands|nonbasic lands are mountains/;
 
 export function tag(s,types){
+  TYPES||=new RegExp('\\b('+types.map(x=>x.toLowerCase()).filter(x=>x.length>2).sort((a,b)=>b.length-a.length).join('|')+')s?\\b');
   const faces=s.card_faces&&!s.oracle_text?s.card_faces:[s];
   const f0=faces[0],nm=front(s.name),short=nm.split(',')[0];
   const esc=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -113,7 +123,11 @@ export function tag(s,types){
   for(const l of o.split('\n')){
     const t=trigger(l,spell);if(!t)continue;
     if(/add (\{|one mana|two mana|three mana|x mana|an amount)/.test(l)&&t[0]==='T')continue;
-    effects(l,t,c.f);
+    const a0=c.f.length;effects(l,t,c.f);
+    // "where X is the number of ..." becomes a live count; other X amounts on repeatable effects are kept modest
+    const wx=l.match(/x is (?:the )?(?:total )?number of ([^.]*)/),per=wx&&(/opponent|counter|hand|graveyard|turn/.test(wx[1])?null:['artifact','enchantment','land','creature'].find(k=>wx[1].includes(k))||(TYPES.test(wx[1])?'creature':null));
+    for(const e of c.f.slice(a0))if(e[2]==='X'){if(per)e[2]='#'+per;else if(t!=='E')e[2]=2;else if(!/\{X\}/.test(f0.mana_cost||''))e[2]=3}
+    if(t==='E'&&/^whenever[^,]*enters or attacks/.test(l))for(const e of c.f.slice(a0))c.f.push(['A',...e.slice(1)]);
   }
   // cycling/mana/evergreen keywords
   const kw=s.keywords||[],has=k=>new RegExp('(^|, |\\n)'+k+'(,|$|\\n| )','m').test(o);
@@ -149,7 +163,7 @@ export function tag(s,types){
   if(/take an extra turn|takes? an extra turn/.test(o))c.xt=1;
   if(/additional combat phase/.test(o))c.xc=1;
   if(/additional lands? on each|an additional land/.test(o)&&!spell)c.el=/two additional/.test(o)?2:1;
-  const red=o.match(/(?:^|\n)([\w ]*?)spells you cast (?:of the chosen type )?cost \{(\d)\} less/);if(red)c.cr=[filterOf(red[1]),+red[2]];
+  const red=o.match(/(?:^|\n)([\w ]*?)spells you cast (?:of the chosen type )?cost \{(\d)\} less/);if(red){const k=red[1].match(/\b(white|blue|black|red|green)\b/);c.cr=[k?'pip'+{white:0,blue:1,black:2,red:3,green:4}[k[1]]:filterOf(red[1]),+red[2]]}
   if(/you win the game/.test(o)&&/library|no cards/.test(o))c.lab=1;
   // roles
   const R=[];const t0=c.f;

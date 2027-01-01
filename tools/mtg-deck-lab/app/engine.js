@@ -9,7 +9,7 @@ function load(cards,edh,combos){DB=new Map(cards.map(c=>{c.f||=[];c.R||=[];c.pip
   COMBO=(combos||[]).map(x=>({...x,c:x.c.filter(Boolean)}))}
 function pips(s){const p=[0,0,0,0,0];for(const m of(s||'').matchAll(/\{([^}]+)\}/g)){if(/[2P]/.test(m[1])&&m[1].includes('/'))continue;const k=[...m[1]].filter(x=>COL.includes(x));if(k.length===1)p[COL.indexOf(k[0])]++}return p}
 const get=n=>DB.get(n)||DB.get(n.split(' // ')[0]);
-function match(c,f){switch(f){case'any':return true;case'multi':return(c.t.split(' - ')[0].match(/Artifact|Creature|Enchantment|Land|Instant|Sorcery|Planeswalker|Kindred|Battle/g)||[]).length>1;
+function match(c,f){if(f.startsWith('pip'))return!!c.pip?.[+f[3]];switch(f){case'any':return true;case'multi':return(c.t.split(' - ')[0].match(/Artifact|Creature|Enchantment|Land|Instant|Sorcery|Planeswalker|Kindred|Battle/g)||[]).length>1;
   case'spell':return!isPerm(c);case'noncreature':return!isCr(c)&&!isLand(c);case'gear':return/Aura|Equipment/.test(c.t);case'historic':return/Artifact|Legendary|Saga/.test(c.t);case'legendary':return/Legendary/.test(c.t);
   case'aura':return/Aura/.test(c.t);case'equipment':return/Equipment/.test(c.t);default:return c.t.toLowerCase().includes(f)}}
 
@@ -81,7 +81,7 @@ function play(deck,cmd,combos,rng,hard){
       if(!best)break;castCard(best,zone)}
     // leftover mana: equip, then activated abilities, then escape for enchantment commanders
     if(won)return;
-    for(const p of S.bf.slice()){for(const e of p.c.f)if(e[0].startsWith('T:')&&!p.tapped&&!(isCr(p.c)&&p.sick)){const[,m,sac]=e[0].split(':');if(+m>mana)continue;if(sac){const t=S.tok.find(t=>t.n>0&&t.p<=1);if(!t)continue;t.n--;fire('D')}mana-=+m;p.tapped=true;eff(e,p);if(won)return}}
+    for(const p of S.bf.slice()){for(const e of p.c.f)if(e[0].startsWith('T:')&&!p.tapped&&!(isCr(p.c)&&p.sick)){const[,m,sac]=e[0].split(':');if(+m>mana)continue;if(sac==='sac'){const t=S.tok.find(t=>t.n>0&&t.p<=1);if(!t)continue;t.n--;fire('D')}mana-=+m;p.tapped=true;eff(e,p);if(sac==='self')kill(p);if(won)return;if(sac==='self')break}}
     if(cmd?.n==='The Master of Keys'&&!S.inZone)for(let i=0;i<4;i++){const q=S.gy.filter(c=>/Enchantment/.test(c.t)&&payable(c)).sort((a,b)=>worth(b)-worth(a))[0];if(!q||S.gy.length<4)break;pay(q);S.gy.splice(S.gy.indexOf(q),1);S.gy.splice(0,3);fire('C',q);perm(q)}
   };
   const combat=()=>{
@@ -113,6 +113,9 @@ function play(deck,cmd,combos,rng,hard){
       if(!S.ko&&S.opp.some(x=>x<=0))S.ko=t;
     }while(extra>0&&!won);
     (S.ms||=[])[t]=S.maxMana||0;
+    if(!won){if(t===4)S.short=S.lands+S.bonus+S.bf.reduce((a,p)=>a+(p.c.m&&!isLand(p.c)?val(p.c.m[0]):0),0)<4;
+      if(t>=3&&t<=6)for(const c of S.hand)if(!isLand(c)&&cost(c)<=S.maxMana&&c.pip.some((n,i)=>n&&S.src[i]<n)){S.off=true;break}
+      if(t===8)S.flood=S.hand.filter(isLand).length>=3}
     if(hard&&t>=4&&!won){
       if(rng()<.1){for(const p of S.bf.slice())if(isCr(p.c)&&!(p.c.k?.includes('p')&&rng()<.5))kill(p);S.tok=[]}
       else if(rng()<.3){const tg=S.bf.filter(p=>!isLand(p.c)).sort((a,b)=>(b.c===cmd)-(a.c===cmd)||worth(b.c)-worth(a.c))[0];if(tg&&!(S.hand.some(c=>c.R.includes('protect')||c.R.includes('counter'))&&rng()<.6))kill(tg)}
@@ -120,7 +123,7 @@ function play(deck,cmd,combos,rng,hard){
   }
   function srcs(){S.maxMana=mana;for(let i=0;i<5;i++)S.src[i]=S.base[i];for(const p of S.bf)if(p.c.m&&!isLand(p.c))addSrc(p.c.m[1],val(p.c.m[0]))}
   function kill(p){const i=S.bf.indexOf(p);if(i<0)return;S.bf.splice(i,1);if(p.c.an)anth-=p.c.an;if(isCr(p.c))fire('D');if(p.c===cmd)S.inZone=true;else S.gy.push(p.c)}
-  return{t:won?S.t:0,w:won,ko:S.ko||(won?S.t:0),cmd:S.log.cmd||0,ms:S.ms,mull:S.mull,combo:S.log.combo}
+  return{t:won?S.t:0,w:won,ko:S.ko||(won?S.t:0),cmd:S.log.cmd||0,ms:S.ms,mull:S.mull,combo:S.log.combo,short:!!S.short,off:!!S.off,flood:!!S.flood}
 }
 
 function expand(deck){const out=[];for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(c)for(let i=0;i<q;i++)out.push(c)}return out}
@@ -137,17 +140,17 @@ function combosIn(deck){const has=n=>n===deck.cmd||deck.cards[n],out=COMBO.filte
 function simulate(deck,n=1000,hard=false,seed=7){
   const main=expand(deck),cmd=get(deck.cmd),rng=rngOf(seed);
   const cb=combosIn(deck).filter(x=>x.win).slice(0,40).map(x=>({p:x.c.map(get),m:x.m||0}));
-  const win=Array(MAXT+1).fill(0),ko=win.slice(),mana=win.slice(),how={};let cs=0,cn=0,mull=0;const combo={};
+  const win=Array(MAXT+1).fill(0),ko=win.slice(),mana=win.slice(),how={};let cs=0,cn=0,mull=0,sh=0,of=0,fl=0;const combo={};
   const games=[];
   for(let i=0;i<n;i++){const g=play(main,cmd,cb,rng,hard);games.push(g.w?g.t:99);
     if(g.w){for(let t=g.t;t<=MAXT;t++)win[t]++;how[g.w]=(how[g.w]||0)+1;if(g.combo)combo[g.combo]=(combo[g.combo]||0)+1}
     if(g.ko)for(let t=g.ko;t<=MAXT;t++)ko[t]++;
     for(let t=1;t<=MAXT;t++)mana[t]+=g.ms[t]??g.ms.at(-1);
-    if(g.cmd){cs+=g.cmd;cn++}if(g.mull)mull++}
+    if(g.cmd){cs+=g.cmd;cn++}if(g.mull)mull++;sh+=g.short;of+=g.off;fl+=g.flood}
   games.sort((a,b)=>a-b);const med=games[n>>1];
   const pc=a=>a.map(x=>Math.round(x/n*1000)/10);
   return{n,hard,win:pc(win),ko:pc(ko),mana:mana.map(x=>Math.round(x/n*10)/10),med:med===99?null:med,how:Object.fromEntries(Object.entries(how).map(([k,v])=>[k,Math.round(v/n*100)])),
-    cmdT:cn?Math.round(cs/cn*10)/10:null,mull:Math.round(mull/n*100),combo:Object.entries(combo).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>[k,Math.round(v/n*100)])}
+    cmdT:cn?Math.round(cs/cn*10)/10:null,mull:Math.round(mull/n*100),short:Math.round(sh/n*1000)/10,off:Math.round(of/n*1000)/10,flood:Math.round(fl/n*1000)/10,combo:Object.entries(combo).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>[k,Math.round(v/n*100)])}
 }
 
 /* ---------- scoring ---------- */
@@ -185,13 +188,17 @@ function buildDeck(cmdName,free,opt={}){
 }
 function build1(cmdName,free,opt){
   const cmd=get(cmdName),ci=cmd.ci,pool=[];
-  for(const[n,q]of free){const c=get(n);if(!c||q<1||n===cmdName||isBasic(n)||!subset(c.ci,ci)||c.mld)continue;if(opt.ban?.has(n)||opt.casual&&c.xt)continue;pool.push([c,fit(c,cmd)])}
+  for(const[n,q]of free){const c=get(n);if(!c||q<1||n===cmdName||isBasic(n)||!subset(c.ci,ci)||c.mld)continue;if(opt.ban?.has(n)||opt.casual&&c.xt)continue;
+    let s=fit(c,cmd);if(opt.theme){const a=c.h?.includes(opt.theme),b=c.w?.includes(opt.theme)||c.tr?.includes(opt.theme),t=new RegExp('\\b'+opt.theme+'\\b').test(c.t);s+=t?16:b?13:a?11:-4}
+    if(opt.own){if(opt.own.get(n)>0)s+=2;else{if(!c.e||c.e>(opt.each??Infinity))continue;s-=c.e*(opt.lam||0)}}
+    pool.push([c,s])}
   pool.sort((a,b)=>b[1]-a[1]);
   const deck={cmd:cmdName,cards:{}},inD=new Set();let gc=cmd.g?1:0;
   const add=c=>{if(inD.has(c))return false;if(c.g){if(gc>=(opt.maxGC??3))return false;gc++}deck.cards[c.n]=1;inD.add(c);return true};
+  for(const n of opt.seed||[]){const c=get(n);if(c&&n!==cmdName&&!isBasic(n)&&!opt.ban?.has(n))add(c)}
   const spells=pool.filter(([c])=>!isLand(c)),lands=pool.filter(([c])=>isLand(c));
   const nLand=Math.max(34,Math.min(38,ci.length?36+(cmd.v>=6?1:0)+((cmd.w||[]).includes('landfall')?1:0):36));
-  const slots=99-nLand,count={};
+  const slots=99-nLand,count={};for(const c of inD)for(const r of c.R)count[r]=(count[r]||0)+1;
   for(const r of['ramp','draw','removal','wipe','protect'])for(const[c]of spells){if((count[r]||0)>=WANT[r])break;if(inD.has(c)||!c.R.includes(r))continue;
     if(r==='ramp'&&c.v>4)continue;if(add(c))for(const x of c.R)count[x]=(count[x]||0)+1}
   let heavy=[...inD].filter(c=>c.v>=6).length;
@@ -257,5 +264,6 @@ function stats(deck){const cs=expand(deck),nl=cs.filter(c=>!isLand(c));const cur
 function check(deck){const o=[],cmd=get(deck.cmd);const t=Object.values(deck.cards).reduce((a,b)=>a+b,0)+1;if(t!==100)o.push(`${t} cards instead of 100`);if(!cmd){o.push('Commander not in the card data');return o}
   for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(!c){o.push(`${n} is not in the card data`);continue}if(!subset(c.ci,cmd.ci))o.push(`${n} is outside the colour identity`);if(q>1&&!isBasic(n)&&!c.any)o.push(`${q} copies of ${n}`);if(c.ban)o.push(`${n} is banned`)}return o}
 function leaders(free){const o=[];for(const[n,q]of free){const c=get(n);if(q>0&&c?.lg&&!c.ban)o.push({n,ci:c.ci,cov:coverage(n,free),decks:EDH[n]?.d||0})}return o}
-return{load,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
+const more=e=>{Object.assign(EDH,e)};
+return{load,more,edh:n=>EDH[n],combos:()=>COMBO,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
 })();
