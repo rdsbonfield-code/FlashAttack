@@ -43,18 +43,20 @@ execFileSync('node',[here+'/combos.mjs'],{cwd:here,stdio:'inherit'});
 const everyCombo=(await import('./extras.mjs')).default(fs.readdirSync(D+'combos').sort((a,b)=>parseInt(a)-parseInt(b)).flatMap(f=>JSON.parse(fs.readFileSync(D+'combos/'+f,'utf8'))));const seen=new Set();
 const combos=everyCombo.filter((x,i)=>{if(seen.has(x.id)||!x.c.every(n=>all.has(n)&&!all.get(n).ban))return false;seen.add(x.id);x.miss=x.c.filter(n=>!names.has(n)).length;const full=!x.q.length&&x.c.length>1;return full&&x.c.length<5&&i<12000||full&&x.c.length<=6&&x.miss<=1||x.q.length&&x.miss===0});
 // --- output
+const pay=(await import('./pay.mjs')).default;
 const fixes=(await import('./fixes.mjs')).default;for(const[n,f]of Object.entries(fixes))if(all.has(n))f(all.get(n));
 const keep=new Set(names);for(const e of Object.values(edh))Object.keys(e.c).forEach(n=>keep.add(n));for(const e of Object.values(more))Object.keys(e.c).forEach(n=>keep.add(n));for(const x of combos)x.c.forEach(n=>keep.add(n));
 for(const c of all.values())if((c.r||1e9)<=14000||c.lg)keep.add(c.n);
 const lines=a=>'[\n'+a.map(x=>JSON.stringify(x)).join(',\n')+'\n]\n';
+const text=c=>(c.oracle_text??(c.card_faces||[]).map(f=>f.name+': '+(f.oracle_text||'')).join('\n//\n'));
+for(const n of keep)if(rawBy.has(n)&&all.has(n)){const p=pay(text(rawBy.get(n)));if(p.length)all.get(n).pay=p}
 fs.writeFileSync(O+'cards.json',lines([...keep].map(n=>all.get(n)).filter(Boolean)));
 fs.writeFileSync(O+'edhrec.json',lines(Object.entries(edh).map(([n,e])=>({n,d:e.d,c:e.c}))));
 fs.writeFileSync(O+'edhrec2.json',lines(Object.entries(more).map(([n,e])=>({n,d:e.d,c:e.c}))));
-const text=c=>(c.oracle_text??(c.card_faces||[]).map(f=>f.name+': '+(f.oracle_text||'')).join('\n//\n'));
 fs.writeFileSync(O+'texts.json',lines([...keep].filter(n=>rawBy.has(n)).map(n=>({n,x:text(rawBy.get(n))}))));
-// only five results are kept, so the ones that win, or that a payoff card can turn into a win, go first
-await import('./app/engine.js');const weight=r=>Engine.WINRES.test(r)?2:/death|sacrifice|creature ETB|landfall|mana/i.test(r)?1:0;
-fs.writeFileSync(O+'combos.json',lines(combos.map(({c,m,r,id,q,z})=>({c,m,r:r.slice().sort((a,b)=>weight(b)-weight(a)).slice(0,5),id,...(q.length?{q}:{}),...(z.length?{z}:{})}))));
+// only a few results are kept, so the ones that win, or that a payoff card can turn into a win, go first
+await import('./app/engine.js');const weight=r=>Engine.WINRES.test(r)?2:/death|sacrifice|(creature|artifact) (ETB|LTB)|landfall|mana/i.test(r)?1:0;
+fs.writeFileSync(O+'combos.json',lines(combos.map(({c,m,r,id,q,z})=>({c,m,r:r.slice().sort((a,b)=>weight(b)-weight(a)).filter((r,i)=>i<5||i<8&&weight(r)),id,...(q.length?{q}:{}),...(z.length?{z}:{})}))));
 fs.writeFileSync(O+'combotext.json',lines(combos.filter(x=>x.miss<=1).map(({id,d,n})=>({id,d,...(n?{n}:{})}))));
 fs.writeFileSync(O+'binder.json',lines(Object.entries(own).map(([n,q])=>({n,q}))));
 fs.writeFileSync(O+'decks.json',lines(decks));

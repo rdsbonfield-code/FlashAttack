@@ -149,8 +149,10 @@ function combosIn(deck){const has=n=>n===deck.cmd||deck.cards[n],out=COMBO.filte
 function withPayoffs(out,deck){
   if(out.every(x=>x.win))return out;
   const u=[get(deck.cmd),...new Set(expand(deck))].filter(Boolean),hurts=(c,t)=>c.f.some(e=>t.test(e[0])&&['drain','hit'].includes(e[1])),lab=u.filter(c=>c.lab);
-  for(const x of out.slice()){if(x.win)continue;const r=x.r.join(';'),pay=[];
-    for(const c of u){if(/infinite (creature )?(death|sacrifice)/i.test(r)&&hurts(c,/^D$/)||/infinite (creature )?ETB/i.test(r)&&hurts(c,/^N:(creature|any)$/)||/infinite landfall/i.test(r)&&hurts(c,/^L$/))pay.push([c]);
+  for(const x of out.slice()){if(x.win)continue;const r=x.r.join(';'),pay=[],dies=/(^|;)infinite (death|creature sacrifice)/i.test(r);
+    // c.pay, read from the card text, says which endless event hurts the table: creatures or artifacts dying or entering
+    const on=[dies&&'D',(/(^|;)infinite artifact sacrifice/i.test(r)||dies&&/(^|;)infinite artifact LTB/i.test(r))&&'AD',/(^|;)infinite creature ETB(;|$)/i.test(r)&&'N',/(^|;)infinite artifact ETB/i.test(r)&&'AN'].filter(Boolean);
+    for(const c of u){if(on.some(k=>c.pay?.includes(k))||/infinite landfall/i.test(r)&&hurts(c,/^L$/))pay.push([c]);
       if(/infinite landfall/i.test(r)&&c.f.some(e=>e[0]==='L'&&e[1]==='draw')||/infinite [^;]*mana/i.test(r)&&c.f.some(e=>e[1]==='draw'&&e[2]==='X'))for(const l of lab)pay.push([c,l])}
     for(const p of pay){const c=[...new Set([...x.c,...p.map(q=>q.n)])];if(c.length>5||out.some(y=>y.win&&y.c.every(n=>c.includes(n))))continue;out.push({c,m:x.m,r:['Win the game'],win:true,via:p.map(q=>q.n)})}}
   return out}
