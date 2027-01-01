@@ -8,12 +8,12 @@ const LABEL={artifacts:'artifacts',enchantments:'enchantments',auras:'auras',equ
 
 /* ---------- generator ---------- */
 function wide(cmdName,own){const c=get(cmdName),m=new Map();for(const n of Object.keys(E.edh(cmdName)?.c||{}))m.set(n,1);for(const[n,k]of E.all())if(!m.has(n)&&(k.r||1e9)<=6000&&subset(k.ci,c.ci)&&!k.ban)m.set(n,1);for(const[n,q]of own)if(q>0)m.set(n,1);return m}
-function onBudget(cmdName,own,o,budget){const pool=wide(cmdName,own),left=budget-price(cmdName,own);let lo=0,hi=40,best=null;
+function onBudget(cmdName,own,o,budget){if(!budget)return buildDeck(cmdName,own,o);const pool=wide(cmdName,own),left=budget-price(cmdName,own);let lo=0,hi=40,best=null;
   let d=buildDeck(cmdName,pool,{...o,own,lam:0});if(toBuy(d,own).cost<=budget)return d;
   for(let i=0;i<9;i++){const lam=(lo+hi)/2;d=buildDeck(cmdName,pool,{...o,own,lam,each:Math.max(1,left/2)});if(toBuy(d,own).cost<=budget){best=d;hi=lam}else lo=lam}
   return best||buildDeck(cmdName,own,o)}
 function comboSeed(cmdName,own,o,budget){ // the combo that fits this commander best, with every piece affordable
-  const c=get(cmdName),L=[];E.combos().forEach((x,i)=>{if(!x.r.some(r=>WINRES.test(r)))return;let mv=0,cost=0,f=0,has=false;for(const n of x.c){if(n===cmdName){has=true;continue}const k=get(n);if(!subset(k.ci,c.ci)||k.ban)return;if(k.g&&o.maxGC<1)return;mv+=k.v;cost+=price(n,own);f+=fit(k,c)}
+  const c=get(cmdName),L=[];E.combos().forEach((x,i)=>{if(!x.r.some(r=>WINRES.test(r)))return;let mv=0,cost=0,f=0,has=false;for(const n of x.c){if(n===cmdName){has=true;continue}const k=get(n);if(!subset(k.ci,c.ci)||k.ban)return;if(k.g&&o.maxGC<1||!budget&&!(own.get(n)>0))return;mv+=k.v;cost+=price(n,own);f+=fit(k,c)}
     if(cost>budget*.6||(o.slow&&x.c.length===2&&comboMV(x)<=7))return;const m=x.c.length-(has?1:0);L.push([f/m+(has?14:0)-m*5-mv*.7-i/1500-cost*.05,x])});
   return L.sort((a,b)=>b[0]-a[0]).slice(0,2).map(x=>x[1])}
 function themeChoices(cmdName){const c=get(cmdName);const w=[...(c.tr||[]),...(c.w||[])];const e=E.edh(cmdName)?.c;if(e){const k={};for(const[n,[i,s]]of Object.entries(e))for(const h of get(n)?.h||[])k[h]=(k[h]||0)+Math.max(0,s);for(const[h]of Object.entries(k).sort((a,b)=>b[1]-a[1]))w.push(h)}return[...new Set(w)]}
@@ -23,15 +23,15 @@ function generate(cmdName,own,{bracket:b=3,budget=50,theme=''}={},tick=()=>{}){
     const sim=simulate(deck,500);const r={kind,title,sub,deck,sim,b:bracket(deck,sim).b,buy:toBuy(deck,own)};out.push(r);tick(out.slice())};
   const ow=new Map(own);
   push('own','Only cards you have spare',own.get(cmdName)>0?'Straight from your binder':'Your binder plus the commander',buildDeck(cmdName,ow,{...o,theme:theme||undefined}));
-  push('budget',`Best for €${budget}`,theme?`Built around ${LABEL[theme]||theme}`:'Your spare cards plus the most useful buys',onBudget(cmdName,own,{...o,theme:theme||undefined},budget));
+  if(budget)push('budget',`Best for €${budget}`,theme?`Built around ${LABEL[theme]||theme}`:'Your spare cards plus the most useful buys',onBudget(cmdName,own,{...o,theme:theme||undefined},budget));
   if(+b>=3){const s=comboSeed(cmdName,own,o,budget);if(s.length)push('combo','Combo finish',`Wins with ${s[0].c.join(' + ')}`,onBudget(cmdName,own,{...o,seed:[...new Set(s.flatMap(x=>x.c))]},budget))}
-  const ch=themeChoices(cmdName).filter(t=>t!==theme&&!['draw','legends'].includes(t)).slice(0,2);
-  for(const t of ch)push('theme','Leaning on '+(LABEL[t]||t),`Within €${budget}`,onBudget(cmdName,own,{...o,theme:t},budget));
+  const ch=themeChoices(cmdName).filter(t=>t!==theme&&!['draw','legends'].includes(t)).slice(0,budget?2:4);
+  for(const t of ch)push('theme','Leaning on '+(LABEL[t]||t),budget?`Within €${budget}`:'From your spare cards',onBudget(cmdName,own,{...o,theme:t},budget));
   // tune the quickest list so far with the optimiser, spending only what is left of the budget
   const q=out.slice().sort((a,b)=>b.sim.win.slice(6,12).reduce((x,y)=>x+y,0)-a.sim.win.slice(6,12).reduce((x,y)=>x+y,0))[0];
-  const left=budget-q.buy.cost,t=optimise(q.deck,ow,{goal:'speed',buy:left>2,max:Math.max(1,Math.min(left/6,5)),cap:+b,built:false,limit:8,ms:5000});
+  const left=budget-q.buy.cost,t=optimise(q.deck,ow,{goal:'speed',buy:budget>0&&left>2,max:Math.max(1,Math.min(left/6,5)),cap:+b,built:false,limit:8,ms:5000});
   if(t.sw.length>1&&t.z>t.a+1){const d=swap(q.deck,t.sw);if(toBuy(d,own).cost<=Math.max(budget,q.buy.cost)){const sim=simulate(d,500);out.push({kind:'fast',title:'Tuned for speed',sub:`“${q.title}” after ${t.sw.length} optimiser swaps`,deck:d,sim,b:bracket(d,sim).b,buy:toBuy(d,own)});tick(out.slice())}}
-  push('max','No price limit','What EDHREC players run, at any price',buildDeck(cmdName,wide(cmdName,own),{...o,own,lam:0,theme:theme||undefined}));
+  if(budget)push('max','No price limit','What EDHREC players run, at any price',buildDeck(cmdName,wide(cmdName,own),{...o,own,lam:0,theme:theme||undefined}));
   return out}
 
 /* ---------- optimiser ----------
@@ -128,10 +128,10 @@ function almost(owned,decks){const G=new Map();E.combos().forEach((x,i)=>{const 
 /* ---------- start from cards ---------- */
 function from(names,own,{bracket:b=3,budget=50,mine=false,count=6}={},tick=()=>{}){
   const S=names.map(get),need=[...new Set(S.flatMap(c=>[...c.ci]))],o=optOf(b),pop=c=>Math.max(0,9-Math.log10(c.r||40000)*1.9);
-  const made=new Map();for(const x of E.combos()){if(!x.r.some(r=>WINRES.test(r))||!x.c.some(n=>names.includes(n)))continue;for(const n of x.c)if(get(n).lg&&!names.includes(n)&&x.c.every(k=>k===n||names.includes(k)||own.get(k)>0))made.set(n,(made.get(n)||0)+1)}
+  const made=new Map();for(const x of E.combos()){if(!x.r.some(r=>WINRES.test(r))||!x.c.some(n=>names.includes(n)))continue;for(const n of x.c)if(get(n).lg&&!names.includes(n)&&(!x.z||x.z.every(k=>k===n))&&x.c.every(k=>k===n||names.includes(k)||own.get(k)>0))made.set(n,(made.get(n)||0)+1)}
   const L=[];for(const c of E.all().values()){if(!c.lg||c.ban||!subset(need,c.ci)||mine&&!(own.get(c.n)>0))continue;const rest=S.filter(s=>s!==c);
     let s=0,top=null,tv=-1;for(const k of rest){let v=fit(k,c)-pop(k);for(const w of k.w||[])if(c.h?.includes(w))v+=3;s+=v;if(v>tv){tv=v;top=k}}s/=Math.max(1,rest.length);
-    if(rest.length<S.length)s+=40;if(own.get(c.n)>0)s+=6;else if((c.e||0)>budget)continue;s+=Math.min(9,(made.get(c.n)||0)*3)+1.5*Math.log10((E.edh(c.n)?.d||0)+1);L.push({c,s,top})}
+    if(rest.length<S.length)s+=40;if(own.get(c.n)>0)s+=6;else if(!budget||(c.e||0)>budget)continue;s+=Math.min(9,(made.get(c.n)||0)*3)+1.5*Math.log10((E.edh(c.n)?.d||0)+1);L.push({c,s,top})}
   L.sort((a,b)=>b.s-a.s);const short=L.slice(0,count*3).map(x=>({...x,s:x.s+12*(E.coverage(x.c.n,own)||0)})).sort((a,b)=>b.s-a.s).slice(0,count),out=[];
   for(const{c,top}of short){const seed=names.filter(n=>n!==c.n),deck=onBudget(c.n,own,{...o,seed},budget),sim=simulate(deck,500),m=made.get(c.n);
     out.push({cmd:c.n,sub:names.includes(c.n)?'One of your cards, as the commander':[top?E.why(top,c).split(', EDHREC')[0]&&`${top.n}: ${E.why(top,c)}`:'',m?`completes ${m} more combo${m>1?'s':''}`:''].filter(Boolean).join('; '),left:seed.filter(n=>!deck.cards[n]),deck,sim,b:bracket(deck,sim).b,buy:toBuy(deck,own)});tick(out.slice())}

@@ -1,0 +1,7 @@
+// Fetches every Commander-legal combo from Commander Spellbook into data/combos/, resumable, four requests at a time.
+import fs from'node:fs';import{promisify}from'node:util';import{execFile}from'node:child_process';const run=promisify(execFile);
+const D='data/combos/',L=100;fs.mkdirSync(D,{recursive:true});const front=n=>n.split(' // ')[0].trim(),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const get=async o=>{for(let t=0;;t++)try{const{stdout}=await run('curl',['-sf','--compressed','-m','60',`https://backend.commanderspellbook.com/variants/?limit=${L}&offset=${o}&count=true&ordering=-popularity,id&q=legal%3Acommander`],{maxBuffer:1e8});return JSON.parse(stdout)}catch(e){if(t>5)throw Error('offset '+o+' failed');await sleep(2000*2**t)}};
+const slim=v=>({id:v.id,c:v.uses.map(x=>front(x.card.name)),z:v.uses.filter(x=>x.mustBeCommander).map(x=>front(x.card.name)),q:v.requires.map(x=>(x.quantity>1?x.quantity+' × ':'')+x.template.name),m:v.manaValueNeeded||0,r:v.produces.map(x=>x.feature?.name||x.name),p:v.popularity||0,d:v.description||'',n:[v.easyPrerequisites,v.notablePrerequisites].filter(Boolean).join('\n')});
+const total=(await get(0)).count,todo=[];for(let o=0;o<total;o+=L)if(!fs.existsSync(D+o+'.json'))todo.push(o);console.log(total,'combos,',todo.length,'pages to fetch');
+let n=0;await Promise.all([0,1,2,3].map(async()=>{while(todo.length){const o=todo.shift(),j=await get(o);fs.writeFileSync(D+o+'.json',JSON.stringify(j.results.map(slim)));if(++n%50===0)console.log(n,'done',new Date().toISOString());await sleep(100)}}));console.log('finished');

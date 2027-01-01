@@ -4,9 +4,9 @@ globalThis.Engine=(()=>{
 const BASIC={W:'Plains',U:'Island',B:'Swamp',R:'Mountain',G:'Forest'},COL='WUBRG',BN=new Set([...Object.values(BASIC),'Wastes']);
 const isBasic=n=>BN.has(n)||/^Snow-Covered /.test(n),bit=c=>1<<COL.indexOf(c);
 const isLand=c=>/Land/.test(c.t),isCr=c=>/Creature/.test(c.t),isPerm=c=>!/Instant|Sorcery/.test(c.t);
-let DB=new Map(),EDH={},COMBO=[];
+let DB=new Map(),EDH={},COMBO=[],LOOSE=[];
 function load(cards,edh,combos){DB=new Map(cards.map(c=>{c.f||=[];c.R||=[];c.pip=pips(c.c);c.x=/\{X\}/.test(c.c);return[c.n,c]}));EDH=edh||{};
-  COMBO=(combos||[]).map(x=>({...x,c:x.c.filter(Boolean)}))}
+  COMBO=(combos||[]).filter(x=>!x.q);LOOSE=(combos||[]).filter(x=>x.q)}
 function pips(s){const p=[0,0,0,0,0];for(const m of(s||'').matchAll(/\{([^}]+)\}/g)){if(/[2P]/.test(m[1])&&m[1].includes('/'))continue;const k=[...m[1]].filter(x=>COL.includes(x));if(k.length===1)p[COL.indexOf(k[0])]++}return p}
 const get=n=>DB.get(n)||DB.get(n.split(' // ')[0]);
 function match(c,f){if(f.startsWith('pip'))return!!c.pip?.[+f[3]];switch(f){case'any':return true;case'multi':return(c.t.split(' - ')[0].match(/Artifact|Creature|Enchantment|Land|Instant|Sorcery|Planeswalker|Kindred|Battle/g)||[]).length>1;
@@ -145,7 +145,7 @@ function play(deck,cmd,combos,rng,hard,opt={}){
 function expand(deck){const out=[];for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(c)for(let i=0;i<q;i++)out.push(c)}return out}
 const WINRES=/infinite (combat )?damage|infinite (life ?loss|combat|turns|mill|lifeloss)|win the game|lose the game|infinite (creature )?tokens|infinite draw|infinite card draw|exile .* librar|near-infinite damage|each opponent/i;
 // A loop that only makes infinite triggers or mana wins once its payoff is in the deck, so pair it with each one.
-function combosIn(deck){const has=n=>n===deck.cmd||deck.cards[n],out=COMBO.filter(x=>x.c.every(has)).map(x=>({...x,win:x.r.some(r=>WINRES.test(r))}));
+function combosIn(deck){const has=n=>n===deck.cmd||deck.cards[n],out=COMBO.filter(x=>x.c.every(has)&&(!x.z||x.z.every(n=>n===deck.cmd))).map(x=>({...x,win:x.r.some(r=>WINRES.test(r))}));
   if(out.every(x=>x.win))return out;
   const u=[get(deck.cmd),...new Set(expand(deck))].filter(Boolean),hurts=(c,t)=>c.f.some(e=>t.test(e[0])&&['drain','hit'].includes(e[1])),lab=u.filter(c=>c.lab);
   for(const x of out.slice()){if(x.win)continue;const r=x.r.join(';'),pay=[];
@@ -282,5 +282,5 @@ function check(deck){const o=[],cmd=get(deck.cmd);const t=Object.values(deck.car
   for(const[n,q]of Object.entries(deck.cards)){const c=get(n);if(!c){o.push(`${n} is not in the card data`);continue}if(!subset(c.ci,cmd.ci))o.push(`${n} is outside the colour identity`);if(q>1&&!isBasic(n)&&!c.any)o.push(`${q} copies of ${n}`);if(c.ban)o.push(`${n} is banned`)}return o}
 function leaders(free){const o=[];for(const[n,q]of free){const c=get(n);if(q>0&&c?.lg&&!c.ban)o.push({n,ci:c.ci,cov:coverage(n,free),decks:EDH[n]?.d||0})}return o}
 const more=e=>{Object.assign(EDH,e)};
-return{OPP,load,more,edh:n=>EDH[n],combos:()=>COMBO,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
+return{OPP,load,more,edh:n=>EDH[n],combos:()=>COMBO,loose:()=>LOOSE,themeFit,comboMV,subset,WINRES,BASIC,COL,bit,get,themes,WANT,isBasic,isLand,isCr,simulate,buildDeck,coverage,missing,upgrades,swap,bracket,stats,check,leaders,roleOf,combosIn,fit,why,play,rngOf,expand,all:()=>DB,MAXT}
 })();

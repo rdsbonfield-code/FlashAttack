@@ -1,7 +1,7 @@
 // node test3.mjs gen|opt|tune|split|shop|shared|almost
 import fs from'node:fs';import{decks,free}from'./test.mjs';import'./app/lab.js';const E=globalThis.Engine;
 E.more(Object.fromEntries(JSON.parse(fs.readFileSync('dist/edhrec2.json')).map(x=>[x.n,x])));
-export{decks};
+export{decks,free};
 const D=decks.map(d=>({...d,status:'built'})),[,,op,a,b]=process.argv,t=Date.now(),J=JSON.stringify;
 const bad=(d,own)=>E.check(d).join(';')||'legal';
 if(op==='gen')for(const n of a.split('|'))for(const br of[2,3,4]){console.log('\n'+n,'bracket',br);for(const r of E.generate(n,free,{bracket:br,budget:50}))console.log(' ',r.title,'|',r.sub,'| med',r.sim.med,'t10',r.sim.win[10],'B'+r.b,'buy',r.buy.n,'€'+r.buy.cost.toFixed(2),bad(r.deck))}

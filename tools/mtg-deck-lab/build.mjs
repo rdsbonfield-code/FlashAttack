@@ -37,10 +37,11 @@ for(const n of wanted){const f=D+'edh/'+slug(n)+'.json';if(!fs.existsSync(f))con
   for(const l of j.container?.json_dict?.cardlists||[])for(const v of l.cardviews||[]){const k=front(v.name);if(!all.has(k)||!v.potential_decks)continue;d=Math.max(d,v.potential_decks);c[k]=[+(v.num_decks/v.potential_decks).toFixed(3),+(v.synergy||0).toFixed(2)]}
   if(d)(names.has(n)?edh:more)[n]={d,c}}
 // --- combos
-if(!fs.existsSync(D+'combos.json')){const out=[];let u='https://backend.commanderspellbook.com/variants/?limit=100&ordering=-popularity&q=legal%3Acommander';
-  for(let p=0;p<120&&u;p++){curl(u,D+'p.json');const j=JSON.parse(fs.readFileSync(D+'p.json','utf8'));for(const v of j.results)out.push({c:v.uses.map(x=>front(x.card.name)),q:v.requires.length,m:v.manaValueNeeded||0,r:v.produces.map(x=>x.feature?.name||x.name),p:v.popularity||0,id:v.id,b:v.bracketTag});u=j.next;await sleep(150)}
-  fs.writeFileSync(D+'combos.json',JSON.stringify(out))}
-const combos=JSON.parse(fs.readFileSync(D+'combos.json','utf8')).filter(x=>!x.q&&x.c.every(n=>all.has(n))&&x.c.length>1&&x.c.length<5);
+// combos.mjs downloads them all. Keep the most played ones, plus every one you own all but one piece of.
+// q: pieces described only by kind, such as "any sacrifice outlet". Those are listed but never counted as a sure win.
+execFileSync('node',[here+'/combos.mjs'],{cwd:here,stdio:'inherit'});
+const everyCombo=fs.readdirSync(D+'combos').sort((a,b)=>parseInt(a)-parseInt(b)).flatMap(f=>JSON.parse(fs.readFileSync(D+'combos/'+f,'utf8')));const seen=new Set();
+const combos=everyCombo.filter((x,i)=>{if(seen.has(x.id)||!x.c.every(n=>all.has(n)&&!all.get(n).ban))return false;seen.add(x.id);x.miss=x.c.filter(n=>!names.has(n)).length;const full=!x.q.length&&x.c.length>1;return full&&x.c.length<5&&i<12000||full&&x.c.length<=6&&x.miss<=1||x.q.length&&x.miss===0});
 // --- output
 const fixes=(await import('./fixes.mjs')).default;for(const[n,f]of Object.entries(fixes))if(all.has(n))f(all.get(n));
 const keep=new Set(names);for(const e of Object.values(edh))Object.keys(e.c).forEach(n=>keep.add(n));for(const e of Object.values(more))Object.keys(e.c).forEach(n=>keep.add(n));for(const x of combos)x.c.forEach(n=>keep.add(n));
@@ -51,7 +52,8 @@ fs.writeFileSync(O+'edhrec.json',lines(Object.entries(edh).map(([n,e])=>({n,d:e.
 fs.writeFileSync(O+'edhrec2.json',lines(Object.entries(more).map(([n,e])=>({n,d:e.d,c:e.c}))));
 const text=c=>(c.oracle_text??(c.card_faces||[]).map(f=>f.name+': '+(f.oracle_text||'')).join('\n//\n'));
 fs.writeFileSync(O+'texts.json',lines([...keep].filter(n=>rawBy.has(n)).map(n=>({n,x:text(rawBy.get(n))}))));
-fs.writeFileSync(O+'combos.json',lines(combos.map(({c,m,r,id})=>({c,m,r:r.slice(0,4),id}))));
+fs.writeFileSync(O+'combos.json',lines(combos.map(({c,m,r,id,q,z})=>({c,m,r:r.slice(0,4),id,...(q.length?{q}:{}),...(z.length?{z}:{})}))));
+fs.writeFileSync(O+'combotext.json',lines(combos.filter(x=>x.miss<=1).map(({id,d,n})=>({id,d,...(n?{n}:{})}))));
 fs.writeFileSync(O+'binder.json',lines(Object.entries(own).map(([n,q])=>({n,q}))));
 fs.writeFileSync(O+'decks.json',lines(decks));
 fs.writeFileSync(O+'meta.json',JSON.stringify([{date:new Date().toISOString().slice(0,10),cards:keep.size,combos:combos.length,leaders:lead.length}]));
